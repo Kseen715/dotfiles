@@ -19,6 +19,12 @@ user_pref("widget.use-xdg-desktop-portal.file-picker", 1);
 user_pref("mailnews.display.prefer_plaintext", false);
 user_pref("mailnews.message_display.disable_remote_image", true);
 
+// No "Welcome to freedom"/donation start page in the message pane, no
+// post-update "what's new" tab, no in-app donation appeals.
+user_pref("mailnews.start_page.enabled", false);
+user_pref("mailnews.start_page.override_url", "");
+user_pref("mail.inappnotifications.enabled", false);
+
 // --- Exchange / Office 365 ---------------------------------------------------
 // Thunderbird 140+ speaks EWS natively — no add-on. Account Setup then offers
 // "Exchange" beside IMAP/POP, and Office 365 signs in through OAuth2 (the
