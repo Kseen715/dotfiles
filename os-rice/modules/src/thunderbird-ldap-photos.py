@@ -152,6 +152,11 @@ EDITS = {
          '  "resource:///modules/MailServices.sys.mjs"\n'
          ');\n'
          '\n/**\n * Create a circular avatar'),
+        # Recycled thread cards: a stale visible <img src=""> shows its old alt text.
+        ('    this.#image.src = "";\n    this.#image.removeAttribute("data-l10n-id");',
+         '    this.#image.src = "";\n    this.#image.hidden = true;\n'
+         '    this.#image.removeAttribute("data-l10n-id");\n'
+         '    this.#image.removeAttribute("alt");'),
         ('    this.removeAttribute("class");',
          '    this.classList.remove("is-mail-list");'),
         ("    const photoURL = card?.photoURL;",
