@@ -148,6 +148,10 @@ installation at the current version. Thunderbird reloads the patched code on
 the next launch. If Mozilla changes the relevant code, os-rice warns and installs
 the official release as shipped.
 
+Photos also appear in message headers and the message list's Cards View.
+Thunderbird uses the configured LDAPS directory for addresses in its domain.
+Authenticated directories use the login already saved in Thunderbird.
+
 On a barebone box with no clone yet:
 
 ```sh

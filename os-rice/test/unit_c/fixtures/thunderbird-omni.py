@@ -1,22 +1,16 @@
 """Write a minimal Thunderbird archive with the release's LDAP patch sites."""
 
+from pathlib import Path
+import runpy
 import sys
 import zipfile
 
 
+patcher = Path(__file__).resolve().parents[3] / "modules/src/thunderbird-ldap-photos.py"
+patch = runpy.run_path(str(patcher))
 with zipfile.ZipFile(sys.argv[1], "w") as archive:
-    if sys.argv[2] == "163.0":
-        archive.writestr("modules/LDAPDirectoryQuery.sys.mjs", "// Changed upstream code.\n")
-    else:
-        archive.writestr(
-            "modules/LDAPDirectoryQuery.sys.mjs",
-            "      ldapUrl.attributes,\n    newCard.directoryUID = this._directory.UID;\n",
-        )
-    archive.writestr(
-        "chrome/messenger/content/messenger/contact-avatar.mjs",
-        "    const photoURL = card?.photoURL;\n",
-    )
-    archive.writestr(
-        "chrome/messenger/content/messenger/addressbook/aboutAddressBook.js",
-        '      card.photoURL || "chrome://messenger/skin/icons/new/compact/user.svg";\n',
-    )
+    for name, edits in patch["EDITS"].items():
+        if name == patch["LDAP_QUERY"] and sys.argv[2] == "163.0":
+            archive.writestr(name, "// Changed upstream code.\n")
+        else:
+            archive.writestr(name, "\n".join(before for before, _ in edits))
