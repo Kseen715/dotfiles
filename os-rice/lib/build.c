@@ -2131,6 +2131,55 @@ static int thunderbird_publish(const char *parent, const char *src, const char *
     return osr_run_root(argv) == 0;
 }
 
+/* During a retrofit, a concurrent upgrade can replace omni.ja while Python
+ * builds the patch. Publish only if the archive is still the one it read. */
+static int thunderbird_replace_archive(const char *parent, const char *output,
+                                       const char *archive, const struct stat *original) {
+    static const char replace[] =
+        "set -e\n"
+        "[ \"$(stat -Lc '%d:%i' -- \"$2\")\" = \"$3\" ]\n"
+        "chown 0:0 -- \"$1\"\n"
+        "mv -fT -- \"$1\" \"$2\"";
+    char identity[64];
+    char *argv[10];
+
+    sprintf(identity, "%lu:%lu", (unsigned long)original->st_dev,
+            (unsigned long)original->st_ino);
+    argv[0] = (char *)"flock"; argv[1] = (char *)parent; argv[2] = (char *)"sh";
+    argv[3] = (char *)"-c"; argv[4] = (char *)replace;
+    argv[5] = (char *)"thunderbird-replace-archive"; argv[6] = (char *)output;
+    argv[7] = (char *)archive; argv[8] = identity; argv[9] = NULL;
+    return osr_run_root(argv) == 0;
+}
+
+/* A release that changes the LDAP code should still receive security updates.
+ * The patcher builds a separate archive and leaves no output on a no-op. */
+static void thunderbird_patch_photos(const char *tree, const char *staging,
+                                     const char *parent) {
+    Str script, archive, output;
+    struct stat original;
+    char *argv[5];
+    int ok;
+
+    str_initv(&script, &archive, &output, (Str *)NULL);
+    str_setz(&script, osr_mod_root(), "/modules/src/thunderbird-ldap-photos.py",
+             (const char *)NULL);
+    str_setz(&archive, tree, "/omni.ja", (const char *)NULL);
+    str_setz(&output, staging, "/omni.ja", (const char *)NULL);
+    argv[0] = (char *)"python3"; argv[1] = script.p;
+    argv[2] = archive.p; argv[3] = output.p; argv[4] = NULL;
+    ok = stat(archive.p, &original) == 0 && osr_have_cmd("python3") &&
+         osr_run(argv) == 0;
+    if (ok && file_exists(output.p)) {
+        ok = parent != NULL
+            ? thunderbird_replace_archive(parent, output.p, archive.p, &original)
+            : rename(output.p, archive.p) == 0;
+        if (ok) osr_info("applied the Thunderbird LDAP photo patch");
+    }
+    if (!ok) osr_warn("could not apply the Thunderbird LDAP photo patch");
+    str_freev(&script, &archive, &output, (Str *)NULL);
+}
+
 static int provide_thunderbird_tarball(void) {
     static const char latest[] =
         "https://download.mozilla.org/?product=thunderbird-latest&os=linux64&lang=en-US";
@@ -2152,18 +2201,27 @@ static int provide_thunderbird_tarball(void) {
         osr_die("unexpected Thunderbird download URL: %s", str_text(&url));
     str_add(&version, file.p + 12, file.len - 12 - 7);
 
+    osr_dirname(prefix, parent, sizeof(parent));
     if (thunderbird_has_version(prefix, &version)) {
         osr_infof("Thunderbird %s is already installed - skipping the download", version.p);
+        if (stage_dir(&tmp, parent, "thunderbird")) {
+            thunderbird_patch_photos(prefix, tmp.p, parent);
+            rm_rf_root(tmp.p);
+        } else {
+            osr_warn("could not stage the Thunderbird LDAP photo patch");
+        }
     } else {
-        osr_dirname(prefix, parent, sizeof(parent));
         if (!stage_dir(&tmp, parent, "thunderbird"))
             osr_die("failed to create a Thunderbird staging directory under %s", parent);
         str_setz(&tar_path, tmp.p, "/", file.p, (const char *)NULL);
         str_setz(&src, tmp.p, "/thunderbird", (const char *)NULL);
         osr_infof("installing Thunderbird %s", version.p);
         ok = osr_fetch_download(url.p, tar_path.p, 0) && unpack(tar_path.p, tmp.p) &&
-             thunderbird_has_version(src.p, &version) &&
-             thunderbird_publish(parent, src.p, prefix);
+             thunderbird_has_version(src.p, &version);
+        if (ok) {
+            thunderbird_patch_photos(src.p, tmp.p, NULL);
+            ok = thunderbird_publish(parent, src.p, prefix);
+        }
         rm_rf_root(tmp.p);
         if (!ok) osr_die("failed to install Thunderbird %s into %s", version.p, prefix);
     }

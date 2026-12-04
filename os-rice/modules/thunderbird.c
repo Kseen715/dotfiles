@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int build_thunderbird(void *ctx) {
@@ -39,6 +40,28 @@ static int thunderbird_create_profile(const char *root, const char *config) {
     return ok;
 }
 
+/* Gecko keys its startup cache by build ID, so a same-build omni.ja
+ * replacement needs a one-time cache invalidation for each existing profile. */
+static void thunderbird_invalidate_old_caches(const char *root) {
+    Str path, profiles;
+    struct stat archive, compatibility;
+    size_t pos = 0;
+    Line line;
+
+    str_initv(&path, &profiles, (Str *)NULL);
+    str_setz(&path, osr_thunderbird_prefix(), "/omni.ja", (const char *)NULL);
+    if (stat(path.p, &archive) == 0) osr_mozilla_profiles(&profiles, root);
+    while (next_line(str_text(&profiles), profiles.len, &pos, &line)) {
+        str_reset(&path);
+        str_add(&path, line.start, line.len);
+        str_addz(&path, "/compatibility.ini");
+        if (stat(path.p, &compatibility) == 0 && compatibility.st_mtime <= archive.st_mtime &&
+            !osr_ensure_line(path.p, "\nInvalidateCaches=1"))
+            osr_warnf("could not invalidate the Thunderbird startup cache under %s", root);
+    }
+    str_freev(&path, &profiles, (Str *)NULL);
+}
+
 static void thunderbird_warn_old(void) {
     Str raw;
     char *argv[] = { (char *)"thunderbird", (char *)"--version", NULL };
@@ -59,7 +82,10 @@ static void thunderbird_warn_old(void) {
 
 int osrm_thunderbird(void) {
     static const char *const pkgs[] = { "thunderbird", NULL };
-    static const char *const runtime[] = { "thunderbird-runtime", NULL };
+    static const char *const apt_runtime[] = {
+        "thunderbird-runtime", "libx11-xcb1", "python3", NULL
+    };
+    static const char *const patch_runtime[] = { "python3", NULL };
     Str spec, js, css, legacy, config, xdg;
     const char *root;
     const char *xdg_home;
@@ -73,9 +99,9 @@ int osrm_thunderbird(void) {
     str_free(&spec);
     if (!osr_theme_only()) {
         if (vendor) {
-            if (strcmp(osr_mod_pkg(), "apt") == 0 &&
-                strcmp(env_str("OSR_ARCH", ""), "x86_64") == 0)
-                ok = osr_pkg_install_step("Installing the Thunderbird runtime", runtime);
+            if (strcmp(env_str("OSR_ARCH", ""), "x86_64") == 0)
+                ok = osr_pkg_install_step("Installing the Thunderbird runtime",
+                    strcmp(osr_mod_pkg(), "apt") == 0 ? apt_runtime : patch_runtime);
             if (ok) ok = osr_step("Installing Thunderbird", build_thunderbird, NULL);
         } else {
             ok = osr_pkg_install_step("Installing Thunderbird", pkgs);
@@ -93,6 +119,7 @@ int osrm_thunderbird(void) {
     str_setz(&xdg, config.p, "/thunderbird", (const char *)NULL);
     /* Recent releases use XDG for new profiles and keep existing legacy roots. */
     root = dir_exists(legacy.p) ? legacy.p : xdg.p;
+    if (vendor && !osr_theme_only() && ok) thunderbird_invalidate_old_caches(root);
     {
         Str base;
         str_init(&base);

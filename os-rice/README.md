@@ -141,6 +141,13 @@ os-rice/osr undervolt cpu probe        # never writes anything
 build/osr benchmark cpu                # core command; ./osr has no verb for it
 ```
 
+The official Thunderbird tarball installed by `osr module thunderbird` includes
+an os-rice patch for LDAP address book photos. Close Thunderbird before running
+the module. It reapplies the patch on upgrades and can patch an existing
+installation at the current version. Thunderbird reloads the patched code on
+the next launch. If Mozilla changes the relevant code, os-rice warns and installs
+the official release as shipped.
+
 On a barebone box with no clone yet:
 
 ```sh

@@ -548,6 +548,7 @@ int main(void) {
     osr_sb_env(&sb, "OSR_THUNDERBIRD_PREFIX", at("opt/thunderbird"));
     osr_sb_env(&sb, "TBVER", "160.0");
     osr_sb_real(&sb, "flock");
+    osr_sb_real(&sb, "python3");
     osr_sb_stub(&sb, "chown", 0);
     osr_sb_mkdir(&sb, "usr/local/bin");
     osr_sb_mkdir(&sb, "usr/local/share/applications");
@@ -582,6 +583,8 @@ int main(void) {
         "    cp \"$TMPROOT/fake-thunderbird\" \"$stage/thunderbird/thunderbird\"\n"
         "    printf '[App]\\nVersion=%s\\n' \"$TBVER\" >\"$stage/thunderbird/application.ini\"\n"
         "    [ \"$TBVER\" = 160.0 ] && touch \"$stage/thunderbird/obsolete\"\n"
+        "    python3 \"$OSR_ROOT/test/unit_c/fixtures/thunderbird-omni.py\" "
+        "\"$stage/thunderbird/omni.ja\" \"$TBVER\" || exit 1\n"
         "    tar -cJf \"$3\" -C \"$stage\" thunderbird ;;\n"
         "  *) exit 1 ;;\n"
         "esac\n");
@@ -592,6 +595,8 @@ int main(void) {
     ran("apt-get install", "thunderbird: installs its apt runtime");
     ran("libgtk-3-0t64 libasound2t64", "thunderbird: Noble uses the t64 runtime packages");
     ran("curl -fsSL -o", "thunderbird: fetches Mozilla's release tarball");
+    said("applied the Thunderbird LDAP photo patch",
+         "thunderbird: fresh installs patch the bundled LDAP code");
     did_not("snap remove", "thunderbird: preserves the snap and its separate profile");
     holds("opt/thunderbird/application.ini", "Version=160.0",
           "thunderbird: first release lands under the prefix");
@@ -610,6 +615,21 @@ int main(void) {
     did_not("curl -fsSL -o", "thunderbird: the installed version skips the archive download");
     osr_assert_true(access(at("usr/local/bin/thunderbird"), X_OK) == 0,
                     "thunderbird: a same-release rerun repairs the launcher");
+    osr_assert_true(strstr(osr_sb_capture_both(&sb), "LDAP photo patch") == NULL,
+                    "thunderbird: a patched archive is left alone");
+
+    osr_assert_true(rename(at("fake-tb/thunderbird/omni.ja"), at("opt/thunderbird/omni.ja")) == 0,
+                    "thunderbird: simulate a stock archive at the installed version");
+    osr_sb_write(&sb, "home/.config/thunderbird/aaa.default/compatibility.ini",
+                 "[Compatibility]\nLastVersion=160.0\n", 0644);
+    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: retrofit the current version");
+    did_not("curl -fsSL -o", "thunderbird: retrofitting does not download the archive");
+    said("applied the Thunderbird LDAP photo patch",
+         "thunderbird: current releases get patched on a rerun");
+    holds("home/.config/thunderbird/aaa.default/compatibility.ini", "InvalidateCaches=1",
+          "thunderbird: the next launch reloads the code even when its build ID is unchanged");
+    osr_assert_absent(&sb, "home/.config/thunderbird/bbb.work/compatibility.ini",
+                      "thunderbird: skips cache invalidation for an unused profile");
 
     osr_sb_env(&sb, "OSR_DISTRO", "debian");
     osr_sb_env(&sb, "OSR_CODENAME", "trixie");
@@ -617,6 +637,8 @@ int main(void) {
     osr_sb_env(&sb, "TBVER", "161.0");
     osr_sb_write(&sb, "home/.config/thunderbird/aaa.default/prefs.js", "// existing profile\n", 0644);
     osr_assert_true(run_module("thunderbird") == 0, "thunderbird: Debian update path");
+    said("applied the Thunderbird LDAP photo patch",
+         "thunderbird: the patch survives a release upgrade");
     file_is("home/.config/thunderbird/aaa.default/prefs.js", "// existing profile\n",
             "thunderbird: an update preserves existing profile data");
     holds("opt/thunderbird/application.ini", "Version=161.0",
@@ -637,6 +659,13 @@ int main(void) {
           "thunderbird: failed rename restores the old release");
     osr_sb_real(&sb, "mv");
 
+    osr_sb_env(&sb, "TBVER", "163.0");
+    osr_assert_true(run_module("thunderbird") == 0,
+                    "thunderbird: an incompatible photo patch does not block a release");
+    said("could not apply the Thunderbird LDAP photo patch",
+         "thunderbird: warns when upstream code has changed");
+    holds("opt/thunderbird/application.ini", "Version=163.0",
+          "thunderbird: publishes the stock release when the patch is incompatible");
 
     /* A machine upgraded from older Thunderbird still uses its legacy root. */
     osr_assert_true(rename(at("home/.config/thunderbird"), at("home/.thunderbird")) == 0,
@@ -648,6 +677,8 @@ int main(void) {
     osr_assert_true(run_module("thunderbird") == 0, "thunderbird: theme-only rerun");
     did_not("curl ", "thunderbird: switching themes never checks for updates");
     did_not("apt-get ", "thunderbird: switching themes leaves apt alone");
+    osr_assert_true(strstr(osr_sb_capture_both(&sb), "LDAP photo patch") == NULL,
+                    "thunderbird: a theme switch does not try to patch the app");
     osr_sb_env(&sb, "OSR_THEME_ONLY", "");
     osr_sb_env_ubuntu(&sb);
     {
