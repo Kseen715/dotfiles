@@ -107,6 +107,9 @@ int osr_fzf_ok(void);
  * binary alike. */
 int osr_lsd_ok(void);
 
+/* osr_thunderbird_prefix -- the official build's installation directory. */
+const char *osr_thunderbird_prefix(void);
+
 /* osr_build_zig -- install Zig from ziglang.org as a whole tree, symlinked into
  * /usr/local/bin. want pins an exact version ("0.14.1"); "" or NULL takes the
  * newest stable. Exposed because it is also a PREREQUISITE: the ghostty source

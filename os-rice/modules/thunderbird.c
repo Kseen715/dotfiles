@@ -1,42 +1,8 @@
-/* modules/thunderbird.c -- mail/calendar. Same Mozilla profile machinery as
- * modules/firefox.sh: a dotfiles-owned user.js and a rice-owned userChrome.css,
- * installed into every profile under ~/.thunderbird (§5/§6).
- *
- * `evolution` is the packaged GTK alternative and `aerc`/`neomutt` the TUI ones
- * (i3-sugg §9) — this module installs one mail client, not three.
- *
- * Note the profile root differs from Firefox's: ~/.thunderbird, not
- * ~/.mozilla/thunderbird, on every current build.
- *
- * Debian/Ubuntu do not go through the archive: `thunderbird` resolves to
- * source:provide_thunderbird_tarball (Mozilla's official Linux build) there,
- * because the archive package is a snap stub on Ubuntu 24.04+ and an ESR too old
- * for Exchange everywhere else. See lib/pkgmap/apt.map. Every other target keeps
- * the native package: Fedora (152), RHEL/Alma/Rocky (140 ESR), Arch, Void and
- * Alpine are all current enough for Exchange, so apt is the only special case.
- *
- * Exchange/Office 365: nothing to install. Thunderbird 140+ has an EWS backend
- * built in, and the prefs that surface it live in dotfiles/thunderbird/user.js.
- * Add the account with Account Setup -> Continue -> "Exchange"; Office 365 signs
- * in through OAuth2 in a popup window. Mail only — Exchange *calendar* and
- * address book still need an add-on (TbSync + its EWS provider), which is a
- * per-user add-on install, not something a module can drop into a profile.
- * De-snap first (apt only). This runs BEFORE pkg_install for a reason: the
- * source: provider's idempotency probe is `command -v thunderbird` (§4), and a
- * snap on PATH as /snap/bin/thunderbird would make the install skip itself — the
- * snap would simply stay, profile in ~/snap and all. The transitional deb goes
- * too: it owns a .desktop that re-launches the snap, and on a failed
- * `snap install` its postinst leaves it half-installed, which plain --purge
- * refuses — hence --force-all.
- * Exchange needs Thunderbird 140+. Every route this module takes should deliver
- * it — Mozilla's tarball on apt, the native package on dnf/pacman/xbps/apk, all
- * of which ship 140+ — so a lower version means this target pinned an old ESR.
- * Say it here, once, instead of leaving someone hunting for an "Exchange" button
- * that the account wizard is never going to draw.
- *
- * Was modules/thunderbird.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+/* modules/thunderbird.c -- Thunderbird plus the rice's Mozilla profile layer.
+ * The official tarball builder owns version checks for its system install.
+ * A theme switch only reapplies the palette to existing profiles. C89 + POSIX.
  */
+#include "../lib/build.h"
 #include "../lib/module.h"
 #include "../lib/common.h"
 #include "../lib/config.h"
@@ -47,84 +13,86 @@
 #include <string.h>
 #include <unistd.h>
 
+static int build_thunderbird(void *ctx) {
+    (void)ctx;
+    return osr_build_run("provide_thunderbird_tarball");
+}
+
+static int thunderbird_create_profile(const char *root, const char *config) {
+    Str profiles, binary, home, xdg;
+    char *argv[8];
+    int ok = 1;
+
+    str_initv(&profiles, &binary, &home, &xdg, (Str *)NULL);
+    osr_mozilla_profiles(&profiles, root);
+    if (profiles.len == 0) {
+        str_setz(&binary, osr_thunderbird_prefix(), "/thunderbird", (const char *)NULL);
+        str_setz(&home, "HOME=", osr_mod_home(), (const char *)NULL);
+        str_setz(&xdg, "XDG_CONFIG_HOME=", config, (const char *)NULL);
+        argv[0] = (char *)"env"; argv[1] = home.p; argv[2] = xdg.p;
+        argv[3] = (char *)"MOZ_HEADLESS=1"; argv[4] = binary.p;
+        argv[5] = (char *)"-CreateProfile"; argv[6] = (char *)"default-release";
+        argv[7] = NULL;
+        ok = osr_run_step_user("Creating the Thunderbird profile", argv);
+    }
+    str_freev(&profiles, &binary, &home, &xdg, (Str *)NULL);
+    return ok;
+}
+
+static void thunderbird_warn_old(void) {
+    Str raw;
+    char *argv[] = { (char *)"thunderbird", (char *)"--version", NULL };
+    const char *p;
+    long major;
+
+    str_init(&raw);
+    if (osr_have_cmd("thunderbird") && osr_run_capture(argv, &raw)) {
+        p = str_text(&raw);
+        while (*p != '\0' && (*p < '0' || *p > '9')) p++;
+        major = atol(p);
+        if (major > 0 && major < 140)
+            osr_warnf("Thunderbird %ld is older than 140 - Exchange/EWS accounts "
+                      "are unavailable in this package", major);
+    }
+    str_free(&raw);
+}
+
 int osrm_thunderbird(void) {
     static const char *const pkgs[] = { "thunderbird", NULL };
-    Str js, css, root, ver;
-    char *argv[8];
+    static const char *const runtime[] = { "thunderbird-runtime", NULL };
+    Str spec, js, css, legacy, config, xdg;
+    const char *root;
+    const char *xdg_home;
     int is_temp = 0;
-    int ok;
+    int vendor;
+    int ok = 1;
 
-    /* Both of these have to happen BEFORE the install: `command -v thunderbird`
-     * finds /snap/bin/thunderbird otherwise, and the source: probe would skip
-     * the install entirely. */
-    if (strcmp(osr_mod_pkg(), "apt") == 0) {
-        char *q[4];
-        q[0] = (char *)"snap"; q[1] = (char *)"list"; q[2] = (char *)"thunderbird"; q[3] = NULL;
-        if (osr_have_cmd("snap") && osr_run_quiet(q) == 0) {
-            osr_info("removing the Thunderbird snap (its profile root is not ~/.thunderbird)");
-            argv[0] = (char *)"snap"; argv[1] = (char *)"remove";
-            argv[2] = (char *)"--purge"; argv[3] = (char *)"thunderbird"; argv[4] = NULL;
-            if (osr_run_root(argv) != 0) osr_warn("snap remove thunderbird failed");
-        }
-        {
-            /* The archive package on 24.04+ is a stub whose only job is to
-             * install that snap; its version string says so. */
-            Str status;
-            char *d[4];
-            str_init(&status);
-            d[0] = (char *)"dpkg"; d[1] = (char *)"-s"; d[2] = (char *)"thunderbird"; d[3] = NULL;
-            if (osr_run_capture(d, &status)) {
-                size_t pos = 0;
-                Line l;
-                int transitional = 0;
-                while (!transitional && next_line(str_text(&status), status.len, &pos, &l)) {
-                    Str line;
-                    str_init(&line);
-                    str_add(&line, l.start, l.len);
-                    transitional = strncmp(str_text(&line), "Version:", 8) == 0 &&
-                                   strstr(str_text(&line), "snap") != NULL;
-                    str_free(&line);
-                }
-                if (transitional) {
-                    osr_info("removing the archive's snap-transitional thunderbird package");
-                    argv[0] = (char *)"env";
-                    argv[1] = (char *)"DEBIAN_FRONTEND=noninteractive";
-                    argv[2] = (char *)"dpkg"; argv[3] = (char *)"--purge";
-                    argv[4] = (char *)"--force-all"; argv[5] = (char *)"thunderbird";
-                    argv[6] = NULL;
-                    if (osr_run_root(argv) != 0)
-                        osr_warn("could not purge the transitional thunderbird package");
-                }
-            }
-            str_free(&status);
+    str_init(&spec);
+    osr_pkgmap_resolve(&spec, "thunderbird");
+    vendor = strcmp(str_text(&spec), "source:provide_thunderbird_tarball") == 0;
+    str_free(&spec);
+    if (!osr_theme_only()) {
+        if (vendor) {
+            if (strcmp(osr_mod_pkg(), "apt") == 0 &&
+                strcmp(env_str("OSR_ARCH", ""), "x86_64") == 0)
+                ok = osr_pkg_install_step("Installing the Thunderbird runtime", runtime);
+            if (ok) ok = osr_step("Installing Thunderbird", build_thunderbird, NULL);
+        } else {
+            ok = osr_pkg_install_step("Installing Thunderbird", pkgs);
+            if (ok) thunderbird_warn_old();
         }
     }
-    ok = osr_pkg_install_step("Installing Thunderbird", pkgs);
 
-    /* Native Exchange/EWS accounts need 140+; an ESR looks installed and simply
-     * has no such account type. */
-    str_init(&ver);
-    if (osr_have_cmd("thunderbird")) {
-        Str raw;
-        char *v[3];
-        str_init(&raw);
-        v[0] = (char *)"thunderbird"; v[1] = (char *)"--version"; v[2] = NULL;
-        if (osr_run_capture(v, &raw)) {
-            const char *p = str_text(&raw);
-            while (*p != '\0' && (*p < '0' || *p > '9')) p++;
-            while (*p >= '0' && *p <= '9') str_addc(&ver, *p++);
-        }
-        str_free(&raw);
-    }
-    if (ver.len > 0 && atol(str_text(&ver)) < 140)
-        osr_warnf("Thunderbird %s is older than 140 - Exchange/EWS accounts are "
-                  "unavailable; on x86_64, replacing it with Mozilla's build "
-                  "(provide_thunderbird_tarball, lib/build.c) is the way out",
-                  str_text(&ver));
-    str_free(&ver);
-
-    str_initv(&js, &css, &root, (Str *)NULL);
-    str_addzz(&root, osr_mod_home(), "/.thunderbird", (const char *)NULL);
+    str_initv(&js, &css, &legacy, &config, &xdg, (Str *)NULL);
+    str_setz(&legacy, osr_mod_home(), "/.thunderbird", (const char *)NULL);
+    xdg_home = env_str("XDG_CONFIG_HOME", "");
+    if (*xdg_home == '/' && strcmp(env_str("HOME", ""), osr_mod_home()) == 0)
+        str_addz(&config, xdg_home);
+    else
+        str_setz(&config, osr_mod_home(), "/.config", (const char *)NULL);
+    str_setz(&xdg, config.p, "/thunderbird", (const char *)NULL);
+    /* Recent releases use XDG for new profiles and keep existing legacy roots. */
+    root = dir_exists(legacy.p) ? legacy.p : xdg.p;
     {
         Str base;
         str_init(&base);
@@ -133,11 +101,15 @@ int osrm_thunderbird(void) {
         str_free(&base);
     }
     (void)osr_theme_source(&css, "thunderbird", "userChrome.css", &is_temp);
-    if (js.len > 0 || css.len > 0)
-        ok = osr_install_mozilla_layer(str_text(&root), str_text(&js),
-                                       str_text(&css)) && ok;
+    if (js.len > 0 || css.len > 0) {
+        if (vendor && !osr_theme_only() && ok) {
+            ok = thunderbird_create_profile(root, config.p);
+            root = dir_exists(legacy.p) ? legacy.p : xdg.p;
+        }
+        ok = osr_install_mozilla_layer(root, str_text(&js), str_text(&css)) && ok;
+    }
     if (is_temp && css.len > 0) (void)unlink(str_text(&css));
 
-    str_freev(&js, &css, &root, (Str *)NULL);
+    str_freev(&js, &css, &legacy, &config, &xdg, (Str *)NULL);
     return ok;
 }

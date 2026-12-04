@@ -1,11 +1,8 @@
-/* userChrome.css — theme-owned Thunderbird chrome colors (xin).
+/* userChrome.css — theme-owned Thunderbird chrome colors.
  * Swapped on theme switch (§6). Requires
  * toolkit.legacyUserProfileCustomizations.stylesheets=true, which the
  * dotfiles-owned user.js sets — the two are installed together by
- * modules/thunderbird.sh.
- *
- * Same 16 colors as this theme's foot/ghostty/btop palettes; bright red is the
- * single accent, everything else is greyscale.
+ * modules/thunderbird.c.
  *
  * Written for the Thunderbird 115+ UI (about:3pane): the folder and thread panes
  * are HTML there, not XUL trees, so this file carries no XUL tree-row rules —
@@ -21,7 +18,9 @@
     --osr-muted:  {{text_primary}};
     --osr-dim:    {{text_muted}};
     --osr-accent: {{urgent}};
-    --osr-border: {{selection_background}};
+    --osr-selection-bg: {{selection_background}};
+    --osr-selection-fg: {{selection_foreground}};
+    --osr-border: var(--osr-selection-bg);
 }
 
 /* Toolbars, tab strip, title bar */
@@ -81,17 +80,24 @@
 }
 #folderTree li.selected > .container,
 #threadTree tr[is="thread-row"].selected {
-    background-color: var(--osr-accent) !important;
-    color: var(--osr-bg) !important;
+    background-color: var(--osr-selection-bg) !important;
+    color: var(--osr-selection-fg) !important;
+}
+#folderTree li.selected > .container > .name {
+    color: var(--osr-selection-fg) !important;
+}
+#folderTree li.selected > .container > .unread-count {
+    background-color: var(--osr-selection-fg) !important;
+    color: var(--osr-selection-bg) !important;
 }
 
-/* Unread counts carry the accent, read rows stay muted. */
-#folderTree li.unread > .container .name,
-#folderTree .unread-count {
+/* Outside the selection, unread folders carry the accent and read rows stay muted. */
+#folderTree li.unread:not(.selected) > .container > .name,
+#folderTree li:not(.selected) > .container > .unread-count {
     color: var(--osr-accent) !important;
     font-weight: 600 !important;
 }
-#threadTree tr[is="thread-row"]:not(.unread) {
+#threadTree tr[is="thread-row"]:not(.unread, .selected) {
     color: var(--osr-muted) !important;
 }
 

@@ -1651,95 +1651,6 @@ static int provide_lsd_deb(void) {
  * it, and that is never incidental -- see provide_telegram.
  */
 
-/* provide_thunderbird_tarball -- Thunderbird from Mozilla's official Linux
- * tarball, installed as a tree under /opt with a symlink and a .desktop entry.
- * The Debian/Ubuntu route, for two reasons the archive cannot fix:
- *
- *   snap  On Ubuntu 24.04+ the archive's `thunderbird` is a transitional stub
- *         whose only job is `snap install thunderbird`. The snap relocates the
- *         profile root to ~/snap/thunderbird/common/.thunderbird, so the §5/§6
- *         layer modules/thunderbird.sh writes to ~/.thunderbird is read by
- *         nothing.
- *   ESR   Debian pins an ESR (91/115/128 on bullseye..trixie). Native
- *         Exchange/EWS accounts need Thunderbird 140+.
- *
- * Not the Mozilla APT repo: packages.mozilla.org carries firefox only. The
- * tarball is x86_64-only, so other arches get a clear error rather than a
- * mystery 404. */
-static const char thunderbird_desktop[] =
-    "[Desktop Entry]\n"
-    "Name=Thunderbird\n"
-    "Comment=Send and receive mail\n"
-    "Exec=/opt/thunderbird/thunderbird %u\n"
-    "Icon=/opt/thunderbird/chrome/icons/default/default128.png\n"
-    "Terminal=false\n"
-    "Type=Application\n"
-    "Categories=Network;Email;\n"
-    "MimeType=x-scheme-handler/mailto;message/rfc822;\n"
-    "StartupNotify=true\n"
-    "StartupWMClass=thunderbird\n";
-
-static int provide_thunderbird_tarball(void) {
-    Str tmp, tar_path, unpacked;
-    char *argv[6];
-
-    if (strcmp(arch(), "x86_64") != 0)
-        osr_die("Mozilla publishes no Linux %s Thunderbird build - use the distro "
-                "package (an ESR without Exchange/EWS) on this arch", arch());
-
-    str_initv(&tmp, &tar_path, &unpacked, (Str *)NULL);
-    if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
-    str_addzz(&tar_path, str_text(&tmp), "/thunderbird.tar.xz", (const char *)NULL);
-    osr_info("downloading the latest Thunderbird from download.mozilla.org");
-    if (!osr_fetch_download(
-            "https://download.mozilla.org/?product=thunderbird-latest&os=linux64&lang=en-US",
-            tar_path.p, 0)) {
-        rm_rf(str_text(&tmp));
-        osr_die("failed to download Thunderbird");
-    }
-    if (!unpack(tar_path.p, tmp.p)) {
-        rm_rf(str_text(&tmp));
-        osr_die("failed to extract the Thunderbird tarball");
-    }
-    str_addzz(&unpacked, str_text(&tmp), "/thunderbird", (const char *)NULL);
-    {
-        Str binary;
-        int ok;
-        str_init(&binary);
-        str_addzz(&binary, str_text(&unpacked), "/thunderbird", (const char *)NULL);
-        ok = access(str_text(&binary), X_OK) == 0;
-        str_free(&binary);
-        if (!ok) {
-            rm_rf(str_text(&tmp));
-            osr_die("no thunderbird binary in the tarball");
-        }
-    }
-    argv[0] = (char *)"rm"; argv[1] = (char *)"-rf";
-    argv[2] = (char *)"/opt/thunderbird"; argv[3] = NULL;
-    (void)osr_run_root(argv);
-    argv[0] = (char *)"mv"; argv[1] = unpacked.p;
-    argv[2] = (char *)"/opt/thunderbird"; argv[3] = NULL;
-    if (osr_run_root(argv) != 0) {
-        rm_rf(str_text(&tmp));
-        osr_die("failed to install Thunderbird into /opt");
-    }
-    rm_rf(str_text(&tmp));
-    /* /usr/local/bin precedes /usr/bin, so this wins over any leftover wrapper. */
-    argv[0] = (char *)"ln"; argv[1] = (char *)"-sf";
-    argv[2] = (char *)"/opt/thunderbird/thunderbird";
-    argv[3] = (char *)"/usr/local/bin/thunderbird"; argv[4] = NULL;
-    (void)osr_run_root(argv);
-
-    /* The tarball ships no .desktop entry (Mozilla leaves that to packagers):
-     * without one the app has no menu entry and nothing answers mailto:. */
-    (void)osr_write_root("/usr/share/applications/thunderbird.desktop", thunderbird_desktop);
-    refresh_desktop_db();
-    /* /opt is root-owned, so Thunderbird's own updater cannot apply updates:
-     * `osr install thunderbird` (this builder) is the update path. */
-    str_freev(&tmp, &tar_path, &unpacked, (Str *)NULL);
-    return 1;
-}
-
 /* provide_proteus -- build the theme/wallpaper picker from this repo's Rust
  * crate (../proteus). Proteus is part of the dotfiles: it reads this repo's
  * theme directory and has no meaning apart from it, so a source build is the
@@ -2124,6 +2035,142 @@ static void rm_rf_root(const char *path) {
     char *argv[4];
     argv[0] = (char *)"rm"; argv[1] = (char *)"-rf"; argv[2] = (char *)path; argv[3] = NULL;
     (void)osr_run_root(argv);
+}
+
+/* --- Thunderbird (Mozilla release tarball) -------------------------------- */
+#define THUNDERBIRD_DESKTOP_DIR "/usr/local/share/applications"
+
+const char *osr_thunderbird_prefix(void) {
+    return env_str("OSR_THUNDERBIRD_PREFIX", "/opt/thunderbird");
+}
+
+/* application.ini is present in both new and pre-existing official installs. */
+static int thunderbird_has_version(const char *dir, const Str *version) {
+    Str path;
+    char *ini;
+    size_t len, pos = 0;
+    Line line;
+    int match = 0;
+
+    str_init(&path);
+    str_setz(&path, dir, "/thunderbird", (const char *)NULL);
+    if (access(str_text(&path), X_OK) == 0) {
+        str_setz(&path, dir, "/application.ini", (const char *)NULL);
+        ini = slurp(str_text(&path), &len);
+        if (ini != NULL) {
+            while (next_line(ini, len, &pos, &line)) {
+                if (line.len == version->len + 8 &&
+                    memcmp(line.start, "Version=", 8) == 0 &&
+                    memcmp(line.start + 8, version->p, version->len) == 0) {
+                    match = 1;
+                    break;
+                }
+            }
+            free(ini);
+        }
+    }
+    str_free(&path);
+    return match;
+}
+
+static int thunderbird_launchers(void) {
+    const char *prefix = osr_thunderbird_prefix();
+    Str binary, entry;
+    char *argv[5];
+    int ok;
+
+    str_initv(&binary, &entry, (Str *)NULL);
+    str_setz(&binary, prefix, "/thunderbird", (const char *)NULL);
+    str_setz(&entry,
+        "[Desktop Entry]\nName=Thunderbird\nComment=Send and receive mail\nExec=", binary.p,
+        " %u\nIcon=", prefix, "/chrome/icons/default/default128.png\n"
+        "Terminal=false\nType=Application\nCategories=Network;Email;\n"
+        "MimeType=x-scheme-handler/mailto;message/rfc822;\n"
+        "StartupNotify=true\nStartupWMClass=thunderbird\n", (const char *)NULL);
+
+    argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p";
+    argv[2] = (char *)"/usr/local/bin"; argv[3] = (char *)THUNDERBIRD_DESKTOP_DIR;
+    argv[4] = NULL;
+    ok = osr_run_root(argv) == 0;
+    argv[0] = (char *)"ln"; argv[1] = (char *)"-sfnT"; argv[2] = binary.p;
+    argv[3] = (char *)"/usr/local/bin/thunderbird";
+    ok = ok && osr_run_root(argv) == 0 &&
+         osr_write_root(THUNDERBIRD_DESKTOP_DIR "/thunderbird.desktop", str_text(&entry));
+    if (ok && osr_have_cmd("update-desktop-database")) {
+        argv[0] = (char *)"update-desktop-database";
+        argv[1] = (char *)THUNDERBIRD_DESKTOP_DIR; argv[2] = NULL;
+        (void)osr_run_root_quiet(argv);
+    }
+    str_freev(&binary, &entry, (Str *)NULL);
+    return ok;
+}
+
+/* Publish on the same filesystem. The lock serializes replacements and
+ * the backup lets a retry recover a tree interrupted between the renames. */
+static int thunderbird_publish(const char *parent, const char *src, const char *prefix) {
+    static const char publish[] =
+        "set -e\n"
+        "old=$2.osr-old\n"
+        "if [ -e \"$old\" ] || [ -L \"$old\" ]; then\n"
+        "    if [ ! -e \"$2\" ] && [ ! -L \"$2\" ]; then mv -T -- \"$old\" \"$2\"; fi\n"
+        "fi\n"
+        "chown -hR 0:0 -- \"$1\"\n"
+        "rm -rf -- \"$old\"\n"
+        "if [ -e \"$2\" ] || [ -L \"$2\" ]; then mv -T -- \"$2\" \"$old\"; fi\n"
+        "if ! mv -T -- \"$1\" \"$2\"; then\n"
+        "    if [ -e \"$old\" ] || [ -L \"$old\" ]; then mv -T -- \"$old\" \"$2\"; fi\n"
+        "    exit 1\n"
+        "fi\n"
+        "rm -rf -- \"$old\"";
+    char *argv[9];
+
+    argv[0] = (char *)"flock"; argv[1] = (char *)parent; argv[2] = (char *)"sh";
+    argv[3] = (char *)"-c"; argv[4] = (char *)publish;
+    argv[5] = (char *)"thunderbird-publish"; argv[6] = (char *)src;
+    argv[7] = (char *)prefix; argv[8] = NULL;
+    return osr_run_root(argv) == 0;
+}
+
+static int provide_thunderbird_tarball(void) {
+    static const char latest[] =
+        "https://download.mozilla.org/?product=thunderbird-latest&os=linux64&lang=en-US";
+    const char *prefix = osr_thunderbird_prefix();
+    Str url, file, version, tmp, tar_path, src;
+    char parent[OSR_PATH_MAX];
+    int ok = 0;
+
+    if (strcmp(arch(), "x86_64") != 0)
+        osr_die("the official Thunderbird release tarball requires Linux x86_64");
+
+    str_initv(&url, &file, &version, &tmp, &tar_path, &src, (Str *)NULL);
+    if (!osr_fetch_final_url(&url, latest))
+        osr_die("could not resolve Mozilla's current Thunderbird release");
+    base_of(&file, str_text(&url));
+    if (strncmp(str_text(&url), "https://", 8) != 0 ||
+        file.len <= 12 + 7 || strncmp(str_text(&file), "thunderbird-", 12) != 0 ||
+        !ends_with(str_text(&file), ".tar.xz"))
+        osr_die("unexpected Thunderbird download URL: %s", str_text(&url));
+    str_add(&version, file.p + 12, file.len - 12 - 7);
+
+    if (thunderbird_has_version(prefix, &version)) {
+        osr_infof("Thunderbird %s is already installed - skipping the download", version.p);
+    } else {
+        osr_dirname(prefix, parent, sizeof(parent));
+        if (!stage_dir(&tmp, parent, "thunderbird"))
+            osr_die("failed to create a Thunderbird staging directory under %s", parent);
+        str_setz(&tar_path, tmp.p, "/", file.p, (const char *)NULL);
+        str_setz(&src, tmp.p, "/thunderbird", (const char *)NULL);
+        osr_infof("installing Thunderbird %s", version.p);
+        ok = osr_fetch_download(url.p, tar_path.p, 0) && unpack(tar_path.p, tmp.p) &&
+             thunderbird_has_version(src.p, &version) &&
+             thunderbird_publish(parent, src.p, prefix);
+        rm_rf_root(tmp.p);
+        if (!ok) osr_die("failed to install Thunderbird %s into %s", version.p, prefix);
+    }
+    ok = thunderbird_launchers();
+    str_freev(&url, &file, &version, &tmp, &tar_path, &src, (Str *)NULL);
+    if (!ok) osr_die("failed to install the Thunderbird launchers");
+    return 1;
 }
 
 /* --- DataGrip (JetBrains tarball) --------------------------------------------

@@ -11,9 +11,9 @@
  *   writes the .desktop entry the vendor did not ship. The version stamp is
  *   what makes a rerun free: these downloads are hundreds of megabytes.
  *
- *   A REPLACED DISTRO PACKAGE (Thunderbird) has to have the distro's version
- *   removed FIRST. A snap and a tarball both claiming `thunderbird` leave
- *   whichever the PATH finds first, which is not the one that was configured.
+ *   THUNDERBIRD uses its official tarball and themes every native profile.
+ *   Its update checks the installed tree's version even when a distro launcher
+ *   is already on PATH.
  *
  *   A PATCHED PACKAGE (Yandex Browser) keeps the vendor's .desktop entry and
  *   edits only its Exec line, because the rest of that entry is the vendor's
@@ -538,56 +538,118 @@ int main(void) {
         "reporting success having changed nothing");
 
     /* ================================================================
-     * 3c. Thunderbird -- replace what the distro shipped, in the right order
-     *
-     * Ubuntu ships Thunderbird as a snap plus a transitional deb that points
-     * at it. Both have to go BEFORE the real one is installed, and the order
-     * is the whole point: the source: row's own probe is `command -v
-     * thunderbird`, which a snap on PATH satisfies -- so a de-snap that ran
-     * afterwards would leave the snap in place and install nothing.
+     * 3c. Thunderbird -- install, update and re-theme the official build.
      * ================================================================ */
     hs_path(&p, hs_text(&sb.osr_root), "../config");
     osr_sb_env(&sb, "OSR_DOTFILES", hs_text(&p));
     osr_sb_env(&sb, "OSR_THEME", "xin");
     hs_path(&p, hs_text(&sb.osr_root), "themes/xin");
     osr_sb_env(&sb, "OSR_THEME_DIR", hs_text(&p));
-    /* `snap list thunderbird` succeeding is how the module knows a snap is
-     * installed at all. */
-    osr_sb_stub_body(&sb, "snap",
-        "printf 'snap %s\n' \"$*\" >>\"$LOG\"\nexit 0\n");
-    /* The archive package on 24.04+ is a stub whose only job is to install
-     * that snap, and its VERSION string is what says so -- which is why the
-     * purge is conditional rather than unconditional: purging a real
-     * thunderbird deb on a distro that ships one would be vandalism. */
-    osr_sb_stub_body(&sb, "dpkg",
-        "if [ \"$1\" = \"-s\" ] && [ \"$2\" = thunderbird ]; then\n"
-        "  printf 'Package: thunderbird\\nVersion: 1:2snap1-0ubuntu2\\n'\n"
-        "  exit 0\n"
-        "fi\n"
-        "printf 'dpkg %s\\n' \"$*\" >>\"$LOG\"\nexit 1\n");
-    osr_sb_stub_body(&sb, "thunderbird", "exit 0\n");
-    osr_sb_rm(&sb, "home");
-    osr_sb_mkdir(&sb, "home/.thunderbird/aaa.default");
-    osr_sb_mkdir(&sb, "home/.thunderbird/bbb.work");
-    osr_sb_write(&sb, "home/.thunderbird/profiles.ini",
-        "[Profile0]\nPath=aaa.default\n\n[Profile1]\nPath=bbb.work\n", 0644);
-    run_module("thunderbird");
+    osr_sb_env(&sb, "OSR_THUNDERBIRD_PREFIX", at("opt/thunderbird"));
+    osr_sb_env(&sb, "TBVER", "160.0");
+    osr_sb_real(&sb, "flock");
+    osr_sb_stub(&sb, "chown", 0);
+    osr_sb_mkdir(&sb, "usr/local/bin");
+    osr_sb_mkdir(&sb, "usr/local/share/applications");
+    osr_sb_stub_body(&sb, "mkdir",
+        "[ \"$3\" = /usr/local/share/applications ] && exit 0\n"
+        "exec /bin/mkdir \"$@\"\n");
+    osr_sb_stub_body(&sb, "ln",
+        "[ \"$3\" = /usr/local/bin/thunderbird ] && "
+        "exec /bin/ln \"$1\" \"$2\" \"$TMPROOT$3\"\n"
+        "exec /bin/ln \"$@\"\n");
+    osr_sb_stub_body(&sb, "tee",
+        "[ \"$1\" = /usr/local/share/applications/thunderbird.desktop ] && "
+        "exec /usr/bin/tee \"$TMPROOT$1\"\n"
+        "exec /usr/bin/tee \"$@\"\n");
+    osr_sb_stub_body(&sb, "thunderbird", "exit 97\n");
+    osr_sb_stub_body(&sb, "snap", "printf 'snap %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_write(&sb, "fake-thunderbird",
+        "#!/bin/sh\n"
+        "[ \"$1\" = -CreateProfile ] || exit 1\n"
+        "mkdir -p \"$XDG_CONFIG_HOME/thunderbird/aaa.default\"\n"
+        "printf '[Profile0]\\nPath=aaa.default\\n' >\"$XDG_CONFIG_HOME/thunderbird/profiles.ini\"\n",
+        0755);
+    osr_sb_stub_body(&sb, "curl",
+        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+        "case \"$1\" in\n"
+        "  -fsSLI) printf 'HTTP/1.1 302 Found\\r\\nLocation: https://download-installer.cdn.mozilla.net/"
+        "pub/thunderbird/releases/%s/linux-x86_64/en-US/thunderbird-%s.tar.xz\\r\\n\\r\\n' "
+        "\"$TBVER\" \"$TBVER\" ;;\n"
+        "  -fsSL)\n"
+        "    if [ \"$TB_BROKEN\" = 1 ]; then printf bogus >\"$3\"; exit 0; fi\n"
+        "    stage=$TMPROOT/fake-tb; rm -rf \"$stage\"; mkdir -p \"$stage/thunderbird\"\n"
+        "    cp \"$TMPROOT/fake-thunderbird\" \"$stage/thunderbird/thunderbird\"\n"
+        "    printf '[App]\\nVersion=%s\\n' \"$TBVER\" >\"$stage/thunderbird/application.ini\"\n"
+        "    [ \"$TBVER\" = 160.0 ] && touch \"$stage/thunderbird/obsolete\"\n"
+        "    tar -cJf \"$3\" -C \"$stage\" thunderbird ;;\n"
+        "  *) exit 1 ;;\n"
+        "esac\n");
 
-    ran("snap remove --purge thunderbird",
-        "thunderbird: the snap is removed");
-    ran("dpkg --purge --force-all thunderbird",
-        "thunderbird: and the transitional deb that points at it");
-    {
-        /* Order, stated as order: the de-snap must come before anything that
-         * probes for `thunderbird` on PATH. */
-        const char *log = osr_sb_log(&sb);
-        const char *desnap = strstr(log, "snap remove --purge");
-        const char *install = strstr(log, "apt-get install");
-        osr_assert_true(desnap != NULL && (install == NULL || desnap < install),
-            "thunderbird: the de-snap runs BEFORE the install -- the source: "
-            "row's probe is `command -v thunderbird`, which a snap satisfies, "
-            "so the other order silently installs nothing");
-    }
+    osr_sb_rm(&sb, "home");
+    osr_sb_mkdir(&sb, "home");
+    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: fresh Ubuntu install");
+    ran("apt-get install", "thunderbird: installs its apt runtime");
+    ran("libgtk-3-0t64 libasound2t64", "thunderbird: Noble uses the t64 runtime packages");
+    ran("curl -fsSL -o", "thunderbird: fetches Mozilla's release tarball");
+    did_not("snap remove", "thunderbird: preserves the snap and its separate profile");
+    holds("opt/thunderbird/application.ini", "Version=160.0",
+          "thunderbird: first release lands under the prefix");
+    holds("usr/local/share/applications/thunderbird.desktop", "/thunderbird %u",
+          "thunderbird: the desktop entry points to the official binary");
+    osr_assert_true(access(at("usr/local/bin/thunderbird"), X_OK) == 0,
+                    "thunderbird: the launcher resolves to an executable");
+    holds("home/.config/thunderbird/aaa.default/chrome/userChrome.css", "--osr-accent: #f0424b",
+          "thunderbird: the first profile gets the palette before first launch");
+
+    osr_sb_mkdir(&sb, "home/.config/thunderbird/bbb.work");
+    osr_sb_write(&sb, "home/.config/thunderbird/profiles.ini",
+        "[Profile0]\nPath=aaa.default\n\n[Profile1]\nPath=bbb.work\n", 0644);
+    osr_sb_rm(&sb, "usr/local/bin/thunderbird");
+    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: same-release rerun");
+    did_not("curl -fsSL -o", "thunderbird: the installed version skips the archive download");
+    osr_assert_true(access(at("usr/local/bin/thunderbird"), X_OK) == 0,
+                    "thunderbird: a same-release rerun repairs the launcher");
+
+    osr_sb_env(&sb, "OSR_DISTRO", "debian");
+    osr_sb_env(&sb, "OSR_CODENAME", "trixie");
+    osr_sb_env(&sb, "OSR_VERSION_ID", "13");
+    osr_sb_env(&sb, "TBVER", "161.0");
+    osr_sb_write(&sb, "home/.config/thunderbird/aaa.default/prefs.js", "// existing profile\n", 0644);
+    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: Debian update path");
+    file_is("home/.config/thunderbird/aaa.default/prefs.js", "// existing profile\n",
+            "thunderbird: an update preserves existing profile data");
+    holds("opt/thunderbird/application.ini", "Version=161.0",
+          "thunderbird: newer release replaces the tree");
+    osr_assert_absent(&sb, "opt/thunderbird/obsolete",
+                      "thunderbird: stale release files are removed");
+    osr_sb_env(&sb, "TBVER", "162.0");
+    osr_sb_env(&sb, "TB_BROKEN", "1");
+    osr_assert_true(run_module("thunderbird") != 0, "thunderbird: rejects a corrupt update");
+    holds("opt/thunderbird/application.ini", "Version=161.0",
+          "thunderbird: a corrupt update leaves the last good release installed");
+    osr_sb_env(&sb, "TB_BROKEN", "0");
+    osr_sb_stub_body(&sb, "mv",
+        "case \"$3\" in */.thunderbird-*/thunderbird) exit 1 ;; esac\n"
+        "exec /bin/mv \"$@\"\n");
+    osr_assert_true(run_module("thunderbird") != 0, "thunderbird: a failed replacement is reported");
+    holds("opt/thunderbird/application.ini", "Version=161.0",
+          "thunderbird: failed rename restores the old release");
+    osr_sb_real(&sb, "mv");
+
+
+    /* A machine upgraded from older Thunderbird still uses its legacy root. */
+    osr_assert_true(rename(at("home/.config/thunderbird"), at("home/.thunderbird")) == 0,
+                    "thunderbird: simulate a legacy profile root");
+    osr_sb_env(&sb, "OSR_THEME_ONLY", "1");
+    osr_sb_env(&sb, "OSR_THEME", "rosemary");
+    hs_path(&p, hs_text(&sb.osr_root), "themes/rosemary");
+    osr_sb_env(&sb, "OSR_THEME_DIR", hs_text(&p));
+    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: theme-only rerun");
+    did_not("curl ", "thunderbird: switching themes never checks for updates");
+    did_not("apt-get ", "thunderbird: switching themes leaves apt alone");
+    osr_sb_env(&sb, "OSR_THEME_ONLY", "");
+    osr_sb_env_ubuntu(&sb);
     {
         static const char *const profiles[] = { "aaa.default", "bbb.work", NULL };
         int i;
@@ -619,13 +681,18 @@ int main(void) {
             hs_add(&label, ": the theme's chrome colours are installed -- BOTH "
                            "profiles, because a user with two would otherwise "
                            "get one themed and one not");
-            holds(hs_text(&css), "--osr-accent", hs_text(&label));
+            holds(hs_text(&css), "--osr-accent: #f15495", hs_text(&label));
+            lacks(hs_text(&css), "{{", "thunderbird: every palette variable was rendered");
 
             hs_free(&js); hs_free(&css); hs_free(&label);
         }
     }
     osr_sb_rm(&sb, "bin/thunderbird");
     osr_sb_rm(&sb, "bin/snap");
+    osr_sb_rm(&sb, "bin/chown");
+    osr_sb_real(&sb, "mkdir");
+    osr_sb_real(&sb, "ln");
+    osr_sb_real(&sb, "tee");
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_env(&sb, "OSR_THEME", "");
     osr_sb_env(&sb, "OSR_THEME_DIR", "");

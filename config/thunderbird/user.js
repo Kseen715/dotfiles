@@ -1,5 +1,5 @@
 // thunderbird/user.js — dotfiles-owned Thunderbird prefs (os-rice §5),
-// installed into every profile by modules/thunderbird.sh.
+// installed into every profile by modules/thunderbird.c.
 
 // Required for chrome/userChrome.css (the rice's colors) to be read at all.
 user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
