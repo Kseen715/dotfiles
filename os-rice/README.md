@@ -152,6 +152,12 @@ Photos also appear in message headers and the message list's Cards View.
 Thunderbird uses the configured LDAPS directory for addresses in its domain.
 Authenticated directories use the login already saved in Thunderbird.
 
+The module also installs the Exchange quota bar add-on
+(`config/thunderbird/ews-quota`) into every profile. It shows mailbox usage
+against its quota at the bottom of the folder pane. Usage comes from EWS. The
+limit comes from the LDAPS directory, because Exchange does not return it over
+EWS. Both use the logins already saved in Thunderbird.
+
 On a barebone box with no clone yet:
 
 ```sh

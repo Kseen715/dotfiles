@@ -9,6 +9,7 @@
 #include "../lib/render.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -60,6 +61,57 @@ static void thunderbird_invalidate_old_caches(const char *root) {
             osr_warnf("could not invalidate the Thunderbird startup cache under %s", root);
     }
     str_freev(&path, &profiles, (Str *)NULL);
+}
+
+/* The Exchange quota bar add-on (dotfiles thunderbird/ews-quota), packed once
+ * and dropped into every profile's extensions/ folder, where Thunderbird picks
+ * it up on the next launch. Not osr_install_layer: its one-time .bak copy would
+ * sit beside the XPI and look to Thunderbird like a second, broken add-on. */
+static void thunderbird_install_addon(const char *root) {
+    static const char *const files[] = { "manifest.json", "schema.json", "implementation.js" };
+    Str src, xpi, profiles, dst, paths[3];
+    char pid[32];
+    char *argv[9];
+    size_t i, pos = 0;
+    Line line;
+    int ok = 1;
+
+    str_initv(&src, &xpi, &profiles, &dst, (Str *)NULL);
+    str_setz(&src, osr_mod_dotfiles(), "/thunderbird/ews-quota", (const char *)NULL);
+    if (!dir_exists(src.p)) goto done;
+    if (!osr_have_cmd("python3")) {
+        osr_warn("python3 is missing - skipping the Thunderbird Exchange quota add-on");
+        goto done;
+    }
+    sprintf(pid, "%ld", (long)getpid());
+    str_setz(&xpi, osr_tmpdir(), "/osr-ews-quota-", pid, ".xpi", (const char *)NULL);
+    /* `zipfile -c` names each entry by its basename, as an XPI needs. */
+    argv[0] = (char *)"python3"; argv[1] = (char *)"-m"; argv[2] = (char *)"zipfile";
+    argv[3] = (char *)"-c"; argv[4] = xpi.p;
+    for (i = 0; i < 3; i++) {
+        str_init(&paths[i]);
+        str_setz(&paths[i], src.p, "/", files[i], (const char *)NULL);
+        argv[5 + i] = paths[i].p;
+    }
+    argv[8] = NULL;
+    ok = osr_run(argv) == 0;
+    for (i = 0; i < 3; i++) str_free(&paths[i]);
+    if (ok) osr_mozilla_profiles(&profiles, root);
+    while (ok && next_line(str_text(&profiles), profiles.len, &pos, &line)) {
+        str_reset(&dst);
+        str_add(&dst, line.start, line.len);
+        str_addz(&dst, "/extensions");
+        osr_mkdir_p(dst.p);
+        str_addz(&dst, "/ews-quota@os-rice.xpi");
+        if (file_exists(dst.p) && osr_files_equal(xpi.p, dst.p)) continue;
+        argv[0] = (char *)"cp"; argv[1] = (char *)"-f"; argv[2] = xpi.p;
+        argv[3] = dst.p; argv[4] = NULL;
+        ok = osr_run_user(argv) == 0;
+    }
+    if (xpi.len > 0) (void)unlink(xpi.p);
+    if (!ok) osr_warn("could not install the Thunderbird Exchange quota add-on");
+done:
+    str_freev(&src, &xpi, &profiles, &dst, (Str *)NULL);
 }
 
 static void thunderbird_warn_old(void) {
@@ -135,6 +187,8 @@ int osrm_thunderbird(void) {
         }
         ok = osr_install_mozilla_layer(root, str_text(&js), str_text(&css)) && ok;
     }
+    /* Optional like the LDAP patch: a failure warns, Thunderbird still installs. */
+    if (!osr_theme_only()) thunderbird_install_addon(root);
     if (is_temp && css.len > 0) (void)unlink(str_text(&css));
 
     str_freev(&js, &css, &legacy, &config, &xdg, (Str *)NULL);

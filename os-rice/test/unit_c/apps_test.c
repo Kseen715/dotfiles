@@ -606,6 +606,9 @@ int main(void) {
                     "thunderbird: the launcher resolves to an executable");
     holds("home/.config/thunderbird/aaa.default/chrome/userChrome.css", "--osr-accent: #f0424b",
           "thunderbird: the first profile gets the palette before first launch");
+    osr_assert_true(access(at("home/.config/thunderbird/aaa.default/extensions/"
+                              "ews-quota@os-rice.xpi"), R_OK) == 0,
+                    "thunderbird: the first profile gets the Exchange quota add-on");
 
     osr_sb_mkdir(&sb, "home/.config/thunderbird/bbb.work");
     osr_sb_write(&sb, "home/.config/thunderbird/profiles.ini",
@@ -613,6 +616,11 @@ int main(void) {
     osr_sb_rm(&sb, "usr/local/bin/thunderbird");
     osr_assert_true(run_module("thunderbird") == 0, "thunderbird: same-release rerun");
     did_not("curl -fsSL -o", "thunderbird: the installed version skips the archive download");
+    osr_assert_true(access(at("home/.config/thunderbird/bbb.work/extensions/"
+                              "ews-quota@os-rice.xpi"), R_OK) == 0,
+                    "thunderbird: a rerun brings the add-on to a new profile");
+    osr_assert_absent(&sb, "home/.config/thunderbird/aaa.default/extensions/ews-quota@os-rice.xpi.bak",
+                      "thunderbird: no backup copy lands beside the add-on");
     osr_assert_true(access(at("usr/local/bin/thunderbird"), X_OK) == 0,
                     "thunderbird: a same-release rerun repairs the launcher");
     osr_assert_true(strstr(osr_sb_capture_both(&sb), "LDAP photo patch") == NULL,

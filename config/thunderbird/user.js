@@ -25,6 +25,12 @@ user_pref("mailnews.start_page.enabled", false);
 user_pref("mailnews.start_page.override_url", "");
 user_pref("mail.inappnotifications.enabled", false);
 
+// The Exchange quota bar add-on (thunderbird/ews-quota) is copied into each
+// profile's extensions/ folder by modules/thunderbird.c. Stock 15 would install
+// it disabled behind a prompt; 14 trusts the profile folder (scope 1) only,
+// which anything able to write there could already abuse through prefs.js.
+user_pref("extensions.autoDisableScopes", 14);
+
 // --- Exchange / Office 365 ---------------------------------------------------
 // Thunderbird 140+ speaks EWS natively — no add-on. Account Setup then offers
 // "Exchange" beside IMAP/POP, and Office 365 signs in through OAuth2 (the
