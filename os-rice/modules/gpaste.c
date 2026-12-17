@@ -7,16 +7,15 @@
  * whose extension is off is not a degraded GPaste, it is an empty one.
  *
  * Both sessions, because GNOME runs both - but the modules that own the
- * non-GNOME clipboard on each are cliphist.sh (Wayland/Hyprland) and copyq.sh
- * (X11), and the GNOME-specific half below is gated so this module is inert
- * next to them.
+ * non-GNOME clipboard on each are cliphist (Wayland/Hyprland) and copyq (X11),
+ * and the GNOME-specific half below is gated so this module is inert next to
+ * them.
  *
- * The build lives in lib/build.sh (apt.map -> source:provide_gpaste): the
+ * The build lives in lib/build.c (apt.map -> source:provide_gpaste): the
  * distro package is version-mismatched against the Shell and has to be
  * replaced, not configured around.
  *
- * Was modules/gpaste.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

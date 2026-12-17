@@ -1,4 +1,4 @@
-/* lib/config.h -- the C port of lib/config.sh: layered config by ownership.
+/* lib/config.h -- layered config by ownership.
  *
  * §5. Every config is split along ownership layers with distinct lifecycles,
  * and os-rice writes only what it owns:
@@ -14,13 +14,12 @@
  * dotfiles base plus a rice fragment, and is generated output either way --
  * edit the base or the fragment, never the result.
  *
- * The theme-template half of lib/config.sh (render_theme_template,
- * osr_theme_source, install_theme_layer) already lives in lib/render.c and
- * lib/module.c; this unit is the layering, composing and app-version-adapting
- * half. The wallpaper half is still lib/config.sh's.
+ * Theme templates are lib/render.c's (osr_theme_source) and lib/module.c's
+ * (osr_install_theme_layer); this unit is the layering, composing,
+ * app-version-adapting and wallpaper half.
  *
- * Return 1 for success. The paths lib/config.sh spelled `error ...` are
- * osr_die here, as there.
+ * Return 1 for success. A missing source a caller relies on (a base, a
+ * palette) and a failed merge are fatal: osr_die.
  *
  * C89 + POSIX.
  */
@@ -40,16 +39,16 @@ int osr_seed_empty(const char *dst);
 /* osr_compose_block -- what the file should look like with the os-rice block
  * for `name` holding `body`: everything outside the markers verbatim, the
  * region between them replaced, appended when there is no region yet. This is
- * the whole of ensure_block except the writing, and `osr user compose-block`
- * is this function with the body on stdin. */
+ * the whole of osr_ensure_block except the writing, and
+ * `osr user compose-block` is this function with the body on stdin. */
 void osr_compose_block(Str *out, const char *path, const char *name,
                        const char *body);
 /* osr_ensure_block -- the same, written back as the riced user. */
 int osr_ensure_block(const char *path, const char *name, const char *body);
 
 /* The three blocks os-rice owns, each a loader that sources a drop-in dir in
- * lexical order (§5), except the zshenv one -- see lib/config.sh for why that
- * has to be .zshenv and not an rc.d layer. */
+ * lexical order (§5), except the zshenv one, which has to be .zshenv and not
+ * an rc.d layer: see osr_install_zsh_zshenv in lib/config.c. */
 int osr_install_zsh_loader(const char *rc_dir, const char *zshrc);
 int osr_install_zsh_zshenv(const char *zshenv);
 int osr_install_xprofile_loader(const char *dir, const char *xprofile);
@@ -80,8 +79,7 @@ int osr_install_alacritty_config(const char *src, const char *dst);
  * the theme.list `config:` directive. */
 int osr_apply_config(const char *name);
 
-/* --- Mozilla profiles ------------------------------------------------------
- */
+/* --- Mozilla profiles ---------------------------------------------------- */
 /* osr_mozilla_profiles -- every profile directory under root (~/.mozilla/
  * firefox), one per line: profiles.ini when there is one, else the *.default*
  * glob so a profile made before that file still gets the layer. */
@@ -92,7 +90,8 @@ void osr_mozilla_profiles(Str *out, const char *root);
 int osr_install_mozilla_layer(const char *root, const char *user_js,
                               const char *user_chrome);
 
-/* --- .desktop launcher switches --------------------------------------------
+/* --- .desktop launcher switches ------------------------------------------
+ *
  * osr_desktop_add_flags -- add command-line switches to every installed
  * launcher matching pattern ("*chromium*.desktop"), by writing a patched copy
  * into ~/.local/share/applications, which XDG ranks above the system one: the
@@ -118,16 +117,16 @@ int osr_desktop_add_flags(const char *id, const char *pattern,
                           const char *flags);
 #endif
 
-/* --- wallpaper: one resolution, one installed copy (§6) --------------------
+/* --- wallpaper: one resolution, one installed copy (§6) ------------------
  *
  * Four consumers want the same answer (hyprpaper's `preload =`, hyprland's
  * `env = WALLPAPER_PATH`, gtklock's background, the recorded state), so it is
  * resolved once here, installed once into a user-owned directory, and every
  * consumer is handed the same absolute path.
  *
- * The Windows tier has its own wallpaper unit (lib/wallpaper.c, painting
- * through SystemParametersInfo). These names are the POSIX ones and the two
- * are never linked into the same binary -- see nob.c's two source lists.
+ * Both systems link these; only osr_wallpaper_set_live has two bodies
+ * (SystemParametersInfo on Windows). `osr wallpaper` (lib/wallpaper.c) is the
+ * command over them.
  */
 
 /* osr_is_image -- a file whose extension says it is an image. Filtered by

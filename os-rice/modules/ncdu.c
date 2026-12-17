@@ -1,7 +1,6 @@
-/* modules/ncdu.c -- ncdu
+/* modules/ncdu.c -- ncdu disk usage viewer.
  *
- * Was modules/ncdu.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

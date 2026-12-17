@@ -1,10 +1,8 @@
-/* modules/hyprcursor.c -- hyprcursor + Bibata cursor theme (AUR). ONE copy,
- * POSIX (was .../modules/hyprcursor.sh). The theme is copied into the user's
- * icon dir; gsettings/flatpak overrides are best-effort (only when those tools
- * exist).
+/* modules/hyprcursor.c -- hyprcursor and the Bibata cursor theme (AUR). The
+ * theme is copied into the user's icon dir; gsettings/flatpak overrides are
+ * best-effort (only when those tools exist).
  *
- * Was modules/hyprcursor.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/gnome.h"

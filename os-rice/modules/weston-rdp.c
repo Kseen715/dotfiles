@@ -67,10 +67,10 @@ static const char *const ENV_FILE =
     "RDP_HEIGHT=900\n";
 
 /* The session starter: block until weston has a seat, then become the session.
- * `wayland-info` is the ask -- it lists the compositor's globals, and wl_seat
- * appearing in them IS "a client has connected". */
-/* Split into chunks because C90 only promises 509 bytes per string
- * literal and this script is three times that; seed_session joins them. */
+ * `wayland-info` is the ask: it lists the compositor's globals, and wl_seat
+ * appearing in them IS "a client has connected". Split into chunks because
+ * C90 only promises 509 bytes per string literal and this script is three
+ * times that; osrm_weston_rdp joins them. */
 static const char *const SESSION_SH[] = {
     "#!/bin/sh\n"
     "# Written by os-rice (modules/weston-rdp.c) if it was not here.\n"
@@ -195,9 +195,7 @@ static int make_cert(void) {
 }
 
 /* write_unit -- the service, which this module OWNS and rewrites (the tunables
- * it would otherwise hardcode are in the seeded EnvironmentFile instead).
- * dbus-run-session is not decoration: a Plasma session with no session bus
- * starts, fails to reach kded and ksmserver, and leaves a grey screen. */
+ * it would otherwise hardcode are in the seeded EnvironmentFile instead). */
 static int write_unit(void) {
     Str unit;
     char *argv[4];
@@ -324,11 +322,7 @@ int osrm_weston_rdp(void) {
 
     ok = osr_pkg_install_step("Installing the Weston RDP compositor", pkgs);
 
-    argv[0] = (char *)"mkdir";
-    argv[1] = (char *)"-p";
-    argv[2] = (char *)RDP_DIR;
-    argv[3] = NULL;
-    (void)osr_run_root(argv);
+    (void)osr_mkdir_p_root(RDP_DIR);
 
     ok = make_cert() && ok;
     (void)osr_seed_file_root(RDP_ENV, ENV_FILE);

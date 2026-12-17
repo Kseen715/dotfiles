@@ -93,7 +93,6 @@ int osrm_starship(void) {
                  && ok;
             if (is_temp) remove(str_text(&pal));
         } else {
-            /* No theme palette -> install the base as-is (its default one). */
             ok = osr_install_layer(str_text(&base), str_text(&dst)) && ok;
         }
     }

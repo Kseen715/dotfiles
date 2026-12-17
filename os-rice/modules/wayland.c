@@ -1,10 +1,6 @@
 /* modules/wayland.c -- Wayland stack + XWayland + Qt/GTK layer-shell libs that
- * the Hyprland session builds on. ONE copy, POSIX (was .../modules/wayland.sh).
- * Pure package install, no config. Names are Arch packages (rice is Arch-only);
- * duplicates in the legacy list have been removed.
- *
- * Was modules/wayland.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * the Hyprland session builds on. POSIX, C89. Pure package install, no
+ * config. Names are Arch packages (rice is Arch-only).
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

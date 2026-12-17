@@ -1,12 +1,10 @@
 /* modules/paru.c -- bootstrap the paru AUR helper. Listed first in an Arch rice
  * so every later aur: package can dispatch through it (manifest order is the
  * dependency graph, §4). paru resolves via pacman.map to source:provide_paru,
- * so pkg_install builds it from the AUR once and skips on rerun (command -v
- * probe). Arch-only; a no-op elsewhere (nothing maps `paru` on non-pacman
- * hosts).
+ * so the package install builds it from the AUR once and skips it on a rerun.
+ * Arch-only; a no-op elsewhere (nothing maps `paru` on non-pacman hosts).
  *
- * Was modules/paru.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

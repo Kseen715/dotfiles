@@ -29,6 +29,10 @@
  *
  * C89 + POSIX.
  */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <string.h>
 
@@ -280,7 +284,7 @@ static int build_tree(const char *root, Str *out_bin) {
     ok = osr_run_step_user("Building osr", argv);
 
 back:
-    (void)chdir(cwd);
+    if (chdir(cwd) != 0) osr_warnf("could not return to %s", cwd);
 out:
     str_freev(&nob, &src, (Str *)NULL);
     return ok;

@@ -39,12 +39,12 @@
 # get.scoop.sh (per-user, no elevation), choco from
 # community.chocolatey.org/install.ps1, winget from asheroto/winget-install.
 # The last two need Administrator, so the run elevates once, up front, and
-# continues elevated - the Windows equivalent of install.sh's `sudo -v`
+# continues elevated - the Windows equivalent of lib/install.c's `sudo -v`
 # warm-up. That is why this file needs no fallbacks: the provider a row names
 # can always be made to exist.
 #
 # WHERE A PACKAGE MUST COME FROM SOMEWHERE ELSE ON SOME MACHINES, SAY SO WITH
-# AN @facet ROW. Facet qualifiers work exactly as lib/pkg.sh resolves them
+# AN @facet ROW. Facet qualifiers work exactly as lib/pkg.c resolves them
 # (DESIGN §1a), most specific first:
 #
 #   name@<release>   Windows DisplayVersion, e.g. 24H2, 23H2  (~ OSR_CODENAME)
@@ -131,7 +131,7 @@ fastfetch  = scoop:fastfetch
 # --- build dependencies ------------------------------------------------------
 # Not rices in themselves: these exist so a builder can install what it needs
 # through the map (osr_pkg_need) instead of hardcoding ids, the same way the
-# POSIX builders open with `pkg_install build git`. All three are what
+# POSIX builders call osr_pkg_install. All three are what
 # provide_wezterm requires per wezterm.org/install/source.html.
 
 git            = winget:Git.Git

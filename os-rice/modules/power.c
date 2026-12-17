@@ -7,18 +7,16 @@
  * pipewire/pulseaudio).
  *
  * batsignal is the battery alert: a bar module shows the percentage, but
- * nothing warns you at 5% unless a daemon does. thermald is Intel-only and is
- * skipped elsewhere - it does nothing on AMD and its absence is not a failure.
+ * nothing warns you at 5% unless a daemon does. thermald only ships Intel
+ * thermal tables, so it is skipped elsewhere: on AMD it does nothing and its
+ * absence is not a failure.
  *
  * Not packaged on Void (i3-void-packages.md): auto-cpufreq, optimus-manager,
  * envycontrol, nvidia-prime. For hybrid graphics, switcheroo-control is the
- * packaged option and is installed when two GPUs are detected.
- * thermald only ships Intel thermal tables; installing it on AMD is noise.
- * Hybrid graphics: switcheroo-control is the D-Bus service GTK apps use for
- * "Launch using Discrete Graphics Card".
+ * packaged option and is installed when two GPUs are detected: it is the D-Bus
+ * service GTK apps use for "Launch using Discrete Graphics Card".
  *
- * Was modules/power.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

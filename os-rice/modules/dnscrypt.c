@@ -7,15 +7,14 @@
  * pointing at whatever it already uses. Wiring it up is one line, and it
  * belongs to the machine, not to a rice:
  *
- * /etc/NetworkManager/conf.d/00-dnscrypt.conf
- * [main]
- * dns=none
- * /etc/resolv.conf  ->  nameserver 127.0.0.1
+ *   /etc/NetworkManager/conf.d/00-dnscrypt.conf
+ *       [main]
+ *       dns=none
+ *   /etc/resolv.conf  ->  nameserver 127.0.0.1
  *
  * openresolv is what keeps a VPN from stomping that file.
  *
- * Was modules/dnscrypt.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

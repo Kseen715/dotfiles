@@ -1,15 +1,12 @@
-/* lib/modules.c -- the registry: every module written in C, on either system.
+/* lib/modules.c -- the registry: every module, on either system.
  *
  * A rice manifest names modules and the runner runs each one. A module is
  * modules/<name>.c exporting `int osrm_<name>(void)`, registered in the one
  * table below, and everything it may call is lib/module.h.
  *
- * ONE TABLE. There used to be two -- this one, and a second at the repository
- * root that the Windows core dispatched through with a different signature
- * (repo_root, themes_root, map_path, theme, theme_only). That second table
- * existed because the Windows core had no module runtime to read those from;
- * lib/module.c is that runtime now, on both systems, so a module reads its
- * context through osr_mod_* like every other and the two tables are one.
+ * ONE TABLE for both systems: lib/module.c is the module runtime on each, so
+ * a module reads its context (repo root, theme, theme-only pass) through
+ * osr_mod_* rather than through its signature.
  *
  * WHICH ROWS ARE GUARDED, and why guarded rather than split: a module that
  * only one system can run is still one file in modules/ with an empty branch
@@ -19,10 +16,9 @@
  * answering yes on Windows and then installing nothing is worse than answering
  * no, because the runner's next move depends on the answer.
  *
- * The `session` field is the C form of a .sh module's `# session:` first line
- * (x11 / wayland / x11+wayland), which is what lets `grep -l` answer "what
- * breaks if I move this rice to Wayland" without reading every module. Windows
- * rows carry `windows`, which is the same kind of statement.
+ * The `session` field (x11 / wayland / x11+wayland) is what answers "what
+ * breaks if I move this rice to Wayland" without reading every module.
+ * Windows rows carry `windows`, which is the same kind of statement.
  *
  *   osr module list           every module, one per line
  *   osr module has <name>     exit 0 when this build owns that name
@@ -240,32 +236,18 @@ static const ModuleRow modules[] = {
 
 static const ModuleRow *find(const char *name);
 
-/* osr_module_themable -- "does installing this module need a theme?".
- *
- * Only a module that reads $OSR_THEME/$OSR_THEME_DIR has anything to do with
- * the answer, so only those make install.sh ask the question. Asking it for
- * `osr module benchmark` -- a package install with no appearance at all -- put
- * a theme picker in front of a benchmark, which is what this exists to stop.
- *
- * A C module carries the flag in its row. A .sh module carries it as the
- * `# themable: yes` header beside `# session:`, and the marker is authoritative
- * rather than inferred: test/unit/module_themable.sh diffs every marker against
- * what the script actually references, so a module that grows a theme layer and
- * forgets the header fails the suite instead of silently losing its paint. */
-/* osr_module_has -- does this tier own that name? */
+/* osr_module_has -- does the registry hold that name? */
 int osr_module_has(const char *name) { return find(name) != NULL; }
 
 /* osr_module_run -- run one module, in this process.
  *
  * theme_only is the §6a pass: everything that installs, downloads, builds or
  * starts becomes a no-op for the rest of this process, so what the module does
- * is its file copying -- which is what a theme is. The sh tier spelled the same
- * thing osr_apply_stub_mutators (lib/apply.sh); see lib/module.h on why one is
- * derived and one is enumerated.
+ * is its file copying -- which is what a theme is.
  *
  * Returns 1 for success. A failing module is reported and the caller decides
- * whether to continue -- one broken module must not abort a whole rice install,
- * same contract the sh run_module had. */
+ * whether to continue -- one broken module must not abort a whole rice
+ * install. */
 int osr_module_run(const char *name, int theme_only) {
     const ModuleRow *m;
     int ok;
@@ -277,9 +259,9 @@ int osr_module_run(const char *name, int theme_only) {
         return 0;
     }
     /* A theme pass runs a module for its theme layer, so a module that has no
-     * theme layer has nothing to do on one. Running it anyway was not merely
-     * wasted work: theme-only neutralises the package and service verbs, but
-     * not a plain command, so `rust` still shelled out to cargo and `cliphist`
+     * theme layer has nothing to do on one. Running it anyway would not merely
+     * waste work: theme-only neutralises the package and service verbs, but
+     * not a plain command, so `rust` would shell out to cargo and `cliphist`
      * to go -- installs, on the pass that is documented to install nothing,
      * failing the layer on any box without those toolchains. */
     if (theme_only && !m->themable) return 1;
@@ -306,6 +288,15 @@ int osr_module_run(const char *name, int theme_only) {
     return ok;
 }
 
+/* osr_module_themable -- "does installing this module need a theme?".
+ *
+ * Only a module that reads $OSR_THEME/$OSR_THEME_DIR has anything to do with
+ * the answer, so only those make install.sh ask the question. Asking it for
+ * `osr module benchmark` -- a package install with no appearance at all --
+ * would put a theme picker in front of a benchmark.
+ *
+ * A module in the table carries the flag in its row; any other name is
+ * answered by a `# themable: yes` line in the header of modules/<name>.sh. */
 int osr_module_themable(const char *name) {
     Str path;
     char *buf;
@@ -343,8 +334,7 @@ int osr_module_themable(const char *name) {
     return themable;
 }
 
-/* osr_module_names -- every C module's name, appended to out one per line.
- * install.sh's `--list-modules` merges these with the shell scripts. */
+/* osr_module_names -- every module's name, appended to out one per line. */
 void osr_module_names(Str *out) {
     size_t i;
     for (i = 0; i < MODULE_COUNT; i++) {
@@ -387,8 +377,8 @@ int osr_module_main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(argv[1], "pkgmap") == 0 && argc == 3) {
-        /* the resolver by itself, so a test can diff it against pkg.sh's
-         * _pkgmap_one without installing anything */
+        /* the resolver by itself, so a test can check it without installing
+         * anything */
         Str out;
         str_init(&out);
         osr_pkgmap_resolve(&out, argv[2]);

@@ -309,6 +309,18 @@ const char *osr_sb_at(OsrSandbox *sb, const char *rel) {
 
 /* osr_sb_slurp -- the contents of <root>/<rel>, or "" when it is not there.
  * The caller frees. */
+const char *osr_sb_cat(OsrSandbox *sb, const char *first, ...) {
+    va_list ap;
+    const char *part;
+
+    hs_reset(&sb->cat);
+    va_start(ap, first);
+    for (part = first; part != NULL; part = va_arg(ap, const char *))
+        hs_add(&sb->cat, part);
+    va_end(ap);
+    return hs_text(&sb->cat);
+}
+
 char *osr_sb_slurp(OsrSandbox *sb, const char *rel) {
     return h_slurp(osr_sb_at(sb, rel));
 }
@@ -435,6 +447,7 @@ void osr_sb_free(OsrSandbox *sb) {
     hs_free(&sb->osr_root);
     hs_free(&sb->osr_lib);
     hs_free(&sb->osr_exe);
+    hs_free(&sb->cat);
 }
 
 void osr_sb_stub_body(OsrSandbox *sb, const char *name, const char *body) {

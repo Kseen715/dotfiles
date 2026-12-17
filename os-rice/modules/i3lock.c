@@ -3,45 +3,45 @@
  *
  * Three cooperating pieces, and the middle one is the piece people forget:
  *
- * betterlockscreen  the lock UI - caches a blurred/dimmed copy of the wallpaper
- * once, so unlocking is instant instead of a 1s blur
- * xss-lock          binds the lock to the X screensaver AND to the logind/
- * elogind suspend inhibitor: `--transfer-sleep-lock` is what
- * makes the screen actually be locked when the lid opens
- * the idle timer     xidlehook when a Rust toolchain is present, xautolock
- * otherwise - see the block below
+ *   betterlockscreen  the lock UI - caches a blurred/dimmed copy of the
+ *                     wallpaper once, so unlocking is instant instead of a 1s
+ *                     blur
+ *   xss-lock          binds the lock to the X screensaver AND to the logind/
+ *                     elogind suspend inhibitor: `--transfer-sleep-lock` is
+ *                     what makes the screen actually be locked when the lid
+ *                     opens
+ *   the idle timer    xidlehook when a Rust toolchain is present, xautolock
+ *                     otherwise
  *
  * betterlockscreen is packaged on Void and on no Debian/Ubuntu release; apt.map
- * routes it to provide_betterlockscreen (lib/build.sh), which installs the
+ * routes it to provide_betterlockscreen (lib/build.c), which installs the
  * upstream script. It is not optional either way: it is both the xss-lock
  * target and the $mod+Escape binding in the shipped i3 config.
  *
- * The rice's betterlockscreenrc carries the colors; the wallpaper cache is
- * primed here, best-effort, because it needs a running X server.
  * The idle timer, and the one real difference between the two options:
  * xautolock counts wall-clock idle time and nothing else, so it blanks the
  * screen ten minutes into a film. xidlehook's --not-when-audio /
- * --not-when-fullscreen are the inhibits every full desktop honours and the fix
- * for i3-sugg §12 gotcha 14.
+ * --not-when-fullscreen are the inhibits every full desktop honours and the
+ * fix for i3-sugg §12 gotcha 14.
  *
- * It is Rust-only (cargo: on both xbps and apt), so it needs `rust` earlier in
- * the manifest - which the i3 rices list. Where that toolchain is missing the
- * module falls back rather than failing, and the i3 config probes for the
- * binary at session start, so both paths produce a working idle lock. cargo
- * lives in the TARGET USER's home (modules/rust.sh installs rustup there), not
- * on root's PATH, so probe the path _via_cargo itself uses rather than `command
- * -v cargo` - which is false under `as_root` even on a machine that has Rust.
- * The same applies to the result: cargo installs into ~/.cargo/bin.
- * custom-pre.sh is the LAYOUT half, and it is separate from the rc because
- * betterlockscreen keeps them separate: the rc carries colours, and positions
- * are not among the variables it reads at all. betterlockscreen sources this
- * from prelock() and appends its `lockargs` last, which is the only supported
- * way to override its built-in bottom-left placement.
- * Prime the blur cache from this rice's wallpaper. Needs X, so it degrades to a
- * note when headless (§9) - betterlockscreen re-caches on first use anyway.
+ * xidlehook is Rust-only (cargo: on both xbps and apt), so it needs `rust`
+ * earlier in the manifest - which the i3 rices list. Where that toolchain is
+ * missing the module falls back rather than failing, and the i3 config probes
+ * for the binary at session start, so both paths produce a working idle lock.
+ * cargo lives in the TARGET USER's home (modules/rust.c installs rustup
+ * there), not on root's PATH, so the probe is the path cargo itself uses
+ * rather than `command -v cargo`, which is false as root even on a machine
+ * that has Rust. The same applies to the result: cargo installs into
+ * ~/.cargo/bin.
  *
- * Was modules/i3lock.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * The rice's betterlockscreenrc carries the colors. custom-pre.sh is the
+ * LAYOUT half, and it is separate from the rc because betterlockscreen keeps
+ * them separate: the rc carries colours, and positions are not among the
+ * variables it reads at all. betterlockscreen sources it from prelock() and
+ * appends its `lockargs` last, which is the only supported way to override its
+ * built-in bottom-left placement.
+ *
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -57,8 +57,8 @@ int osrm_i3lock(void) {
     static const char *const deps[] = { "xidlehook-build-deps", NULL };
     static const char *const xidle[] = { "xidlehook", NULL };
     static const char *const xauto[] = { "xautolock", NULL };
-    Str cargo, bin, src, dst, wp;
-    char *argv[7];
+    Str cargo, bin, wp;
+    char *argv[6];
     int ok;
 
     ok = osr_pkg_install_step("Installing lock screen", pkgs);
@@ -77,7 +77,7 @@ int osrm_i3lock(void) {
          * before cargo runs. Only xbps.map and apt.map carry the row (the i3
          * rices require one of those); an unmapped name passes through
          * unchanged and would try to install a package literally called
-         * `xidlehook-build-deps`, so check first rather than let pkg_install
+         * `xidlehook-build-deps`, so check first rather than let the install
          * hard-fail the module on a third distro. */
         str_init(&rhs);
         osr_pkgmap_resolve(&rhs, "xidlehook-build-deps");
@@ -103,26 +103,13 @@ int osrm_i3lock(void) {
         ok = osr_pkg_install_step("Installing xautolock", xauto) && ok;
     }
 
-    str_initv(&src, &dst, (Str *)NULL);
-    if (*osr_mod_theme_dir() != '\0') {
-        static const char *const files[] = { "betterlockscreenrc",
-                                             "custom-pre.sh", NULL };
-        size_t i;
-        for (i = 0; files[i] != NULL; i++) {
-            str_reset(&src);
-            str_reset(&dst);
-            str_addzz(&src, osr_mod_theme_dir(), "/config/betterlockscreen/",
-                      files[i], (const char *)NULL);
-            str_addzz(&dst, osr_mod_home(), "/.config/betterlockscreen/",
-                      files[i], (const char *)NULL);
-            if (file_exists(str_text(&src)))
-                ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
-        }
-    }
+    ok = osr_install_theme_file("betterlockscreen/betterlockscreenrc") && ok;
+    ok = osr_install_theme_file("betterlockscreen/custom-pre.sh") && ok;
 
     /* betterlockscreen pre-renders the dim/blur into a cache; without it the
      * first lock takes seconds with a blank screen. Needs an X connection, so
-     * it is skipped (and said so) on a headless run. */
+     * it is skipped (and said so) on a headless run (§9), and
+     * betterlockscreen re-caches on first use anyway. */
     str_init(&wp);
     osr_install_wallpaper(&wp);
     if (wp.len > 0 && *env_str("DISPLAY", "") != '\0'
@@ -141,6 +128,6 @@ int osrm_i3lock(void) {
             "no DISPLAY - skipping lock screen cache (run: betterlockscreen -u '%s')",
             str_text(&wp));
     }
-    str_freev(&cargo, &bin, &src, &dst, &wp, (Str *)NULL);
+    str_freev(&cargo, &bin, &wp, (Str *)NULL);
     return ok;
 }

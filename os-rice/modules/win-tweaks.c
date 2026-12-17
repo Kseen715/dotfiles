@@ -2,27 +2,18 @@
  * search indexing, superfetch and Windows Update's start type, plus the
  * Explorer/taskbar/snap registry settings and the `sudo` switch.
  *
- * Port of the retired windows-11-x86_64/setup.ps1 and the ~19 microscripts it
- * called. That tree spread this over one file per setting -- 12 near-identical
- * reg-*.ps1 files differing only in a key, a value name and a default, and 6
- * disable-*.ps1 files differing only in a service name. All of it collapses to
- * the two tables below, which is what those files were always trying to be:
- * setup.ps1 was already just a list of (microscript, value) pairs read top to
- * bottom.
+ * The settings differ only in a key, a value name and a value, or only in a
+ * service name, so all of it is the two tables below: a list of
+ * (setting, value) pairs read top to bottom.
  *
- * THE MECHANISM IS HERE TOO, below the tables. It was lib/wintweak.c while the
- * Windows core needed a place to put it, but nothing outside this module has
- * ever called it and nothing else will: "write this registry DWORD, set this
- * service's start type, purge this path" is not a verb lib/module.h offers,
- * it is what this module does. The split that matters is still the one the ps1
- * tree had between src/common.ps1 and setup.ps1 -- nothing below knows what a
- * good tweak is, and nothing above knows how a registry write works -- and it
- * is now a split within one file rather than between a module and a library.
+ * THE MECHANISM IS HERE TOO, below the tables. Nothing outside this module
+ * calls it: "write this registry DWORD, set this service's start type, purge
+ * this path" is not a verb lib/module.h offers, it is what this module does.
+ * The split that matters is within the file: nothing below knows what a
+ * good tweak is, and nothing above knows how a registry write works.
  *
- * Each row keeps the rationale its ps1 file carried in a comment header. That
- * reasoning -- what the service costs, what breaks if it is off -- is the
- * actual content of those files, and losing it in a mechanical port would cost
- * more than the code did.
+ * Each row keeps its rationale in a comment. That reasoning (what the
+ * service costs, what breaks if it is off) is worth more than the code.
  *
  * THE VERBS GO THROUGH THE WIN32 API DIRECTLY (RegCreateKeyEx,
  * OpenSCManager/ChangeServiceConfig), never by shelling out to
@@ -30,14 +21,14 @@
  * would carry the whole PowerShell dependency it exists to remove, and would
  * depend on that shell's execution policy besides.
  *
- * Two deliberate differences from the ps1 originals, both explained where they
- * happen: a missing registry KEY is created rather than failing (the ps1's
- * Set-ItemProperty could not write TaskbarDeveloperSettings or the Sudo key on
- * a machine that had never had them), and a service this machine does not have
- * is reported and skipped rather than counted as a failure (`Stop-Service
- * -Name fax` on a machine with no fax service was always noise).
+ * Two deliberate choices, both explained where they happen: a missing
+ * registry KEY is created rather than failing (a machine that never had
+ * TaskbarDeveloperSettings or the Sudo key must still get them), and a
+ * service this machine does not have is reported and skipped rather than
+ * counted as a failure (stopping fax on a machine with no fax service is
+ * noise).
  *
- * NOT win11-, despite where the ps1 files came from: that name overclaimed.
+ * NOT win11-: that name would overclaim.
  * Every service row here exists on Windows 7 or 10, as do HideFileExt/Hidden/
  * DontPrettyPath (XP-era), DisallowShaking (7) and SnapAssist (10). Only the
  * four snap-layout rows, TaskbarEndTask and sudo are genuinely 11-only, and
@@ -84,9 +75,9 @@
  * the vocabulary: three verbs, and the two row types that drive them
  * ======================================================================== */
 
-/* The two hives the ps1 tree used: HKCU for the per-user Explorer/taskbar
+/* The two hives the tables use: HKCU for the per-user Explorer/taskbar
  * settings, HKLM for the one machine-wide row (Sudo). No others are
- * accepted -- an HKCR/HKU row would be a new decision, not a port. */
+ * accepted: an HKCR/HKU row would be a new decision. */
 typedef enum {
     OSR_WINTWEAK_HIVE_NONE = 0,
     OSR_WINTWEAK_HIVE_HKCU,
@@ -102,14 +93,12 @@ typedef enum {
     OSR_WINTWEAK_START_DISABLED
 } osr_wintweak_start;
 
-/* One registry tweak -- the C shape of a microscripts/reg-*.ps1 file plus
- * the value setup.ps1 passed it.
+/* One registry tweak.
  *
- * enabled == 0 keeps a row the ps1 tree carried but did not apply (a
- * commented-out setup.ps1 line, or a microscript nothing ever called).
- * Those are preserved rather than dropped: the decision not to apply one is
- * itself information, and turning it back on is now a one-character edit
- * instead of a rediscovery. `note` is what the applied line prints.
+ * enabled == 0 keeps a row that is known but not applied. Those are
+ * preserved rather than dropped: the decision not to apply one is itself
+ * information, and turning it back on is a one-character edit instead of a
+ * rediscovery. `note` is what the applied line prints.
  */
 typedef struct {
     const char *key;  /* "HKCU:Software\\..." -- see osr_wintweak_split_key */
@@ -119,11 +108,9 @@ typedef struct {
     const char *note; /* short human description, used as the log line */
 } osr_wintweak_reg;
 
-/* One service tweak -- the C shape of a microscripts/disable-*.ps1 file. A
- * row may stop the service, change its start type, purge the cache
- * directory it leaves behind, or any combination; that is the exact range
- * those files covered (telemetry stops + disables + purges, wuauserv only
- * changes its start type).
+/* One service tweak. A row may stop the service, change its start type,
+ * purge the cache directory it leaves behind, or any combination (telemetry
+ * stops + disables + purges, wuauserv only changes its start type).
  */
 typedef struct {
     const char *service;      /* service key name, e.g. "DiagTrack" */
@@ -137,9 +124,9 @@ typedef struct {
 /* --- parsing (portable, no OS dependency) --------------------------------- */
 
 /* osr_wintweak_split_key -- split "HKCU:Software\Foo" into a hive and the
- * subkey below it. Accepts the ps1 spelling used throughout the retired
- * tree ("HKCU:...", with or without a separator after the colon) and the
- * long form ("HKEY_CURRENT_USER\..."). Returns 1 and fills *hive and
+ * subkey below it. Accepts the PowerShell spelling ("HKCU:...", with or
+ * without a separator after the colon) and the long form
+ * ("HKEY_CURRENT_USER\..."). Returns 1 and fills *hive and
  * subkey_out on success; 0 (hive NONE, subkey_out empty) for an unknown
  * prefix, a missing subkey, or a subkey too long for the buffer -- a
  * truncated registry path must never be written to.
@@ -158,9 +145,8 @@ const char *osr_wintweak_start_name(osr_wintweak_start start);
  * would need Administrator rights: any enabled HKLM row, or any enabled
  * service row at all (the SCM refuses a config change to a non-admin).
  * Asked BEFORE any work, so the one UAC prompt lands at the top of the run
- * the way install.sh warms sudo once (lib/elevate.h) -- which is what
- * setup.ps1's `Invoke-ElevatedScript` on line 3 did, only without having to
- * assume every run needs it. Pure functions of the table.
+ * the way `osr install` warms sudo once (lib/elevate.h), and only when a
+ * row needs it. Pure functions of the table.
  */
 int osr_wintweak_needs_admin_reg(const osr_wintweak_reg *rows,
                                  unsigned long count);
@@ -200,7 +186,7 @@ int osr_wintweak_purge_path(const char *path_spec);
 /* osr_wintweak_apply_reg / _services -- run every enabled row in order,
  * logging one line each. A failing row is warned about and the rest still
  * run: one refused tweak must not abandon the other twenty, the same
- * non-fatal contract as install.sh's run_module. Returns 1 only when every
+ * non-fatal contract as a module in an install run. Returns 1 only when every
  * enabled row succeeded.
  */
 int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count);
@@ -252,8 +238,8 @@ int osr_wintweak_split_key(const char *spec, osr_wintweak_hive *hive,
     if (found == OSR_WINTWEAK_HIVE_NONE) return 0;
 
     /* Everything between the hive name and the subkey is separator noise:
-     * PowerShell's own provider path is "HKCU:\Foo", the ps1 files here
-     * mostly wrote "HKCU:Foo", and the long form uses a plain backslash. */
+     * PowerShell's own provider path is "HKCU:\Foo", the tables write
+     * "HKCU:Foo", and the long form uses a plain backslash. */
     spec += n;
     while (*spec == ':' || *spec == '\\' || *spec == '/') spec++;
     if (*spec == '\0') return 0;
@@ -349,13 +335,11 @@ int osr_wintweak_set_dword(const char *key_spec, const char *name,
     root = hive_handle(hive);
     if (root == NULL) return 0;
 
-    /* RegCreateKeyEx, not RegOpenKeyEx: the ps1 original used
-     * Set-ItemProperty, which fails outright when the KEY does not exist
-     * yet -- and two of these keys genuinely do not on a stock machine
-     * (Explorer\Advanced\TaskbarDeveloperSettings until the taskbar
-     * developer settings page has been opened once, and the Sudo key on
-     * any build older than the feature). Creating the key is what the
-     * setting means; refusing to is just an artifact of the cmdlet. */
+    /* RegCreateKeyEx, not RegOpenKeyEx: two of these keys genuinely do not
+     * exist on a stock machine (Explorer\Advanced\TaskbarDeveloperSettings
+     * until the taskbar developer settings page has been opened once, and
+     * the Sudo key on any build older than the feature). Creating the key
+     * is what the setting means. */
     rc = RegCreateKeyExA(root, subkey, 0, NULL, REG_OPTION_NON_VOLATILE,
                          KEY_SET_VALUE, NULL, &key, &disposition);
     if (rc != ERROR_SUCCESS) {
@@ -396,8 +380,7 @@ static SC_HANDLE open_scm(DWORD access) {
 /* service_missing -- did this OpenService fail only because the machine has
  * no such service? That is not an error here: the tables carry rows for
  * services (fax, and anything a future Windows edition drops) that plenty
- * of machines simply do not have, and the ps1 originals papered over the
- * same case with -ErrorAction SilentlyContinue. */
+ * of machines simply do not have. */
 static int service_missing(DWORD err) {
     return err == ERROR_SERVICE_DOES_NOT_EXIST;
 }
@@ -654,9 +637,8 @@ int osr_wintweak_purge_path(const char *path_spec) {
     if (!remove_tree(expanded)) {
         /* Windows keeps handles open on some of these caches while the
          * service is shutting down, so a partial delete is common and is
-         * not worth failing the whole tweak over -- the ps1 original
-         * discarded the error entirely (-ErrorAction SilentlyContinue).
-         * Reporting it and carrying on is the middle ground. */
+         * not worth failing the whole tweak over. Reporting it and carrying
+         * on is the middle ground between that and silence. */
         osr_warnf("purge: %s could not be fully removed (files still in use?)",
                   expanded);
         return 0;
@@ -695,10 +677,7 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows,
 
         /* Stop, then purge, then set the start type. The purge has to
          * happen after the stop (a running service holds its cache open)
-         * and before the disable is meaningful; the ps1 files disagreed
-         * with each other on this order -- disable-telemetry.ps1 purged
-         * last, disable-windows-search.ps1 purged in the middle -- and one
-         * consistent order is strictly better than reproducing that. */
+         * and before the disable is meaningful. */
         if (rows[i].stop && !osr_wintweak_stop_service(rows[i].service)) ok = 0;
         if (rows[i].purge != NULL && !osr_wintweak_purge_path(rows[i].purge))
             ok = 0;
@@ -721,7 +700,7 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows,
 
 /* There is no Linux equivalent of any of this -- a registry tweak and a
  * Windows service are not concepts POSIX has, and the Linux side's own
- * service handling lives in lib/service.sh where it belongs. The stubs
+ * service handling lives in lib/service.c where it belongs. The stubs
  * exist so the tables and their tests still compile on a CI host. */
 
 int osr_wintweak_set_dword(const char *key_spec, const char *name,
@@ -765,19 +744,16 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows,
 #endif /* _WIN32 */
 
 /* ===========================================================================
- * the policy: what setup.ps1 actually said
+ * the policy
  * ======================================================================== */
 
 /* --- registry tweaks -------------------------------------------------------
  *
- * Values are the ones setup.ps1 actually passed. Where a microscript's own
- * fallback default (used when it was run by hand with no argument) differed
- * from what setup.ps1 passed, the comment says so -- that default was the
- * "restore it" value, and it is the only other value any of these rows ever
- * took.
+ * Where Windows' own default differs from the value written, the comment
+ * says so: that default is the "restore it" value.
  *
- * enabled == 0 rows: reg-dont-pretty-path.ps1 existed but setup.ps1 never
- * called it. Kept, off, rather than dropped -- see the `enabled` field.
+ * enabled == 0 rows: DontPrettyPath is known but not applied. Kept, off,
+ * rather than dropped: see the `enabled` field.
  */
 #define ADVANCED \
     "HKCU:Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
@@ -785,7 +761,7 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows,
 static const osr_wintweak_reg g_reg_tweaks[] = {
     /* Explorer -- all three are XP-era settings every Windows since reads. */
     { ADVANCED, "HideFileExt", 0, 1,
-      "show file extensions" }, /* microscript default: 1 */
+      "show file extensions" }, /* Windows default: 1 */
     { ADVANCED, "Hidden", 1, 1, "show hidden files" },
     { ADVANCED, "DontPrettyPath", 1, 0,
       "keep the on-disk casing of paths in the address bar" },
@@ -801,7 +777,7 @@ static const osr_wintweak_reg g_reg_tweaks[] = {
     /* Multitasking / snap. Every one of these is off: Windows 11's snap
      * layer is the single most intrusive part of its window management,
      * and this whole group exists to get a plain tiling-friendly desktop
-     * back. Each microscript's own default was 1 (Windows' own).
+     * back. Windows' own default for each is 1.
      * SnapAssist goes back to Windows 10; the other four are 11's own
      * snap-layouts UI and are simply unread on 10. */
     { ADVANCED, "EnableTaskGroups", 0, 1, /* Windows 11 */
@@ -828,11 +804,10 @@ static const osr_wintweak_reg g_reg_tweaks[] = {
 
 /* --- service tweaks --------------------------------------------------------
  *
- * In setup.ps1's own order. The per-service notes below are the substance
- * of the disable-*.ps1 headers. Nothing in this table is Windows 11
- * specific: DiagTrack and dmwappushservice arrived with 8.1/10, the other
- * five go back to XP or Vista, and a service a given edition does not ship
- * is reported and skipped (lib/wintweak.c's service_missing).
+ * Nothing in this table is Windows 11 specific: DiagTrack and
+ * dmwappushservice arrived with 8.1/10, the other five go back to XP or
+ * Vista, and a service a given edition does not ship is reported and
+ * skipped (service_missing above).
  *
  *   DiagTrack (Connected User Experiences and Telemetry)
  *       Collects usage, app, performance and error data and sends it to
@@ -864,16 +839,16 @@ static const osr_wintweak_reg g_reg_tweaks[] = {
  *       HDD, under half a second more to start an app.
  *
  *   Fax
- *       Fax support, 5-10 MB RAM. Consequences: none whatsoever. Carried
- *       disabled because setup.ps1 had this line commented out -- see
- *       the `enabled` field on why an off row is kept rather than deleted.
+ *       Fax support, 5-10 MB RAM. Consequences: none whatsoever. Kept with
+ *       enabled == 0; see the `enabled` field on why an off row is kept
+ *       rather than deleted.
  *
  *   wuauserv (Windows Update) -- deliberately NOT disabled
  *       A double-edged one. Turning updates off entirely leaves the
  *       machine unpatched; leaving them automatic means they install at
- *       the worst possible moment. The compromise this tree settled on is
- *       Manual: nothing installs behind your back, and you update on
- *       purpose -- which is what the win-update module does.
+ *       the worst possible moment. The compromise is Manual: nothing
+ *       installs behind your back, and you update on purpose, which is
+ *       what the win-update module does.
  */
 static const osr_wintweak_service g_service_tweaks[] = {
     { "DiagTrack", 1, OSR_WINTWEAK_START_DISABLED,
@@ -956,10 +931,9 @@ int osrm_win_tweaks(void) {
      * has left" would be a registry write. */
     if (osr_theme_only()) return osr_theme_only_skip("win-tweaks");
 
-    /* setup.ps1 called Invoke-ElevatedScript unconditionally on line 3.
-     * This asks only when the tables actually contain something that needs
-     * it, and asks once, before any work -- the port of install.sh's sudo
-     * warm-up (lib/elevate.h). A declined prompt is not fatal: the per-user
+    /* Ask only when the tables actually contain something that needs it,
+     * and once, before any work, like the sudo warm-up of `osr install`
+     * (lib/elevate.h). A declined prompt is not fatal: the per-user
      * settings are most of this module and still apply. */
     if (osr_wintweak_needs_admin_reg(g_reg_tweaks, REG_COUNT)
         || osr_wintweak_needs_admin_services(g_service_tweaks, SERVICE_COUNT)) {

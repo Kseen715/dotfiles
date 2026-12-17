@@ -1,8 +1,7 @@
-/* modules/nwg-displays.c -- nwg-displays monitor layout tool. ONE copy, POSIX
- * (was .../modules/nwg-displays.sh). Native, no config.
+/* modules/nwg-displays.c -- nwg-displays monitor layout tool. Native, no
+ * config.
  *
- * Was modules/nwg-displays.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

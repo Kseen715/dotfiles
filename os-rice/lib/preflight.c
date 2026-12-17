@@ -22,7 +22,7 @@
 #include "preflight.h"
 
 /* env_eq -- does the named detection variable hold exactly this value? An
- * unset variable is "", which is what sh compared against too. */
+ * unset variable is "". */
 static int env_eq(const char *name, const char *value) {
     return strcmp(env_str(name, ""), value) == 0;
 }

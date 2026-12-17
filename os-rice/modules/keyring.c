@@ -4,12 +4,11 @@
  *
  * gnome-keyring provides the daemon, libsecret the client API, gcr the prompt
  * UI, seahorse the GUI. The PAM lines are what make the keyring unlock with
- * your login password instead of asking again - they are appended to the DM's
- * and the console's PAM stacks only if absent (idempotent, §2). PAM wiring.
+ * your login password instead of asking again. They are appended to the DM's
+ * and the console's PAM stacks only if absent (idempotent, §2), and are
  * `optional` on purpose: a broken keyring must never lock you out.
  *
- * Was modules/keyring.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

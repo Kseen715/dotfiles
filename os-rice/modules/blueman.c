@@ -4,12 +4,12 @@
  *
  * The service name differs per init (bluetooth.service vs /etc/sv/bluetoothd) -
  * that is a row in lib/servicemap/runit.map, not a case here (§8).
+ *
  * bluez-obex is file transfer to/from the phone; without it "Send file" in the
  * blueman menu is greyed out. mpris-proxy (ships inside bluez) is what makes
  * the play/pause button on a headset reach playerctl and the bar.
  *
- * Was modules/blueman.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

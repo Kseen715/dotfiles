@@ -1,8 +1,9 @@
-/* lib/git.c -- C port of lib/git.sh. See lib/git.h for the contract.
+/* lib/git.c -- git clone/update and the oh-my-zsh install. See lib/git.h for
+ * the contract.
  *
  * Every git invocation here goes through osr_run_user*, which is as_user: the
  * repos live in the riced account's home, and a root-owned object inside one
- * is the failure this file spends its first four lines repairing.
+ * is the failure osr_git_repo repairs first.
  *
  * C89, and portable: the one descriptor this file needs is osr_scratch_fd's,
  * so there is no <unistd.h> here -- git.c is in core_srcs and MSVC ships no
@@ -37,19 +38,19 @@ static void argv_git(char *v[], size_t cap, const char *dir,
     v[n] = NULL;
 }
 
-/* remote_matches -- does the repo's origin name the same place as url? sh
- * accepted three spellings, because a clone URL and what git reports back
- * differ by a .git the caller may or may not have written. */
+/* remote_matches -- does the repo's origin name the same place as url? Three
+ * spellings match, because a clone URL and what git reports back differ by a
+ * .git the caller may or may not have written. */
 static int remote_matches(const char *remote, const char *url) {
     size_t url_len = strlen(url);
     size_t rem_len = strlen(remote);
 
     if (strcmp(remote, url) == 0) return 1;
-    /* "$_gr_url.git" */
+    /* url + ".git" */
     if (rem_len == url_len + 4 && strncmp(remote, url, url_len) == 0
         && strcmp(remote + url_len, ".git") == 0)
         return 1;
-    /* "${_gr_url%.git}" -- the suffix removed only when it is there. */
+    /* url without its ".git", only when it has one. */
     if (url_len > 4 && strcmp(url + url_len - 4, ".git") == 0
         && rem_len == url_len - 4 && strncmp(remote, url, rem_len) == 0)
         return 1;
@@ -71,8 +72,7 @@ static int repo_dirty(const char *dir) {
     cached[2] = "--quiet";
     cached[3] = NULL;
 
-    /* sh: `! as_user git ... diff --quiet` -- any non-zero, including the 127
-     * of a missing git, counted as dirty. */
+    /* Any non-zero, including the 127 of a missing git, counts as dirty. */
     argv_git(v, sizeof v / sizeof v[0], dir, worktree);
     if (osr_run_user_quiet(v) != 0) return 1;
 
@@ -96,8 +96,8 @@ int osr_dotfiles_dest(char *out, unsigned long out_sz) {
     return osr_path_join(out, (size_t)out_sz, share, "os-rice-dotfiles");
 }
 
-/* clone_into -- `as_user git clone [args...] <url> <dir>`, fatal on failure,
- * which is what check_error did to every caller. */
+/* clone_into -- `as_user git clone [args...] <url> <dir>`, fatal on
+ * failure. */
 static void clone_into(const char *name, const char *url, const char *dir,
                        char *const clone_args[]) {
     char *v[32];
@@ -163,7 +163,7 @@ int osr_git_repo(const char *name, const char *url, const char *dir,
         rest[2] = "origin";
         rest[3] = NULL;
         argv_git(v, sizeof v / sizeof v[0], dir, rest);
-        /* sh took `|| echo ""`, so a failure is simply an empty remote. */
+        /* A failure is simply an empty remote. */
         if (!osr_run_user_capture(v, &remote)) str_reset(&remote);
         str_trim_trailing(&remote, '\n');
     }
@@ -243,7 +243,7 @@ static void omz_path(Str *out, const char *suffix) {
     str_setz(out, osr_mod_home(), "/.oh-my-zsh", suffix, (const char *)NULL);
 }
 
-/* user_rm_rf / user_mv -- the two file moves install_omz makes, both as_user
+/* user_rm_rf / user_mv -- the two file moves osr_install_omz makes, as_user
  * because the result must belong to the riced account. */
 static int user_rm_rf(const char *path) {
     char *v[4];
@@ -263,11 +263,10 @@ static int user_mv(const char *src, const char *dst) {
     return osr_run_user(v) == 0;
 }
 
-/* patch_installer -- upstream's install.sh with its interactive bits removed,
- * the C form of `sed 's:env zsh -l::g; s:chsh -s .*$:true:g'`. Both edits are
- * per line and in that order: every "env zsh -l" disappears, and the first
- * "chsh -s " on a line takes the rest of the line with it.
- */
+/* patch_installer -- upstream's install.sh with its interactive bits removed.
+ * Both edits are per line and in this order: every "env zsh -l" disappears,
+ * and the first "chsh -s " on a line becomes "true", taking the rest of the
+ * line with it. */
 static void patch_installer(Str *out, const char *script, size_t len) {
     size_t pos = 0;
     Line line;
@@ -375,8 +374,7 @@ int osr_install_omz(void) {
 
     str_init(&patched);
     patch_installer(&patched, str_text(&script), script.len);
-    /* `$( )` dropped the trailing newlines and `printf '%s'` never added one
-     * back, so the installer is fed exactly this much. */
+    /* The installer is fed without trailing newlines. */
     str_trim_trailing(&patched, '\n');
 
     {
@@ -390,8 +388,8 @@ int osr_install_omz(void) {
         fd = osr_scratch_fd("omz", str_text(&patched), patched.len);
         if (fd < 0) osr_die("failed to install oh-my-zsh (exit 1)");
 
-        /* sh passed `"" --unattended --skip-chsh`; the empty first argument is
-         * the installer's own convention for "no custom remote". */
+        /* The empty first argument is the installer's own convention for "no
+         * custom remote". */
         v[0] = (char *)"sh";
         v[1] = (char *)"-s";
         v[2] = (char *)"--";

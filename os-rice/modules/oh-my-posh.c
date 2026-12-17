@@ -6,19 +6,17 @@
  * it: on Windows the two are installed together because the pwsh profile wires
  * the prompt up with `starship init powershell`, and oh-my-posh is kept around
  * as a switch-back-able fallback with its own theme file still painted. See
- * the commented init line in PowerShell7-profile. Install-Starship only ever
- * sat inside oh-my-posh.ps1 because that tree had no starship module of its
- * own; everything Starship needs lives in Starship's file now, and this is one
- * call into it rather than a copy of it.
+ * the commented init line in PowerShell7-profile. Everything Starship needs
+ * lives in modules/starship.c, and this is one call into it rather than a copy
+ * of it.
  *
  * PSReadLine's ListView prediction dropdown is untouched by any of this --
  * that is history/readline config, not prompt-engine config.
  *
  * THE THEME FILE IS LITERAL-ONLY, and falls back to the 'osr-rice' theme's
- * copy when the requested theme ships none of its own -- the same fallback
- * Install-OhMyPosh had, and for the same reason: osr-rice is the only prompt
- * anyone has actually defined, so a theme without one wants that rather than
- * no prompt at all.
+ * copy when the requested theme ships none of its own: osr-rice is the only
+ * prompt anyone has actually defined, so a theme without one wants that rather
+ * than no prompt at all.
  *
  * WHERE IT LANDS is oh-my-posh's own themes directory, which only oh-my-posh
  * can name: $POSH_THEMES_PATH if the installer set it, else scoop's prefix for

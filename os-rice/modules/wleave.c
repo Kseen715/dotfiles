@@ -1,9 +1,6 @@
-/* modules/wleave.c -- wleave logout menu (AUR) + rice-owned config dir. ONE
- * copy, POSIX (was .../modules/wleave.sh). scdoc is a native build/man dep. The
- * config dir (layout, style.css, icons) is rice-owned (§6), copied whole.
- *
- * Was modules/wleave.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+/* modules/wleave.c -- wleave logout menu (AUR) + rice-owned config dir.
+ * POSIX, C89. scdoc is a native build/man dep. The config dir (layout,
+ * style.css, icons) is rice-owned (§6), copied whole.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

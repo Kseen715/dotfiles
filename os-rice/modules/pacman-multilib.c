@@ -1,11 +1,8 @@
-/* modules/pacman-multilib.c -- enable Arch's [multilib] repo (needed for 32-bit
- * packages: steam, lib32-*). ONE copy, POSIX (was
- * .../modules/pacman-multilib.sh). Arch-specific by nature; idempotent - the
- * repo is added only once, then the index refreshed. No-op on non-pacman hosts
- * (the rice is Arch-only anyway).
+/* modules/pacman-multilib.c -- enable Arch's [multilib] repo, needed for
+ * 32-bit packages (steam, lib32-*). Idempotent: the repo is added only once,
+ * then the index refreshed. A no-op on non-pacman hosts.
  *
- * Was modules/pacman-multilib.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

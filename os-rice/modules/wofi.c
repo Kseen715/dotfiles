@@ -1,26 +1,22 @@
-/* modules/wofi.c -- wofi application launcher + theme-owned config. ONE copy,
- * POSIX. Wayland-only by construction (wofi is a layer-shell client); the X11
- * half of the same job is modules/rofi.sh.
+/* modules/wofi.c -- wofi application launcher + theme-owned config. POSIX,
+ * C89. Wayland-only by construction (wofi is a layer-shell client); the X11
+ * half of the same job is modules/rofi.c.
  *
  * Two homes, one module:
  * - Hyprland rices bind the launcher in the theme's hyprland.conf ($menu).
  * - A GNOME/Wayland session (Ubuntu resolute) has no compositor config to
- * write into, so the Super+R (Win+R) shortcut is registered through
- * gsettings via lib/gnome.sh - the same route modules/cliphist.sh takes for
- * Super+V.
+ *   write into, so the Super+R (Win+R) shortcut is registered through
+ *   gsettings via lib/gnome.h, the same route modules/cliphist.c takes for
+ *   Super+V.
+ *
+ * The GNOME command is a toggle, not a bare launch: wofi has no
+ * single-instance lock, so a second Win+R on an open launcher would stack a
+ * second copy over the first. `pkill wofi || wofi --show drun` closes the
+ * open one instead.
  *
  * The package is native on every supported archive (Ubuntu universe carries
  * 1.5.1 on resolute), so pkgmap needs no row: `wofi` resolves as-is on apt,
  * pacman, dnf, xbps and apk.
- * ---- GNOME: Super+R -> wofi ------------------------------------------------
- * Helpers live in lib/gnome.sh (shared with cliphist's Super+V). The command is
- * a toggle, not a bare launch: wofi has no single-instance lock, so a second
- * Win+R on an open launcher would stack a second copy over the first.
- * `pkill wofi || wofi --show drun` closes the open one instead.
- * ---- wofi config (theme-owned) ----------------------------------------------
- *
- * Was modules/wofi.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

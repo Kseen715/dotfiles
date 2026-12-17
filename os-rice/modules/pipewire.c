@@ -1,14 +1,13 @@
-/* modules/pipewire.c -- PipeWire audio stack, replacing PulseAudio/JACK. ONE
- * copy, POSIX (was
- * .../linux-arch-x86_64-hyprland-glass/pulseaudio-to-pipewire.sh). Mirror image
- * of modules/pulseaudio.sh: the two are mutually exclusive, listing one removes
- * the other. Package names are Arch's; the swap is pacman-only. ponytail: no
- * enable_service - the units are per-user and socket-activated by the Arch
- * packages. Add `enable_service pipewire` if a headless/system-wide setup ever
- * needs it.
+/* modules/pipewire.c -- PipeWire audio stack, replacing PulseAudio/JACK. The
+ * mirror image of modules/pulseaudio.c: the two are mutually exclusive, and
+ * listing one removes the other. Package names are Arch's; the swap is
+ * pacman-only.
  *
- * Was modules/pipewire.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * shortcut: no osr_service_enable, the units are per-user and socket-activated
+ * by the Arch packages; enable pipewire if a headless or system-wide setup
+ * ever needs it.
+ *
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

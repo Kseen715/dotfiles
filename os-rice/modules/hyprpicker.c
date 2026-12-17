@@ -1,8 +1,6 @@
-/* modules/hyprpicker.c -- hyprpicker color picker. ONE copy, POSIX
- * (was .../modules/hyprpicker.sh). Native on Arch, no config.
+/* modules/hyprpicker.c -- hyprpicker color picker. Native on Arch, no config.
  *
- * Was modules/hyprpicker.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

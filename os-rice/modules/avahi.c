@@ -8,8 +8,7 @@
  * still has no `mdns` entry. The edit below is idempotent and only touches the
  * hosts: line (§2).
  *
- * Was modules/avahi.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -32,7 +31,6 @@ int osrm_avahi(void) {
         Line l;
         int already = 0, rewrote = 0;
 
-        /* Find the hosts: line and see whether it already resolves mdns. */
         while (!already && next_line(buf, len, &pos, &l)) {
             if (l.len >= 6 && strncmp(l.start, "hosts:", 6) == 0) {
                 Str line;
@@ -50,15 +48,7 @@ int osrm_avahi(void) {
         }
         osr_info(
             "adding mdns4_minimal to the hosts: line in /etc/nsswitch.conf");
-        {
-            char *argv[5];
-            argv[0] = (char *)"cp";
-            argv[1] = (char *)"-f";
-            argv[2] = (char *)"/etc/nsswitch.conf";
-            argv[3] = (char *)"/etc/nsswitch.conf.bak";
-            argv[4] = NULL;
-            (void)osr_run_root(argv);
-        }
+        (void)osr_cp("/etc/nsswitch.conf", "/etc/nsswitch.conf.bak", 1);
         /* Standard upstream ordering: mdns before dns, with [NOTFOUND=return]
          * so a negative mDNS answer does not stall every lookup. */
         str_init(&out);
@@ -81,9 +71,8 @@ int osrm_avahi(void) {
         free(buf);
         /* Written beside the original and moved into place: a half-written
          * nsswitch.conf is a box that cannot resolve anything. The move is
-         * unconditional, as it was in sh -- a move of a file that never got
-         * written fails on its own and changes nothing, where making it
-         * conditional would be a second, different decision. */
+         * unconditional: a move of a file that never got written fails on its
+         * own and changes nothing. */
         (void)osr_write_root("/etc/nsswitch.conf.new", str_text(&out));
         {
             char *argv[4];

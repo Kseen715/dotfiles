@@ -115,6 +115,8 @@ typedef struct {
      * before comparing; see osr_sb_mask. */
     char *mask[OSR_SB_MAX_MASK];
     int mask_n;
+
+    HStr cat; /* osr_sb_cat's result */
 } OsrSandbox;
 
 /* osr_sb_init -- make the sandbox and the baseline environment. Fatal on
@@ -131,6 +133,10 @@ const char *osr_sb_at(OsrSandbox *sb, const char *rel);
 
 /* osr_sb_slurp -- contents of <root>/<rel>, "" when absent. Caller frees. */
 char *osr_sb_slurp(OsrSandbox *sb, const char *rel);
+
+/* osr_sb_cat -- the NULL-terminated parts joined, valid until the next call:
+ * the form for text longer than the 509 bytes C89 promises one literal. */
+const char *osr_sb_cat(OsrSandbox *sb, const char *first, ...);
 
 /* osr_sb_env_ubuntu / osr_sb_env_arch -- the baseline distro answers. */
 void osr_sb_env_ubuntu(OsrSandbox *sb);

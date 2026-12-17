@@ -80,23 +80,26 @@ int main(void) {
      * materialises a checkout, so what a run LEFT BEHIND can be asserted. */
     osr_sb_stub_body(
         &sb, "git",
-        "printf 'git %s\\n' \"$*\" >>\"$LOG\"\n"
-        "_dir=''\n"
-        "if [ \"$1\" = \"-C\" ]; then _dir=$2; shift 2; fi\n"
-        "case \"$1 ${2:-}\" in\n"
-        "  \"remote get-url\") [ -f \"$_dir/.git/REMOTE\" ] || exit 1\n"
-        "                     cat \"$_dir/.git/REMOTE\" ;;\n"
-        "  \"diff --quiet\")   [ -f \"$_dir/.git/DIRTY\" ] && exit 1 ; exit 0 ;;\n"
-        "  \"diff --cached\")  [ -f \"$_dir/.git/STAGED\" ] && exit 1 ; exit 0 ;;\n"
-        "  \"pull --ff-only\") [ -f \"$_dir/.git/PULLFAIL\" ] && exit 3\n"
-        "                     echo 'Already up to date.' ;;\n"
-        "  \"reset --hard\")   rm -f \"$_dir/.git/DIRTY\" \"$_dir/.git/STAGED\" ;;\n"
-        "  \"clean -fd\")      rm -f \"$_dir/dirt\" ;;\n"
-        "  clone*) shift; while [ $# -gt 2 ]; do shift; done\n"
-        "          mkdir -p \"$2/.git\"; printf '%s\\n' \"$1\" >\"$2/.git/REMOTE\"\n"
-        "          printf 'core\\n' >\"$2/oh-my-zsh.sh\" ;;\n"
-        "esac\n"
-        "exit 0\n");
+        osr_sb_cat(
+            &sb,
+            "printf 'git %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dir=''\n"
+            "if [ \"$1\" = \"-C\" ]; then _dir=$2; shift 2; fi\n"
+            "case \"$1 ${2:-}\" in\n"
+            "  \"remote get-url\") [ -f \"$_dir/.git/REMOTE\" ] || exit 1\n"
+            "                     cat \"$_dir/.git/REMOTE\" ;;\n"
+            "  \"diff --quiet\")   [ -f \"$_dir/.git/DIRTY\" ] && exit 1 ; exit 0 ;;\n"
+            "  \"diff --cached\")  [ -f \"$_dir/.git/STAGED\" ] && exit 1 ; exit 0 ;;\n"
+            "  \"pull --ff-only\") [ -f \"$_dir/.git/PULLFAIL\" ] && exit 3\n",
+            "                     echo 'Already up to date.' ;;\n"
+            "  \"reset --hard\")   rm -f \"$_dir/.git/DIRTY\" \"$_dir/.git/STAGED\" ;;\n"
+            "  \"clean -fd\")      rm -f \"$_dir/dirt\" ;;\n"
+            "  clone*) shift; while [ $# -gt 2 ]; do shift; done\n"
+            "          mkdir -p \"$2/.git\"; printf '%s\\n' \"$1\" >\"$2/.git/REMOTE\"\n"
+            "          printf 'core\\n' >\"$2/oh-my-zsh.sh\" ;;\n"
+            "esac\n"
+            "exit 0\n",
+            (const char *)NULL));
     osr_sb_stub_body(
         &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\ncat \"$PAYLOAD\"\n");

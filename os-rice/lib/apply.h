@@ -1,18 +1,9 @@
-/* lib/apply.h -- the portable half of lib/apply.sh.
+/* lib/apply.h -- the theme-only apply.
  *
  * `osr theme <name>` re-runs the SAME modules a rice install runs -- never a
  * second copy of the mapping from a theme's config/ to the installed path,
  * which is the thing that would rot -- with every mutating verb neutralized
  * first. What survives is the file copying, which is what a theme is.
- *
- * Two of apply.sh's three pieces are pure file inspection and live here. The
- * third, osr_apply_stub_mutators, does NOT and cannot: it redefines shell
- * functions with `eval` so that the shell modules sourced afterwards call the
- * no-op instead of the real verb. That mechanism has no C equivalent while the
- * modules it protects are still `.sh`, so lib/apply.sh keeps it, and this unit
- * supplies the two lists it and osr_apply_theme are built out of. The C module
- * tier does not need the stubbing at all -- lib/install.c drives its own
- * theme-only pass by calling only the config verbs.
  *
  * C89 + POSIX.
  */
@@ -25,11 +16,7 @@
  * that DOES the neutralizing: a function is in this list exactly when it asks
  * osr_theme_only() before acting. So the list cannot drift from the behaviour
  * -- a new mutating verb that remembers the check appears here the day it is
- * written, and one that forgets it is visibly absent.
- *
- * (The shell tier had no such check, so this was a scan for every function
- * defined by a lib that was mutating wholesale, plus a hand-kept list of
- * read-only exceptions. Per-function is both narrower and self-checking.) */
+ * written, and one that forgets it is visibly absent. */
 void osr_apply_verbs(Str *out);
 
 /* osr_theme_modules -- the modules that carry a theme layer, one per line, in

@@ -34,7 +34,7 @@ static OsrSandbox sb;
 /* The legacy 99-local.zsh that shells used to carry, verbatim -- an ssh-agent
  * that respawns on every shell because start_agent never writes $SSH_ENV, and
  * an nvm source that runs eagerly on every startup. */
-static const char *LEGACY_LOCAL =
+static const char *LEGACY_LOCAL_AGENT =
     "# --- ssh-agent: reuse an existing agent, or start one -------------------------\n"
     "# NOTE: start_agent never writes $SSH_ENV, so the -f test below is never true and\n"
     "# a fresh agent gets spawned for every shell. Moved verbatim; not fixed here.\n"
@@ -45,20 +45,29 @@ static const char *LEGACY_LOCAL =
     "    # Only add private keys (ignore .pub, config, known_hosts, etc.)\n"
     "    ssh-add ~/.ssh/* 2>/dev/null\n"
     "}\n"
-    "\n"
+    "\n";
+
+static const char *LEGACY_LOCAL_START =
     "if [ -f \"$SSH_ENV\" ]; then\n"
     "    . \"$SSH_ENV\" >/dev/null\n"
     "    kill -0 \"$SSH_AGENT_PID\" 2>/dev/null || start_agent\n"
     "else\n"
     "    start_agent\n"
     "fi\n"
-    "\n"
+    "\n";
+
+static const char *LEGACY_LOCAL_NVM =
     "# --- nvm ---------------------------------------------------------------------\n"
     "# Sourced last on purpose: nvm prepends its active node dir to PATH and should\n"
     "# win over the PATH edits in 00-env.zsh.\n"
     "export NVM_DIR=\"$HOME/.nvm\"\n"
     "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"\n"
     "[ -s \"$NVM_DIR/bash_completion\" ] && \\. \"$NVM_DIR/bash_completion\"\n";
+
+static const char *legacy_local(void) {
+    return osr_sb_cat(&sb, LEGACY_LOCAL_AGENT, LEGACY_LOCAL_START,
+                      LEGACY_LOCAL_NVM, (const char *)NULL);
+}
 
 /* The first shipped 00-env.zsh: a brew probe that needed brew ALREADY on
  * $PATH, which on a fresh login it is not. */
@@ -192,7 +201,7 @@ int main(void) {
     /* ================================================================
      * 1. A stock legacy box is patched
      * ================================================================ */
-    old_install(LEGACY_ENV_V1, LEGACY_LOCAL);
+    old_install(LEGACY_ENV_V1, legacy_local());
     osr_assert_rc(run(), 0, "the module runs to completion on a legacy box");
 
     holds(RCDIR "/00-env.zsh", "_osr_brew",
@@ -263,7 +272,7 @@ int main(void) {
      * one would leave a box on the middle version unpatched forever, with
      * nothing saying so.
      * ================================================================ */
-    old_install(LEGACY_ENV_V2, LEGACY_LOCAL);
+    old_install(LEGACY_ENV_V2, legacy_local());
     run();
     holds(RCDIR "/00-env.zsh", "_osr_brew",
           "the second brew generation is migrated as well");
@@ -352,7 +361,7 @@ int main(void) {
 
         /* oh-my-zsh and its plugins already in place: those steps need the
          * network and are fatal on failure, and none of them is the point. */
-        old_install(LEGACY_ENV_V1, LEGACY_LOCAL);
+        old_install(LEGACY_ENV_V1, legacy_local());
         osr_sb_write(&sb, "home/.oh-my-zsh/oh-my-zsh.sh", "core\n", 0644);
         osr_sb_mkdir(&sb,
                      "home/.oh-my-zsh/custom/plugins/zsh-autosuggestions/.git");
@@ -422,7 +431,7 @@ int main(void) {
     {
         /* A working lsd first: the repair must not fire on a healthy box, or
          * every install downloads a binary the distro already provides. */
-        old_install(LEGACY_ENV_V1, LEGACY_LOCAL);
+        old_install(LEGACY_ENV_V1, legacy_local());
         osr_sb_stub_body(&sb, "lsd", "printf 'lsd 1.2.0\\n'\n");
         run();
         osr_assert_true(
@@ -440,7 +449,7 @@ int main(void) {
         /* Hermetic: the builder must not be able to reach the network even if
          * the guard wrongly lets it through. */
         osr_sb_stub_body(&sb, "curl", "exit 1\n");
-        old_install(LEGACY_ENV_V1, LEGACY_LOCAL);
+        old_install(LEGACY_ENV_V1, legacy_local());
         run();
         osr_assert_out(
             &sb, "does not run",

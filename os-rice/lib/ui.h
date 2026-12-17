@@ -7,8 +7,8 @@
  * of this header are guarded rather than merged into one signature that would
  * fit neither.
  *
- * POSIX side: `osr ui` (lib/ui.c) is driven from lib/ui.sh for shell modules,
- * and a module written in C drives the same paint loop directly through the
+ * POSIX side: `osr ui` (lib/ui.c) is the surface a `.sh` module drives, and a
+ * module written in C drives the same paint loop directly through the
  * spin/result pair, which is what lib/module.c's osr_run_step does.
  *
  * Windows side: nothing is driven from a shell, so there is one entry point,
@@ -24,17 +24,17 @@
 
 #include <sys/types.h>
 
-/* osr_ui_live -- does the live window apply? `[ -t 1 ] && [ -z "$OSR_VERBOSE"
- * ]` (section 3 auto-degrade). */
+/* osr_ui_live -- does the live window apply? Only when stdout is a TTY and
+ * OSR_VERBOSE is unset (section 3 auto-degrade). */
 int osr_ui_live(void);
 
 /* osr_ui_spin_pid -- repaint the block until pid exits, tailing log_path.
  * Returns how many rows the last paint left on screen, which is what
  * osr_ui_result needs to erase.
  *
- * For a pid that is NOT our child: it polls with kill(pid, 0), which is what
- * lib/ui.sh's `_spin` did, and works there because the pid belongs to the
- * shell that reaps it. Waiting on our OWN child this way would hang forever --
+ * For a pid that is NOT our child: it polls with kill(pid, 0), which works
+ * because another process (the calling shell) reaps the pid. Waiting on our
+ * OWN child this way would hang forever --
  * an exited child stays a pid until someone reaps it -- so use
  * osr_ui_spin_child for that. */
 int osr_ui_spin_pid(pid_t pid, const char *desc, const char *log_path);
@@ -52,7 +52,7 @@ void osr_ui_result(int painted, int ok, const char *desc);
 void osr_ui_fail_tail(long n, const char *log_path);
 
 /* osr_ui_append_log -- append the per-step log to $OSR_LOG, so the run log
- * stays complete (`cat "$_OSR_STEP_LOG" >>"$OSR_LOG"`). */
+ * stays complete. */
 void osr_ui_append_log(const char *step_log);
 
 #else /* _WIN32 */
@@ -66,8 +66,8 @@ void osr_ui_append_log(const char *step_log);
  * one-liner. lib/module.h's osr_run_step is the argv-taking form a module
  * uses, and it composes a line for this.
  *
- * UNLIKE the sh run_step, this does not end the run on a non-zero exit: it
- * returns the code and lets the caller decide. Its callers -- the package
+ * This does not end the run on a non-zero exit: it returns the code and lets
+ * the caller decide. Its callers -- the package
  * dispatch and the builders -- report and carry on; the fatal shape lives one
  * level up in osr_run_step, and the difference between the two is exactly
  * that function.

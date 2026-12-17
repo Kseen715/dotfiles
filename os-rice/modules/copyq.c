@@ -5,12 +5,10 @@
  *
  * Void spells it CopyQ (xbps.map carries the row); xsel covers the PRIMARY
  * selection for scripts that expect it.
+ *
  * CopyQ paints its own item list from a theme .ini, not from the Qt palette
- * (theme-owned, §6b). Installed as a loadable preset under themes/ - CopyQ
- * keeps the ACTIVE appearance inside copyq.conf, which is user territory here,
- * so this is applied once from Preferences > Appearance > Load and then swaps
- * with the theme on every later switch.
- * ...and then actually APPLY it. Shipping the preset alone means every fresh
+ * (theme-owned, §6b). The theme is installed as a loadable preset under
+ * themes/ and then applied as well: shipping the preset alone means every fresh
  * install ends with the stock Qt blue-on-white list until someone finds
  * Preferences > Appearance > Load - a themed desktop with one unthemed window
  * in it, which is exactly the kind of gap §6 exists to close.
@@ -20,8 +18,7 @@
  * append ours. Everything outside that section is user territory - tabs,
  * commands, the tray behaviour - and is carried through untouched.
  *
- * Was modules/copyq.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -31,30 +28,19 @@
 
 int osrm_copyq(void) {
     static const char *const pkgs[] = { "copyq", "xclip", "xsel", NULL };
-    /* One shell for the whole rewrite, and the SAME text the sh module used: it
-     * is a read-modify-write of a file CopyQ also writes, and splitting it into
-     * several commands would widen the window in which both are mid-edit. */
-#if defined(__GNUC__) && !defined(__PCC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Woverlength-strings"
-#endif
+    /* One shell for the whole rewrite: it is a read-modify-write of a file
+     * CopyQ also writes, and splitting it into several commands would widen
+     * the window in which both are mid-edit. The awk keeps everything but the
+     * existing [Theme] section (which ends at the next [Header] or at EOF);
+     * our block goes in without comments, which CopyQ would drop anyway. */
     static const char rewrite[] =
-        "\n"
-        "        _conf=$1\n"
-        "        _theme=$2\n"
-        "        _tmp=$_conf.osr-new\n"
-        "        # Everything except the existing [Theme] section. A section ends at the\n"
-        "        # next [Header] or at EOF.\n"
-        "        awk \"BEGIN { keep = 1 } /^\\[/ { keep = (\\$0 != \\\"[Theme]\\\") } keep\" \"$_conf\" >\"$_tmp\"\n"
-        "        # Our block, comments stripped - CopyQ rewrites this file itself and\n"
-        "        # would not preserve them anyway.\n"
-        "        printf \"\\n\" >>\"$_tmp\"\n"
-        "        grep -v \"^[[:space:]]*#\" \"$_theme\" | grep -v \"^[[:space:]]*$\" >>\"$_tmp\"\n"
-        "        mv -f \"$_tmp\" \"$_conf\"\n"
-        "    ";
-#if defined(__GNUC__) && !defined(__PCC__)
-#pragma GCC diagnostic pop
-#endif
+        "_conf=$1\n"
+        "_theme=$2\n"
+        "_tmp=$_conf.osr-new\n"
+        "awk \"BEGIN { keep = 1 } /^\\[/ { keep = (\\$0 != \\\"[Theme]\\\") } keep\" \"$_conf\" >\"$_tmp\"\n"
+        "printf \"\\n\" >>\"$_tmp\"\n"
+        "grep -v \"^[[:space:]]*#\" \"$_theme\" | grep -v \"^[[:space:]]*$\" >>\"$_tmp\"\n"
+        "mv -f \"$_tmp\" \"$_conf\"\n";
     Str dir, theme, conf;
     char *argv[7];
     int ok;

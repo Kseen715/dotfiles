@@ -115,12 +115,11 @@ int osr_cc_from_source(const OsrCcSource *cc) {
         goto out;
     }
 
-    /* A compiler that targets this box must compile AND run a hello world;
-     * with its own bin/ on PATH, because a driver that spawns its own
-     * preprocessor by bare name (SmallerC's smlrcc spawns smlrpp) finds it
-     * no other way;
-     * one that cross-compiles is taken at its word, since its output cannot
-     * be executed here. */
+    /* A compiler that targets this box must compile AND run a hello world,
+     * with its own bin/ on PATH: a driver that spawns its own preprocessor by
+     * bare name (SmallerC's smlrcc spawns smlrpp) finds it no other way. One
+     * that cross-compiles is taken at its word, since its output cannot be
+     * executed here. */
     if (cc->hosted) {
         str_setz(&script, str_text(&prefix), "/src/hello.c",
                  (const char *)NULL);

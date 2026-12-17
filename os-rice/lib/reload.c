@@ -31,8 +31,7 @@
 #include "reload.h"
 
 /* What has been reloaded so far, for the closing line. A file static rather
- * than a parameter threaded through five functions, mirroring the OSR_RELOADED
- * the shell tier accumulated in. */
+ * than a parameter threaded through five functions. */
 static Str g_reloaded;
 static int g_reloaded_ready = 0;
 
@@ -67,7 +66,7 @@ static long target_uid(void) {
 }
 
 /* field_eq -- does field n (1-based) of this line equal name? n == 0 asks for
- * the LAST field. Together they are awk's `$NF == n || $4 == n`. */
+ * the LAST field. */
 static int field_eq(const Line *line, int n, const char *name) {
     const char *p = line->start;
     const char *end = line->start + line->len;
@@ -120,7 +119,7 @@ static int running(const char *name) {
     str_init(&out);
     (void)osr_run_capture(argv, &out);
     while (!found && next_line(str_text(&out), out.len, &pos, &line)) {
-        /* awk '$NF == n || $4 == n' */
+        /* the command column of `ps -e`: the last field, or the fourth */
         if (field_eq(&line, 0, name) || field_eq(&line, 4, name)) found = 1;
     }
     str_free(&out);
@@ -256,8 +255,6 @@ int osr_reload_notify(void) {
         argv[1] = (char *)"reload";
         argv[2] = NULL;
         if (osr_run_quiet(argv) == 0) {
-            /* Counted, but with no debug line: the shell version reaches this
-             * one through the plain success branch rather than _osr_try. */
             reloaded_add("mako");
         } else {
             argv[0] = (char *)"pkill";
@@ -289,7 +286,6 @@ int osr_reload_gtk(void) {
         str_free(&theme);
         return 1;
     }
-    /* `$( )` dropped the trailing newline before the emptiness test. */
     str_trim_trailing(&theme, '\n');
     if (theme.len == 0) {
         str_free(&theme);

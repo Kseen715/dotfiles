@@ -13,7 +13,7 @@ gettext = gettext-dev
 glib2 = glib                 # Alpine drops the API version (carries `gsettings`)
 
 # chafa is native and current on Alpine 3.22+ (1.16.1+), so no method row. The
-# build deps are here for provide_chafa, which modules/yazi.sh calls directly on
+# build deps are here for provide_chafa, which modules/yazi.c calls directly on
 # a box whose chafa is older than CHAFA_MIN - Alpine <= 3.21 shipped 1.14.5.
 chafa-build-deps = glib-dev freetype-dev libjpeg-turbo-dev libwebp-dev tiff-dev pkgconf
 
@@ -27,12 +27,12 @@ ueberzugpp-build-deps = vips-dev libsixel-dev openssl-dev onetbb-dev libxcb-dev 
 # (too old for the Exchange/EWS backend), but the tarball escape hatch the apt
 # rows use is a GLIBC build - it does not run on musl, so pointing these releases
 # at provide_thunderbird_tarball would install a binary that cannot start. 3.22+
-# ships 140+ natively, which is the actual fix; modules/thunderbird.sh's version
+# ships 140+ natively, which is the actual fix; modules/thunderbird.c's version
 # guard is what tells a 3.21 user why Exchange is missing.
 
 # fzf: the zsh ↑ history picker passes --gutter, added in fzf 0.66.0, and an
 # older fzf exits with `unknown option` instead of opening - see FZF_MIN in
-# lib/build.sh. Alpine crossed that floor at 3.23:
+# lib/build.c. Alpine crossed that floor at 3.23:
 #
 #   3.20 0.52.0   3.22 0.62.0   3.24 0.73.1
 #   3.21 0.56.3   3.23 0.67.0   edge 0.74.3
@@ -146,13 +146,13 @@ betterlockscreen = source:provide_betterlockscreen
 
 # Empty RHS = skip: in no Alpine release, and the rice still works without them.
 # What is lost, in order: the Qt clipboard manager (gpaste covers GTK apps),
-# MTP phone mounting via FUSE (gvfs-mtp still works), the emoji picker (rofimoji,
-# which modules/fcitx5.c installs), the extra
-# PipeWire mixer (pavucontrol is packaged), touchpad swipe gestures, the battery
-# notifier (the bar still shows charge), the bar's calendar popup, the .mtp/USB
-# transfer GUI, Qt6 theme matching, CUPS's print-to-PDF backend, EPUB cover
-# thumbnails, mDNS hostname resolution (.local), dual-role keys, and scripted
-# window switching (i3-msg covers the i3 bindings).
+# MTP phone mounting via FUSE (gvfs-mtp still works), the emoji picker
+# (rofimoji, which modules/fcitx5.c installs), the extra PipeWire mixer
+# (pavucontrol is packaged), touchpad swipe gestures, the battery notifier (the
+# bar still shows charge), the bar's calendar popup, the .mtp/USB transfer GUI,
+# Qt6 theme matching, CUPS's print-to-PDF backend, EPUB cover thumbnails, mDNS
+# hostname resolution (.local), dual-role keys, and scripted window switching
+# (i3-msg covers the i3 bindings).
 copyq =
 simple-mtpfs =
 rofimoji =

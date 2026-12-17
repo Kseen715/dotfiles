@@ -1,9 +1,8 @@
-/* lib/service.h -- universal, idempotent service control, the C port of
- * lib/service.sh (§8 G3).
+/* lib/service.h -- universal, idempotent service control (§8 G3).
  *
- * Two verbs work on any init, so no module ever calls systemctl directly
- * again. The init is OSR_INIT, detected once; the current state is checked
- * before acting, which is what makes a rerun a no-op.
+ * Two verbs work on any init, so no module calls systemctl directly. The
+ * init is OSR_INIT, detected once; the current state is checked before
+ * acting, which is what makes a rerun a no-op.
  *
  * C89 + POSIX.
  */

@@ -1,4 +1,4 @@
-/* modules/logging.c -- a system log that SURVIVES A CRASH. ONE copy, POSIX.
+/* modules/logging.c -- a system log that SURVIVES A CRASH.
  *
  * Not a cosmetic module. A stock Void install logs the kernel ring to
  * /var/log/dmesg.log at every boot and overwrites it at the next one, and runs
@@ -19,7 +19,7 @@
  *   others  - openrc/sysvinit boxes ship a syslog daemon by default; say what
  *             was skipped rather than install a second one over it.
  *
- * What it must do is stated in the C tests under test/unit_c/. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -54,14 +54,9 @@ int osrm_logging(void) {
     }
 
     if (strcmp(init, "systemd") == 0) {
-        char *argv[5];
-        argv[0] = (char *)"mkdir";
-        argv[1] = (char *)"-p";
-        argv[2] = (char *)"/var/log/journal";
-        argv[3] = NULL;
-        ok = osr_run_root(argv) == 0;
-        argv[2] = (char *)"/etc/systemd/journald.conf.d";
-        ok = (osr_run_root(argv) == 0) && ok;
+        char *argv[4];
+        ok = osr_mkdir_p_root("/var/log/journal");
+        ok = osr_mkdir_p_root("/etc/systemd/journald.conf.d") && ok;
         ok =
             osr_write_root(
                 JOURNALD_DROPIN,

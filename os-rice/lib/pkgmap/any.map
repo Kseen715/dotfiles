@@ -5,7 +5,7 @@
 # Format:  <logical name> = <spec>
 #   spec with no method:   native package name(s), space-separated (one-to-many)
 #   script:<url> [args]    pipe a remote installer to sh, args forwarded
-#   source:<builder-fn>    build via a shell function in scope
+#   source:<builder-fn>    build via a builder in lib/build.c
 
 # starship prompt is native on arch/alpine/void/gentoo + recent Debian/Ubuntu, so
 # it passes through to the native package (updatable). Only the distros/releases
@@ -17,7 +17,7 @@
 # recipe, one binary, everywhere. Upstream's ./get-deps installs the per-distro
 # build deps, so this row needs no distro variants; the toolchain does not come
 # for free, so list `rust` before `wezterm` in a rice (§4). Verified on Ubuntu
-# (apt) - see test/unit/wezterm_module.sh + DESIGN §9.
+# (apt), see DESIGN §9.
 wezterm = source:provide_wezterm
 
 # yazi: upstream prebuilt binary (sxyazi/yazi releases), `cargo install` as the
@@ -34,13 +34,13 @@ proteus = source:provide_proteus
 # datagrip: JetBrains publishes a Linux .tar.gz and nothing else (no repo, no
 # deb/rpm), so the vendor tarball is the route on every target. Note that a rice
 # listing `datagrip` installs it ONCE - the source: probe is presence-based -
-# while `osr module datagrip` (modules/datagrip.sh) upgrades it, because that
+# while `osr module datagrip` (modules/datagrip.c) upgrades it, because that
 # calls the builder directly and the builder compares versions.
 datagrip = source:provide_datagrip
 
 # telegram-desktop: the packaged builds lag upstream, and the vendor tarball
 # (telegram.org/desktop) carries its own updater, so it is the route everywhere.
-# Same presence-vs-version caveat as datagrip above: modules/telegram.sh calls
+# Same presence-vs-version caveat as datagrip above: modules/telegram.c calls
 # provide_telegram directly so `osr module telegram` can repair a stale tree.
 telegram-desktop = source:provide_telegram
 
@@ -53,7 +53,7 @@ sqldeveloper = source:provide_sqldeveloper
 # 32-bit libnm is an Arch-ism: it exists to let 32-bit apps (Steam's runtime,
 # wine) talk to NetworkManager, and outside Arch it is either absent (Debian,
 # Fedora, Alpine) or gated behind an opt-in multilib repo (Void's libnm-32bit).
-# Empty RHS = skip, so modules/networkmanager.sh installs the 64-bit stack
+# Empty RHS = skip, so modules/networkmanager.c installs the 64-bit stack
 # everywhere; pacman.map carries the identity row that keeps it on Arch.
 lib32-libnm =
 

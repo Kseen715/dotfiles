@@ -205,7 +205,10 @@ _ascii_hits=$(LC_ALL=C awk "$_ascii_awk" $ASCII_FILES) || {
     p_fail "ASCII scan could not run (see awk error above)"
     FAILED=1
 }
-_ascii_esc=
+# `osr -h` prints the front end's header comment, which the scan above skips
+# as a comment.
+_ascii_esc=$(sed -n '/^[^#]/q; 2,$p' "$OSR_ROOT/osr" |
+    LC_ALL=C grep -n '[^ -~]' | sed 's/^/  FAIL osr -h: line /')
 if [ -n "$_ascii_hits$_ascii_esc" ]; then
     [ -z "$_ascii_hits" ] || printf '%s\n' "$_ascii_hits" >&2
     [ -z "$_ascii_esc" ]  || printf '%s\n' "$_ascii_esc" >&2

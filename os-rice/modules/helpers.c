@@ -29,11 +29,6 @@
  *                     difference between "my terminal is broken" and "I cannot
  *                     open a terminal to find out why".
  *
- * Written in C rather than as a .sh module because it is a new module and C is
- * the tier this harness is moving to (lib/modules.c); every package it installs
- * resolves natively on both of this rice's targets, which is what
- * osr_pkg_install requires -- no cargo:/source: row can reach it.
- *
  * Both files are SEEDED, not installed as layers (§5): which terminal opens is
  * a preference, and the user editing helpers.rc must be the last word.
  *

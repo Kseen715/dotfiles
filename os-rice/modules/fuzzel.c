@@ -1,6 +1,5 @@
-/* modules/fuzzel.c -- fuzzel application launcher + theme-owned config. ONE
- * copy, POSIX. The fast twin of modules/wofi.c: same job, same palette, a
- * tenth of the startup.
+/* modules/fuzzel.c -- fuzzel application launcher + theme-owned config. The
+ * fast twin of modules/wofi.c: same job, same palette, a tenth of the startup.
  *
  * WHY, measured on resolute (176 .desktop entries, Papirus-Dark), wall clock
  * to a drawn window:

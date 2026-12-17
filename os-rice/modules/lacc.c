@@ -1,9 +1,9 @@
 /* modules/lacc.c -- lacc, a C89 compiler with an x86-64 backend (larmel/lacc).
  *
- * The one compiler in this round that builds the whole os-rice tree: it is
- * C89 by design, targets x86-64 SysV, writes ELF objects itself and links
- * against the host's glibc, so `CC=lacc ./build/nob -t` produces a working
- * build/osr (see the compiler table in README.md).
+ * It builds the whole os-rice tree: it is C89 by design, targets x86-64 SysV,
+ * writes ELF objects itself and links against the host's glibc, so
+ * `CC=lacc ./build/nob -t` produces a working build/osr (see the compiler
+ * table in README.md).
  *
  * WHY THE PATCH -- lacc's preprocessor requires the '(' of a function-like
  * macro invocation to be on the same line as the macro name. C89 3.8.3 does

@@ -1,17 +1,17 @@
 /* modules/cpu-microcodes.c -- CPU microcode package for the detected vendor.
- * ONE copy, POSIX (was .../modules/cpu-microcodes.sh). Uses OSR_CPU_VENDOR from
- * detect.sh. Hardware-dependent: correct only on the machine it runs on (§9).
+ * Uses OSR_CPU_VENDOR from lib/detect.c. Hardware-dependent: correct only on
+ * the machine it runs on (§9).
  *
  * Two things the package alone does not do, both learned on a 2010 Westmere
  * laptop that was booting `microcode: Current revision: 0x00000002` and
  * `MDS: Vulnerable: Clear CPU buffers attempted, no microcode` with an intact
  * intel-ucode in the repos:
  *
- *   - On Void the blob is nonfree and the repo is opt-in, so the install was a
- *     no-op (lib/pkgmap/xbps.map used to map the name to nothing). The package
- *     layer's osr_pkg_nonfree() turns that repo on, announced and declinable
- *     with OSR_NONFREE=0 - it is not a microcode decision, and unrar and the
- *     nonfree firmware rows want the same switch.
+ *   - On Void the blob is nonfree and the repo is opt-in, so the install is a
+ *     no-op until that repo is on. The package layer's osr_pkg_nonfree()
+ *     turns it on, announced and declinable with OSR_NONFREE=0 - it is not a
+ *     microcode decision, and unrar and the nonfree firmware rows want the
+ *     same switch.
  *   - Microcode is loaded by the CPU before the root filesystem exists, so it
  *     only ever takes effect from the INITRAMFS. Installing the package writes
  *     /usr/lib/firmware and nothing else; without a rebuild the update lands on
@@ -19,8 +19,7 @@
  *     kernels ship it off, and where it is on it cannot fix errata already
  *     latched at boot.
  *
- * Was modules/cpu-microcodes.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

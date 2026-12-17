@@ -144,14 +144,17 @@ int main(void) {
     free_binding("<Super>r");
     osr_assert_log_is(
         &sb,
-        "sudo -u tester gsettings list-recursively org.gnome.shell.keybindings\n"
-        "gsettings list-recursively org.gnome.shell.keybindings\n"
-        "sudo -u tester gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
-        "gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
-        "sudo -u tester gsettings list-recursively org.gnome.mutter.keybindings\n"
-        "gsettings list-recursively org.gnome.mutter.keybindings\n"
-        "sudo -u tester gsettings list-recursively org.gnome.mutter.wayland.keybindings\n"
-        "gsettings list-recursively org.gnome.mutter.wayland.keybindings\n",
+        osr_sb_cat(
+            &sb,
+            "sudo -u tester gsettings list-recursively org.gnome.shell.keybindings\n"
+            "gsettings list-recursively org.gnome.shell.keybindings\n"
+            "sudo -u tester gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
+            "gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
+            "sudo -u tester gsettings list-recursively org.gnome.mutter.keybindings\n"
+            "gsettings list-recursively org.gnome.mutter.keybindings\n",
+            "sudo -u tester gsettings list-recursively org.gnome.mutter.wayland.keybindings\n"
+            "gsettings list-recursively org.gnome.mutter.wayland.keybindings\n",
+            (const char *)NULL),
         "free-binding: with nothing holding the chord, all four schemas are "
         "read and nothing is written");
 
@@ -195,20 +198,23 @@ int main(void) {
     free_binding("<Super>r");
     osr_assert_log_is(
         &sb,
-        "sudo -u tester gsettings list-recursively org.gnome.shell.keybindings\n"
-        "gsettings list-recursively org.gnome.shell.keybindings\n"
-        "sudo -u tester gsettings set org.gnome.shell.keybindings open-application-menu []\n"
-        "gsettings set org.gnome.shell.keybindings open-application-menu []\n"
-        "sudo -u tester gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
-        "gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
-        "sudo -u tester gsettings set org.gnome.desktop.wm.keybindings begin-resize []\n"
-        "gsettings set org.gnome.desktop.wm.keybindings begin-resize []\n"
-        "sudo -u tester gsettings list-recursively org.gnome.mutter.keybindings\n"
-        "gsettings list-recursively org.gnome.mutter.keybindings\n"
-        "sudo -u tester gsettings set org.gnome.mutter.keybindings toggle-tiled-right []\n"
-        "gsettings set org.gnome.mutter.keybindings toggle-tiled-right []\n"
-        "sudo -u tester gsettings list-recursively org.gnome.mutter.wayland.keybindings\n"
-        "gsettings list-recursively org.gnome.mutter.wayland.keybindings\n",
+        osr_sb_cat(
+            &sb,
+            "sudo -u tester gsettings list-recursively org.gnome.shell.keybindings\n"
+            "gsettings list-recursively org.gnome.shell.keybindings\n"
+            "sudo -u tester gsettings set org.gnome.shell.keybindings open-application-menu []\n"
+            "gsettings set org.gnome.shell.keybindings open-application-menu []\n"
+            "sudo -u tester gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
+            "gsettings list-recursively org.gnome.desktop.wm.keybindings\n",
+            "sudo -u tester gsettings set org.gnome.desktop.wm.keybindings begin-resize []\n"
+            "gsettings set org.gnome.desktop.wm.keybindings begin-resize []\n"
+            "sudo -u tester gsettings list-recursively org.gnome.mutter.keybindings\n"
+            "gsettings list-recursively org.gnome.mutter.keybindings\n"
+            "sudo -u tester gsettings set org.gnome.mutter.keybindings toggle-tiled-right []\n"
+            "gsettings set org.gnome.mutter.keybindings toggle-tiled-right []\n",
+            "sudo -u tester gsettings list-recursively org.gnome.mutter.wayland.keybindings\n"
+            "gsettings list-recursively org.gnome.mutter.wayland.keybindings\n",
+            (const char *)NULL),
         "free-binding: every schema holding the chord is freed, and the key "
         "bound to a DIFFERENT chord in the same schema is not touched");
 
@@ -250,23 +256,28 @@ int main(void) {
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
     osr_assert_log_is(
         &sb,
-        "sudo -u tester gsettings get org.gnome.settings-daemon.plugins.media-keys "
-        "custom-keybindings\n"
-        "gsettings get org.gnome.settings-daemon.plugins.media-keys "
-        "custom-keybindings\n"
-        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
-        "wofi/ name Application Launcher\n"
-        "gsettings set " MK_SCHEMA MK_PATH "wofi/ name Application Launcher\n"
-        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
-        "wofi/ binding <Super>r\n"
-        "gsettings set " MK_SCHEMA MK_PATH "wofi/ binding <Super>r\n"
-        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
-        "wofi/ command wofi --show drun\n"
-        "gsettings set " MK_SCHEMA MK_PATH "wofi/ command wofi --show drun\n"
-        "sudo -u tester gsettings set org.gnome.settings-daemon.plugins.media-keys "
-        "custom-keybindings ['" MK_PATH "wofi/']\n"
-        "gsettings set org.gnome.settings-daemon.plugins.media-keys "
-        "custom-keybindings ['" MK_PATH "wofi/']\n",
+        osr_sb_cat(
+            &sb,
+            "sudo -u tester gsettings get org.gnome.settings-daemon.plugins.media-keys "
+            "custom-keybindings\n"
+            "gsettings get org.gnome.settings-daemon.plugins.media-keys "
+            "custom-keybindings\n",
+            "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
+            "wofi/ name Application Launcher\n"
+            "gsettings set " MK_SCHEMA MK_PATH
+            "wofi/ name Application Launcher\n",
+            "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
+            "wofi/ binding <Super>r\n"
+            "gsettings set " MK_SCHEMA MK_PATH "wofi/ binding <Super>r\n",
+            "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
+            "wofi/ command wofi --show drun\n"
+            "gsettings set " MK_SCHEMA MK_PATH
+            "wofi/ command wofi --show drun\n",
+            "sudo -u tester gsettings set org.gnome.settings-daemon.plugins.media-keys "
+            "custom-keybindings ['" MK_PATH "wofi/']\n"
+            "gsettings set org.gnome.settings-daemon.plugins.media-keys "
+            "custom-keybindings ['" MK_PATH "wofi/']\n",
+            (const char *)NULL),
         "keybind: the shortcut is DEFINED first -- name, binding, command -- "
         "and only then is its path advertised in the shared list, so the list "
         "never names a shortcut that does not exist yet");

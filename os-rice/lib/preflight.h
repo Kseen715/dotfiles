@@ -1,5 +1,5 @@
 /* lib/preflight.h -- rice preconditions, checked before any mutation
- * (§10 Tier 1). The C port of lib/preflight.sh.
+ * (§10 Tier 1).
  *
  * A rice declares `require: <predicate>` lines in its manifest; the runner
  * collects them and calls osr_preflight BEFORE step 1, exiting non-zero with

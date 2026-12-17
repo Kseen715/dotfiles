@@ -13,7 +13,7 @@ multilib = glibc-devel.i686 libgcc.i686
 
 # chafa is native and current on supported Fedora (1.18.x via updates), so it
 # needs no method row. These are the build deps for provide_chafa, which
-# modules/yazi.sh still calls directly when it finds a chafa older than
+# modules/yazi.c still calls directly when it finds a chafa older than
 # CHAFA_MIN on the box (an EOL release, or one pinned by the admin).
 chafa-build-deps = glib2-devel freetype-devel libjpeg-turbo-devel libwebp-devel libtiff-devel pkgconf-pkg-config
 
@@ -25,7 +25,7 @@ ueberzugpp-build-deps = vips-devel libsixel-devel openssl-devel tbb-devel libxcb
 # IS native on Fedora, so it passes through).
 starship = script:https://starship.rs/install.sh --yes
 
-# fzf: needs >= 0.66 for --gutter (FZF_MIN, lib/build.sh). Fedora rebuilds fzf
+# fzf: needs >= 0.66 for --gutter (FZF_MIN, lib/build.c). Fedora rebuilds fzf
 # on every SUPPORTED branch, so the current ones are fine; the EOL branches keep
 # whatever they had when updates stopped, and f41 stopped just under the floor:
 #
@@ -44,11 +44,11 @@ serie = cargo:serie          # no native serie on Fedora
 ghostty = source:provide_ghostty_copr   # Fedora COPR community binary (scottames/ghostty)
 
 
-# --- thunderbird (modules/thunderbird.sh) -------------------------------------
-# Native-first: a row only where the branch froze below
-# the 140 that Exchange/EWS needs. Fedora rebuilds thunderbird on every SUPPORTED
-# branch, so the current ones need nothing; an EOL branch keeps whatever it had
-# when updates stopped, and the three oldest stopped below 140.
+# --- thunderbird (modules/thunderbird.c) -------------------------------------
+# Native-first: a row only where the branch froze below the 140 that
+# Exchange/EWS needs. Fedora rebuilds thunderbird on every SUPPORTED branch, so
+# the current ones need nothing; an EOL branch keeps whatever it had when
+# updates stopped, and the three oldest stopped below 140.
 #
 #          last thunderbird   EWS?
 #   f38    115.16.1           no    (EOL)

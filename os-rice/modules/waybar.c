@@ -1,9 +1,6 @@
-/* modules/waybar.c -- Waybar status bar + rice-owned config. ONE copy, POSIX
- * (was .../modules/waybar.sh). gsimplecal (calendar popup) and ddcutil (monitor
- * brightness via the custom ddc module) are companions the config invokes.
- *
- * Was modules/waybar.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+/* modules/waybar.c -- Waybar status bar + rice-owned config. POSIX, C89.
+ * gsimplecal (calendar popup) and ddcutil (monitor brightness via the custom
+ * ddc module) are companions the config invokes.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

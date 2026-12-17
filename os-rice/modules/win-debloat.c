@@ -1,27 +1,21 @@
-/* modules/win-debloat.c -- port of the retired windows-11-x86_64/
- * winutils.ps1 and microscripts/raphire-win11debloat.ps1: the two
- * third-party debloat tools that tree deferred to for the work
- * modules/win-tweaks.c does not do itself (removing preinstalled apps,
- * the big vendor tweak catalogues).
+/* modules/win-debloat.c -- the two third-party debloat tools for the work
+ * modules/win-tweaks.c does not do itself (removing preinstalled apps, the
+ * big vendor tweak catalogues).
  *
- * Both ps1 files were one line each -- fetch a vendor script and run it --
- * so both are one call here, to the same helper lib/winbin.c already
- * provides for the map's `script:` provider. What differs between them is
- * only a URL and a name, which is why they share a file rather than having
- * one each.
+ * Each tool is "fetch a vendor script and run it", so each is one call
+ * here, to the helper lib/build.c provides for the map's `script:`
+ * provider. What differs between them is only a URL and a name, which is
+ * why they share a file rather than having one each.
  *
- * These stay separate, opt-in modules rather than steps inside
- * win-tweaks, exactly as the ps1 tree had them: raphire's line in
- * setup.ps1 was commented out, and winutils.ps1 was its own entry point you
- * ran by hand. Both hand control of the machine to a script fetched at run
- * time from someone else's server; that is a decision to make per run, not
- * something a rice install should do on your behalf.
+ * These stay separate, opt-in modules rather than steps inside win-tweaks.
+ * Both hand control of the machine to a script fetched at run time from
+ * someone else's server; that is a decision to make per run, not something
+ * a rice install should do on your behalf.
  *
- * The tweak selection the winutil run was meant to be given
- * (windows-11-x86_64/winutils.json, now modules/win-data/winutils.json)
- * is carried alongside these -- see modules/WINDOWS.md for how to feed it
- * in. The ps1 never passed it either; it is a saved profile for winutil's
- * own UI, not an argument this module invents.
+ * The tweak selection for a winutil run (modules/win-data/winutils.json)
+ * is carried alongside these; see modules/WINDOWS.md for how to feed it
+ * in. It is a saved profile for winutil's own UI, not an argument this
+ * module passes.
  *
  * C89.
  */
@@ -34,10 +28,10 @@
 #ifdef _WIN32
 
 /* run_vendor_tool -- elevate once, then hand the URL to
- * osr_winbin_run_script (`irm <url> | iex`, the line each vendor's own
- * README tells you to paste). The elevation is what both ps1 files opened
- * with: these tools uninstall provisioned packages and write HKLM, and a
- * non-elevated run of either just fails deeper in, after the download.
+ * osr_run_install_script (`irm <url> | iex`, the line each vendor's own
+ * README tells you to paste). Elevation comes first: these tools uninstall
+ * provisioned packages and write HKLM, and a non-elevated run of either
+ * just fails deeper in, after the download.
  */
 static int run_vendor_tool(const char *name, const char *url,
                            const char *what) {

@@ -1,10 +1,10 @@
 /* lib/fetch.h -- downloads: fetch a URL through whatever transport this system
  * has, and the version lookups built on that.
  *
- * ONE HEADER, and the transport is not part of the contract. POSIX runs
- * curl or wget the way lib/net.sh ran them, installing one when the box has
- * neither; Windows calls WinINet, which is already there and already knows the
- * machine's proxy. A caller asks for a URL and gets bytes.
+ * ONE HEADER, and the transport is not part of the contract. POSIX runs curl
+ * or wget, installing one when the box has neither; Windows calls WinINet,
+ * which is already there and already knows the machine's proxy. A caller asks
+ * for a URL and gets bytes.
  *
  * Two layers, and the difference is worth keeping straight:
  *
@@ -33,20 +33,17 @@
 
 /* --- pure parsers: no I/O, portable, unit-testable everywhere ------------ */
 
-/* osr_url_filename -- last path segment of url, query string stripped.
- * Port of the _dl_name derivation in lib/net.sh's osr_download().
- */
+/* osr_url_filename -- last path segment of url, query string stripped. */
 void osr_url_filename(const char *url, char *out, unsigned long out_sz);
 
 /* osr_parse_content_length -- scan a raw HTTP header block (CRLF-separated,
  * as HttpQueryInfo(HTTP_QUERY_RAW_HEADERS_CRLF) or a plain HEAD response
  * returns it) for the last Content-Length value. Returns -1 if absent.
- * Port of _osr_remote_size's sed pattern in lib/net.sh.
  */
 long osr_parse_content_length(const char *header_block);
 
 /* osr_parse_location -- last Location: value in a raw header block, or ""
- * when none is present. Port of osr_final_url's sed pattern in lib/net.sh.
+ * when none is present.
  */
 void osr_parse_location(const char *header_block, char *out,
                         unsigned long out_sz);
@@ -71,8 +68,7 @@ long osr_remote_size(const char *url);
 /* osr_final_url -- where url resolves after redirects. Returns OSR_NET_*. */
 int osr_final_url(const char *url, char *out, unsigned long out_sz);
 
-/* osr_fetch_backend -- "curl", "wget", "busybox-wget", or "" (osr_downloader).
- */
+/* osr_fetch_backend -- "curl", "wget", "busybox-wget", or "" when none. */
 const char *osr_fetch_backend(void);
 
 /* osr_fetch_ensure -- the same, installing curl first when the box has none,
@@ -102,7 +98,8 @@ int osr_fetch_buffer(Str *out, const char *url);
 /* osr_fetch_pipe_user / osr_fetch_pipe_root -- `<fetch url> | <argv>` with the
  * command run as the riced account or as root: an upstream installer script
  * that is piped into an interpreter rather than saved first. Returns 1 when the
- * command exited 0 -- the pipeline's `$?`, which is the right-hand side's. */
+ * command exited 0: like a shell pipeline's `$?`, the downloader's own status
+ * is not part of it. */
 int osr_fetch_pipe_user(const char *url, char *const argv[]);
 int osr_fetch_pipe_root(const char *url, char *const argv[]);
 
@@ -118,7 +115,7 @@ long osr_fetch_remote_size(const char *url);
  * redirects or no HEAD is possible. */
 int osr_fetch_final_url(Str *out, const char *url);
 
-/* osr_github_latest -- the newest release tag of owner/repo (github_latest). */
+/* osr_github_latest -- the newest release tag of owner/repo. */
 int osr_github_latest(Str *out, const char *repo);
 
 /* osr_github_latest_quiet -- the same lookup with the "could not resolve"
@@ -126,9 +123,8 @@ int osr_github_latest(Str *out, const char *repo);
  * than stopping when the API is unreachable. */
 int osr_github_latest_quiet(Str *out, const char *repo);
 
-/* osr_json_string_field -- the first `"<key>": "<value>"` in a JSON blob. The
- * whole of the JSON "parsing" the shell tier ever did, and enough for the
- * vendor release feeds the builders read. */
+/* osr_json_string_field -- the first `"<key>": "<value>"` in a JSON blob. Not
+ * a JSON parser, but enough for the vendor release feeds the builders read. */
 int osr_json_string_field(Str *out, const char *json, const char *key);
 
 #endif /* OSR_FETCH_H */

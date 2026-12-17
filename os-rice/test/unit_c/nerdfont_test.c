@@ -118,20 +118,23 @@ int main(void) {
     install(NULL);
     osr_assert_log_is(
         &sb,
-        "sudo -u tester fc-list\n"
-        "fc-list\n"
-        "sudo -u tester mkdir -p ROOT/home/.local/share/fonts\n"
-        /* A HEAD request first, for the total the progress line counts
+        osr_sb_cat(
+            &sb,
+            "sudo -u tester fc-list\n"
+            "fc-list\n"
+            "sudo -u tester mkdir -p ROOT/home/.local/share/fonts\n"
+            /* A HEAD request first, for the total the progress line counts
          * against; it is not escalated because it writes nothing. */
-        "curl -fsSLI --max-time 20 https://github.com/ryanoasis/nerd-fonts/"
-        "releases/download/v3.4.0/JetBrainsMono.zip\n"
-        "curl -fsSL -o ROOT/tmp/JetBrainsMono-X https://github.com/ryanoasis/"
-        "nerd-fonts/releases/download/v3.4.0/JetBrainsMono.zip\n"
-        "sudo -u tester unzip -q -o ROOT/tmp/JetBrainsMono-X -d "
-        "ROOT/home/.local/share/fonts\n"
-        "unzip -q -o ROOT/tmp/JetBrainsMono-X -d ROOT/home/.local/share/fonts\n"
-        "sudo -u tester fc-cache -f ROOT/home/.local/share/fonts\n"
-        "fc-cache -f ROOT/home/.local/share/fonts\n",
+            "curl -fsSLI --max-time 20 https://github.com/ryanoasis/nerd-fonts/"
+            "releases/download/v3.4.0/JetBrainsMono.zip\n"
+            "curl -fsSL -o ROOT/tmp/JetBrainsMono-X https://github.com/ryanoasis/"
+            "nerd-fonts/releases/download/v3.4.0/JetBrainsMono.zip\n"
+            "sudo -u tester unzip -q -o ROOT/tmp/JetBrainsMono-X -d "
+            "ROOT/home/.local/share/fonts\n",
+            "unzip -q -o ROOT/tmp/JetBrainsMono-X -d ROOT/home/.local/share/fonts\n"
+            "sudo -u tester fc-cache -f ROOT/home/.local/share/fonts\n"
+            "fc-cache -f ROOT/home/.local/share/fonts\n",
+            (const char *)NULL),
         "probe fontconfig, download the release, unzip into the user's font "
         "directory, refresh the cache");
     osr_assert_tree_is(

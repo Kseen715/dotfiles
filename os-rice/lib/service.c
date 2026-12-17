@@ -27,8 +27,7 @@
 
 /* map_line_value -- if line is `<key> = <value>`, append the value to out and
  * return 1. Leading space is skipped, a trailing ` #comment` is dropped, and
- * both ends of the value are trimmed -- the sed the sh version ran on the
- * text after the `=`. */
+ * both ends of the value are trimmed. */
 static int map_line_value(Str *out, const Line *line, const char *key) {
     const char *p = line->start;
     const char *end = line->start + line->len;
@@ -44,8 +43,8 @@ static int map_line_value(Str *out, const Line *line, const char *key) {
     if (p >= end || *p != '=') return 0;
     p++;
 
-    /* `s/[[:space:]]#.*$//` -- a # counts as a comment only when spaced off,
-     * so a value may legitimately contain one. */
+    /* A # counts as a comment only when spaced off, so a value may contain
+     * one. */
     val = p;
     val_end = end;
     for (hash = val; hash + 1 < end; hash++) {
@@ -65,8 +64,6 @@ void osr_service_resolve(Str *out, const char *name) {
     int which;
 
     str_init(&path);
-    /* Most specific first: this init's own map, then the shared one --
-     * <manager>.map before any.map, exactly as pkgmap reads its two. */
     for (which = 0; which < 2; which++) {
         char *buf;
         size_t len;
@@ -84,7 +81,7 @@ void osr_service_resolve(Str *out, const char *name) {
         buf = slurp(str_text(&path), &len);
         if (buf == NULL) continue; /* an init with no rows needs no file */
         while (next_line(buf, len, &pos, &line)) {
-            /* head -n 1: the first matching row wins. */
+            /* The first matching row wins. */
             if (map_line_value(out, &line, name)) {
                 free(buf);
                 str_free(&path);
@@ -328,8 +325,7 @@ int osr_service_disable(const char *name) {
             argv[3] = NULL;
             rc = osr_run_root(argv) == 0;
         } else {
-            /* sh's `[ -e ] && as_root rm` left the test's own status behind,
-             * which is a failure when the link is not there. */
+            /* No link to remove still returns 0: nothing was disabled. */
             rc = 0;
         }
         str_free(&run);
@@ -369,7 +365,7 @@ int osr_service_main(int argc, char **argv) {
         Str out;
         str_init(&out);
         osr_service_resolve(&out, argv[2]);
-        /* No trailing newline: every caller read this through `$( )`. */
+        /* No trailing newline: callers read this through `$( )`. */
         fputs(str_text(&out), stdout);
         str_free(&out);
         return 0;

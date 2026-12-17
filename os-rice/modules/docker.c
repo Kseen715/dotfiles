@@ -3,8 +3,7 @@
  * `docker` elsewhere - resolved by pkgmap), so it updates through the package
  * manager.
  *
- * Was modules/docker.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -129,10 +128,9 @@ int osrm_docker(void) {
         }
     }
 
-    /* Enable the daemon where an init can run it. In a container (no real init
-     * / cgroups) this cannot start dockerd, so degrade to a warning rather
-     * than fail the run - the daemon is a real-init concern (§9), not an
-     * install error. */
+    /* In a container (no real init / cgroups) dockerd cannot start, so degrade
+     * to a warning rather than fail the run - the daemon is a real-init
+     * concern (§9), not an install error. */
     if (!osr_service_enable("docker")) {
         osr_warnf("could not enable docker service (needs a real init)");
     }

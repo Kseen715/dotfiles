@@ -1,7 +1,6 @@
-/* modules/discord.c -- Discord. ONE copy, POSIX (was .../apps/discord.sh).
+/* modules/discord.c -- Discord.
  *
- * Was modules/discord.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

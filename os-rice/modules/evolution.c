@@ -27,8 +27,7 @@
  *   glib2   ships the `gsettings` binary itself. All the per-distro spellings
  *           are absorbed by pkgmap rows (§1), so this list stays one list.
  *
- * Was modules/evolution.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/gnome.h"
@@ -36,11 +35,11 @@
 
 #include <stddef.h>
 
-/* trim_line -- the sh module's sed: leading blanks off, a trailing comment off,
- * trailing blanks off. Comment handling has to survive hex colors: in
- * `citation-color '#d98cae'` the # is a value, not a comment. So: trim, then
- * drop only a comment that is PRECEDED by whitespace (the same rule
- * _pkgmap_one uses), then skip whole-line comments by their first character. */
+/* trim_line -- leading blanks off, a trailing comment off, trailing blanks off.
+ * Comment handling has to survive hex colors: in `citation-color '#d98cae'`
+ * the # is a value, not a comment. So: trim, then drop only a comment that is
+ * PRECEDED by whitespace (the same rule lib/pkg.c's pkgmap_one uses), then
+ * skip whole-line comments by their first character. */
 static void trim_line(Str *out, const char *start, size_t len) {
     size_t i = 0, end;
 
@@ -59,8 +58,8 @@ static void trim_line(Str *out, const char *start, size_t len) {
     str_add(out, start + i, end - i);
 }
 
-/* after_word -- ${line#"<word> "}: the remainder past that word and its one
- * separating space, or the whole string when it is not followed by one. */
+/* after_word -- the remainder past word and its one separating space, or the
+ * whole string when it is not followed by one. */
 static const char *after_word(const char *line, const char *word) {
     size_t n = strlen(word);
     if (strncmp(line, word, n) == 0 && line[n] == ' ') return line + n + 1;
@@ -163,7 +162,7 @@ static void gsettings_apply(const char *file) {
     free(buf);
 }
 
-/* prefix_exec -- `sed 's|^Exec=|Exec=env GTK_THEME=osr-evolution |'`: leaves
+/* prefix_exec -- run every Exec= line under GTK_THEME=osr-evolution, leaving
  * the rest of the entry (icon, MIME types, actions) exactly as packaged. */
 static void prefix_exec(Str *out, const char *text, size_t len) {
     size_t pos = 0;

@@ -1,7 +1,6 @@
-/* lib/gnome.h -- GNOME session detection and custom-keybinding plumbing, the C
- * port of lib/gnome.sh. One copy for every module that wants a Win-key
- * shortcut in a GNOME session (wofi's Super+R, cliphist's Super+V, whatever
- * comes next).
+/* lib/gnome.h -- GNOME session detection and custom-keybinding plumbing. One
+ * copy for every module that wants a Win-key shortcut in a GNOME session
+ * (wofi's Super+R, cliphist's Super+V, whatever comes next).
  *
  * A GNOME session has no compositor config file to write a keybind into the
  * way a Hyprland or i3 rice does; the shortcut lives in dconf, under
@@ -9,8 +8,8 @@
  * gsettings. Two steps, always in this order:
  *
  *   1. osr_gnome_free_binding("<Super>r")
- *   2. osr_gnome_keybind("wofi", "Application Launcher", "<Super>r", "sh -c
- * '...'")
+ *   2. osr_gnome_keybind("wofi", "Application Launcher", "<Super>r",
+ *                        "sh -c '...'")
  *
  * Everything here is idempotent and safe to re-run.
  *
@@ -31,8 +30,8 @@ int osr_gnome_is_session(void);
  * Homebrew or Nix glib earlier on PATH is built without the dconf GIO module.
  * It still exits 0 -- it writes to its own keyfile backend under
  * ~/.config/glib-2.0/settings, which nothing in the session reads -- so a
- * theme apply reported success while the desktop kept its old colours, and
- * even reading the key back through the same binary agreed with the write.
+ * theme apply reports success while the desktop keeps its old colours, and
+ * even reading the key back through the same binary agrees with the write.
  * The session's settings live in the session's dconf, so prefer the system
  * binary and fall back to PATH only where there is none. */
 const char *osr_gsettings(void);

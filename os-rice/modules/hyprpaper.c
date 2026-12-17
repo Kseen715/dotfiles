@@ -1,17 +1,15 @@
-/* modules/hyprpaper.c -- hyprpaper wallpaper daemon + config. ONE copy, POSIX
- * (was .../modules/hyprpaper.sh). Setting the live wallpaper is
- * apply_wallpaper's job (§6); this module installs the daemon and its
- * rice-owned config.
+/* modules/hyprpaper.c -- hyprpaper wallpaper daemon and its theme-owned
+ * config. Setting the live wallpaper is osr_apply_wallpaper's job (§6); this
+ * module installs the daemon and its config.
  *
  * hyprpaper.conf's `preload`/`wallpaper` need a real path, and hyprpaper does
- * NOT read the session's env - the legacy config's bare `$WALLPAPER_PATH`
- * resolved against nothing. It is a {{WALLPAPER_PATH}} placeholder now, filled
- * by install_wallpaper_layer with the same installed path gtklock and
- * hyprland's `env =` line get, so the daemon, the locker and the session agree
- * on one file.
+ * NOT read the session's env, so a bare `$WALLPAPER_PATH` there resolves
+ * against nothing. The config carries a {{WALLPAPER_PATH}} placeholder
+ * instead, filled by osr_install_wallpaper_layer with the same installed path
+ * gtklock and hyprland's `env =` line get, so the daemon, the locker and the
+ * session agree on one file.
  *
- * Was modules/hyprpaper.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

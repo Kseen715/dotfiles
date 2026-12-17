@@ -1,6 +1,5 @@
-/* modules/mirrors.c -- rank the distro's package mirrors by speed. It was a
- * script you ran by hand before the installer; as a module it is
- * `osr module mirrors`, or a first line in a rice.list.
+/* modules/mirrors.c -- rank the distro's package mirrors by speed. Run it as
+ * `osr module mirrors`, or as a first line in a rice.list.
  *
  * Deliberately NOT in arch-hyprland-glass/rice.list: ranking probes every
  * mirror in the list and takes minutes, which is the wrong thing to do
@@ -17,8 +16,7 @@
  * it, so they log and no-op rather than pretending (§9: degrade, never fake
  * it).
  *
- * Was modules/mirrors.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -46,14 +44,15 @@ static void pac_path(Str *out, const char *name) {
     str_setz(out, pacman_dir(), "/", name, (const char *)NULL);
 }
 
-/* tmp_path -- the sh module's `${TMPDIR:-/tmp}/<name>.$$`. */
+/* tmp_path -- <$TMPDIR, or /tmp>/<name>.<pid>. */
 static void tmp_path(Str *out, const char *name) {
     str_addzz(out, env_str("TMPDIR", "/tmp"), "/", name, ".",
               (const char *)NULL);
     str_addl(out, (long)getpid());
 }
 
-/* has_server_line -- `grep -q '^[[:space:]]*Server' <file>`. */
+/* has_server_line -- 1 when a line of path starts with `Server`, leading
+ * blanks allowed. */
 static int has_server_line(const char *path) {
     char *buf;
     size_t len, pos = 0;
@@ -72,7 +71,7 @@ static int has_server_line(const char *path) {
     return found;
 }
 
-/* file_nonempty -- `[ -s <path> ]`. */
+/* file_nonempty -- 1 when path exists and is not empty. */
 static int file_nonempty(const char *path) {
     size_t len;
     char *buf = slurp(path, &len);
@@ -81,8 +80,8 @@ static int file_nonempty(const char *path) {
     return len > 0;
 }
 
-/* uncomment_servers -- the published all-mirrors list ships every Server line
- * commented out; this is the sh module's sed that turns them back on. */
+/* uncomment_servers -- path with its commented-out Server lines turned back
+ * on: the published all-mirrors list ships every one of them commented. */
 static void uncomment_servers(Str *out, const char *path) {
     char *buf;
     size_t len, pos = 0;
@@ -109,7 +108,8 @@ static void uncomment_servers(Str *out, const char *path) {
     free(buf);
 }
 
-/* has_fastestmirror -- `grep -qE '^[[:space:]]*fastestmirror[[:space:]]*='`. */
+/* has_fastestmirror -- 1 when path sets fastestmirror (a `fastestmirror =`
+ * line, leading blanks allowed). */
 static int has_fastestmirror(const char *path) {
     char *buf;
     size_t len, pos = 0;
@@ -153,9 +153,9 @@ static int rank_pacman(void *ctx) {
     pac_path(&stamp, ".osr-mirrors-ranked");
     tmp_path(&out, "osr-mirrorlist");
 
-    /* `rankmirrors ... >"$_rp_out" 2>/dev/null || :` -- captured and then
-     * written, because it is the FILE the validation greps and the file `cp`
-     * installs, and a failed run has to leave an empty one rather than none. */
+    /* Captured and then written, because the FILE is what the validation
+     * reads and what `cp` installs, and a failed run has to leave an empty one
+     * rather than none. */
     argv[0] = (char *)"rankmirrors";
     argv[1] = (char *)"-n";
     argv[2] = (char *)env_str("OSR_MIRRORS_N", "16");
@@ -170,14 +170,8 @@ static int rank_pacman(void *ctx) {
     str_free(&ranked);
 
     if (has_server_line(str_text(&out))) {
-        char *cp[5];
         char *touch[3];
-        cp[0] = (char *)"cp";
-        cp[1] = (char *)"-f";
-        cp[2] = out.p;
-        cp[3] = live.p;
-        cp[4] = NULL;
-        (void)osr_run_root(cp);
+        (void)osr_cp(str_text(&out), str_text(&live), 1);
         touch[0] = (char *)"touch";
         touch[1] = stamp.p;
         touch[2] = NULL;
@@ -212,8 +206,8 @@ int osrm_mirrors(void) {
         /* No mirrorlist at all (rare, but a broken/emptied /etc/pacman.d is how
          * people get here): fetch the full list and uncomment it, because the
          * published file ships every Server line commented out. This runs
-         * BEFORE pkg_install -- without mirrors pacman cannot install the
-         * ranker either. */
+         * BEFORE the package install -- without mirrors pacman cannot install
+         * the ranker either. */
         if (!file_nonempty(str_text(&live))) {
             Str tmp;
             osr_warn(
@@ -222,12 +216,7 @@ int osrm_mirrors(void) {
             tmp_path(&tmp, "osr-mirrorlist-all");
             if (osr_fetch_download(ALL_URL, str_text(&tmp), 0)) {
                 Str body;
-                char *argv[4];
-                argv[0] = (char *)"mkdir";
-                argv[1] = (char *)"-p";
-                argv[2] = (char *)pacman_dir();
-                argv[3] = NULL;
-                (void)osr_run_root(argv);
+                (void)osr_mkdir_p_root(pacman_dir());
                 str_init(&body);
                 uncomment_servers(&body, str_text(&tmp));
                 (void)osr_write_root(str_text(&live), str_text(&body));
@@ -245,13 +234,7 @@ int osrm_mirrors(void) {
         /* One pristine backup, kept forever: it is both the safety net and the
          * input every future ranking reads. */
         if (!file_exists(str_text(&backup))) {
-            char *argv[5];
-            argv[0] = (char *)"cp";
-            argv[1] = (char *)"-f";
-            argv[2] = live.p;
-            argv[3] = backup.p;
-            argv[4] = NULL;
-            (void)osr_run_root(argv);
+            (void)osr_cp(str_text(&live), str_text(&backup), 1);
             osr_info("backed up mirrorlist to /etc/pacman.d/mirrorlist.backup");
         }
 

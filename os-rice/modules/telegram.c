@@ -6,16 +6,15 @@
  * provide_telegram, which is why the tree is user-owned). webkit2gtk is the
  * system runtime its in-app browser view uses and is still a native package.
  *
- * provide_telegram is called directly rather than through `pkg_install
- * telegram` for the same reason as datagrip: the source: provider's probe is
+ * provide_telegram is called directly rather than through a telegram package
+ * for the same reason as datagrip: the source: provider's probe is
  * presence-based (§4), so a rice would install it once and never update it,
- * while the builder compares versions - which makes `osr module telegram` the
+ * while the builder compares versions, which makes `osr module telegram` the
  * repair path. Telegram paints its own widgets, so the GTK and Qt layers do
- * nothing to it - its only theming input is a .tdesktop-palette (§6b,
+ * nothing to it: its only theming input is a .tdesktop-palette (§6b,
  * telegram's *.tmpl).
  *
- * Was modules/telegram.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

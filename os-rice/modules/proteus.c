@@ -8,7 +8,7 @@
  * Built from source in this repo (../proteus), not fetched: it is part of the
  * dotfiles, and a picker that reads this repo's themes has no meaning apart
  * from it. The build is dispatched by any.map -> source:provide_proteus, which
- * lives in lib/build.sh alongside the other source: providers. `cargo install
+ * lives in lib/build.c alongside the other source: providers. `cargo install
  * --path` puts the binary in $OSR_HOME/.local/bin, which the shell layers
  * already have on PATH.
  *
@@ -22,8 +22,7 @@
  * both. On X11 neither is touched, and the picker still builds and runs on a
  * machine that has neither.
  *
- * Was modules/proteus.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -32,19 +31,16 @@
 
 int osrm_proteus(void) {
     static const char *const pkgs[] = { "proteus", NULL };
-    Str dir, src, dst;
+    Str dir;
     int ok;
 
     ok = osr_pkg_install_step("Installing proteus", pkgs);
-    str_initv(&dir, &src, &dst, (Str *)NULL);
+    str_init(&dir);
     str_addzz(&dir, osr_mod_home(), "/.config/proteus", (const char *)NULL);
     ok = osr_mkdir_p(str_text(&dir)) && ok;
+    str_free(&dir);
     /* The crate sits at the repo root, beside config/, not inside it. */
-    str_addzz(&src, osr_mod_dotfiles(), "/../proteus/proteus.toml",
-              (const char *)NULL);
-    str_addzz(&dst, str_text(&dir), "/proteus.toml", (const char *)NULL);
-    if (file_exists(str_text(&src)))
-        ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
-    str_freev(&dir, &src, &dst, (Str *)NULL);
-    return ok;
+    return osr_install_dotfile("../proteus/proteus.toml",
+                               ".config/proteus/proteus.toml")
+           && ok;
 }

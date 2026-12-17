@@ -1,10 +1,9 @@
-/* lib/git.h -- git clone/update plus the oh-my-zsh install, the C port of
- * lib/git.sh.
+/* lib/git.h -- git clone/update plus the oh-my-zsh install.
  *
- * One copy of logic the old per-distro modules pasted (and drifted apart on).
- * Every git operation runs as OSR_USER (§8), because the tree it touches is
- * that account's, and a byte written under root leaves a repo the session can
- * no longer pull.
+ * One copy, so the modules that clone cannot drift apart. Every git
+ * operation runs as OSR_USER (§8), because the tree it touches is that
+ * account's, and a byte written under root leaves a repo the session can no
+ * longer pull.
  *
  * C89 + POSIX.
  */
@@ -30,8 +29,8 @@
  * leaves out empty) only when the path would not fit.
  *
  * $HOME/.local/share, not $TMPDIR: a tmpdir is swept between boots, so a tree
- * cloned there cost a fresh download of themes/ and rices/ every session and
- * left an offline box with nothing. A home that cannot be resolved at all (a
+ * cloned there costs a fresh download of themes/ and rices/ every session and
+ * leaves an offline box with nothing. A home that cannot be resolved at all (a
  * daemon, a bare container) falls back to the tmpdir -- a swept tree beats no
  * tree.
  */
@@ -41,8 +40,7 @@ int osr_dotfiles_dest(char *out, unsigned long out_sz);
  * the remote matches, reset a dirty tree then pull; if the remote differs,
  * throw the tree away and clone again. clone_args is a NULL-terminated vector
  * of extra `git clone` flags (--depth 1, ...), or NULL for none. Idempotent
- * (§2). Fatal on a failed clone or pull, which is check_error's contract.
- */
+ * (§2). Fatal on a failed clone or pull. */
 int osr_git_repo(const char *name, const char *url, const char *dir,
                  char *const clone_args[]);
 
@@ -56,12 +54,11 @@ int osr_zsh_plugin(const char *name, const char *url);
  * while holding no oh-my-zsh at all. osr_zsh_plugin creates custom/plugins/
  * inside it, and on a distro that packages omz system-wide (Armbian ships
  * /etc/oh-my-zsh and exports ZSH=/etc/oh-my-zsh from its stock ~/.zshrc)
- * nothing else ever writes a core there. A directory probe called that stub
- * "already installed", so the core never landed, `source $ZSH/oh-my-zsh.sh`
- * found nothing to read, and the whole plugin list -- highlighting,
- * autosuggestions, autocomplete, and with it the up-arrow history widget --
- * silently did not load.
- */
+ * nothing else ever writes a core there. A directory probe would call that
+ * stub "already installed": the core would never land, `source
+ * $ZSH/oh-my-zsh.sh` would find nothing to read, and the whole plugin list --
+ * highlighting, autosuggestions, autocomplete, and with it the up-arrow
+ * history widget -- would silently not load. */
 int osr_install_omz(void);
 
 #endif /* OSR_GIT_H */

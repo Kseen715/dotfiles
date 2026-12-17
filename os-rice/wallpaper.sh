@@ -12,10 +12,9 @@
 # says how things look, this says what is behind them.
 #
 # This file is a shim, the same shape install.sh has: the option loop, the
-# current-theme resolution and the four actions are `osr wallpaper` in the
-# harness core (lib/wallpaper_front.c), over the wallpaper family that had
-# already moved into lib/config.c. It stays sh because it is the entry point
-# people, pickers and hotkeys already type.
+# current-theme resolution and the four actions are `osr wallpaper`
+# (lib/wallpaper.c). It stays sh because it is the entry point people,
+# pickers and hotkeys already type.
 set -eu
 
 # Delegates to ./osr for the same reason install.sh does: locating (and on a

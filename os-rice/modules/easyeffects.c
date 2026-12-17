@@ -1,9 +1,8 @@
 /* modules/easyeffects.c -- EasyEffects audio effects + its LADSPA/LV2 plugin
- * set. ONE copy, POSIX (was .../modules/easyeffects.sh). Two AUR plugins
- * (mda-lv2, libdeep-filter-ladspa) come through the aur: rows in pacman.map.
+ * set. Two AUR plugins (mda-lv2, libdeep-filter-ladspa) come through the aur:
+ * rows in pacman.map.
  *
- * Was modules/easyeffects.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

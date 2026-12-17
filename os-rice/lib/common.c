@@ -11,9 +11,7 @@
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
-#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
-#endif
 #endif
 #define _DEFAULT_SOURCE  1
 #define _BSD_SOURCE      1
@@ -59,7 +57,7 @@
 #include <unistd.h>
 #endif
 
-#define OSR_COLS_FLOOR    20 /* below this, ui.sh falls back to 80 */
+#define OSR_COLS_FLOOR    20 /* below this, fall back to 80 */
 #define OSR_COLS_FALLBACK 80
 
 /* --- Str ------------------------------------------------------------- */
@@ -147,6 +145,11 @@ void str_addzz(Str *s, const char *first, ...) {
     va_start(ap, first);
     str_addv(s, first, ap);
     va_end(ap);
+}
+
+void str_addlines(Str *s, const char *const lines[]) {
+    size_t i;
+    for (i = 0; lines[i] != NULL; i++) str_addz(s, lines[i]);
 }
 
 void str_reset(Str *s) {
@@ -298,7 +301,7 @@ const char *const *osr_palette_values(int fd) {
  * asks the terminal; asking the kernel (or the console) is what tput reports
  * otherwise (verified equal on a pty). The asking half is osr_term_cols_raw,
  * down in the platform section; the policy -- the environment override and
- * the two floors ui.sh applied -- is the same on both systems and lives here.
+ * the floor -- is the same on both systems and lives here.
  */
 long term_cols(void) {
     long cols = env_long("COLUMNS", 0);
@@ -308,7 +311,7 @@ long term_cols(void) {
     return cols;
 }
 
-/* --- lib/log.sh's line shape ----------------------------------------- */
+/* --- the log line shape ---------------------------------------------- */
 
 void tag_pad(Str *out, size_t tag_len) {
     size_t pad = tag_len;
@@ -323,9 +326,8 @@ void log_line(Str *out, const char *color_env, const char *tag,
     size_t pad;
     if (expand_b(out, color(color_env))) return;
     str_addz(out, tag);
-    /* %-8s: the padding sits INSIDE the colored run here, where lib/log.sh
-     * put it. Trailing spaces carry no color, so it is only the byte order
-     * that differs from tag_pad's. */
+    /* %-8s: the padding sits INSIDE the colored run here, unlike tag_pad's.
+     * Trailing spaces carry no color, so only the byte order differs. */
     for (pad = strlen(tag); pad < OSR_TAG_WIDTH; pad++) str_addc(out, ' ');
     if (expand_b(out, color("OSR_NC"))) return;
     if (prefix != NULL) str_addz(out, prefix);
@@ -340,9 +342,9 @@ void log_line(Str *out, const char *color_env, const char *tag,
  * terminal processing), CLASSIC (a Windows console that has to be painted
  * through the console API -- XP and 7 interpret no escape sequence at all), or
  * NONE (a pipe, a file, NO_COLOR). ANSI and NONE are the same code path,
- * because the palette is simply empty in the NONE case, which is exactly how
- * lib/ui.sh arranged it; CLASSIC has to interleave a system call with the
- * write, so it is the one branch that cannot compose the line first.
+ * because the palette is simply empty in the NONE case; CLASSIC has to
+ * interleave a system call with the write, so it is the one branch that
+ * cannot compose the line first.
  */
 static void log_now(FILE *stream, const char *color_env, const char *tag,
                     const char *msg) {
@@ -366,16 +368,26 @@ static void log_now(FILE *stream, const char *color_env, const char *tag,
  * The same five lines again, taking a format instead of a finished string.
  * Both cores print through them (a module says osr_warnf, the Windows package
  * dispatch says osr_warnf), so they live beside the line shape they use rather
- * than in either core's own files -- which is what they did before this file
- * was shared: one copy in lib/module.c, another in lib/winui.c, and nothing
- * making the two agree.
+ * than in either core's own files.
  *
  * The text is rendered into a bounded buffer and then passed as data: a log
  * message is never itself a format string.
  */
+/* format_msg -- vsprintf cut at OSR_LOG_MSG_MAX: a message can carry text
+ * from outside (an archive member name), so its length is not ours. C89 has
+ * no bounded form; every libc this builds against has one. */
+static void format_msg(char *buf, const char *fmt, va_list ap) {
+#ifdef _WIN32
+    _vsnprintf(buf, OSR_LOG_MSG_MAX - 1, fmt, ap);
+    buf[OSR_LOG_MSG_MAX - 1] = '\0';
+#else
+    vsnprintf(buf, OSR_LOG_MSG_MAX, fmt, ap);
+#endif
+}
+
 static void say(void (*emit)(const char *), const char *fmt, va_list ap) {
     char buf[OSR_LOG_MSG_MAX];
-    vsprintf(buf, fmt, ap);
+    format_msg(buf, fmt, ap);
     emit(buf);
 }
 
@@ -407,7 +419,7 @@ void osr_successf(const char *fmt, ...) {
     va_end(ap);
 }
 
-/* osr_die -- lib/log.sh's error(): the one fatal path. Prints, then exits. */
+/* osr_die -- the one fatal path. Prints, then exits 1. */
 void osr_die(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -416,17 +428,17 @@ void osr_die(const char *fmt, ...) {
     exit(1);
 }
 
-/* osr_stepf -- osr_infof carrying the "[03/12] " counter install.sh prints in
+/* osr_stepf -- osr_infof carrying the "[03/12] " counter the runner prints in
  * front of every module. total == 0 omits the prefix entirely, which is what
  * makes a standalone `osr module foo` print no counter at all. */
 void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...) {
     char msg[OSR_LOG_MSG_MAX];
-    char prefix[32];
+    char prefix[48]; /* fits two 20-digit unsigned longs */
     va_list ap;
     Str out;
 
     va_start(ap, fmt);
-    vsprintf(msg, fmt, ap);
+    format_msg(msg, fmt, ap);
     va_end(ap);
 
     if (total > 0)
@@ -609,6 +621,11 @@ int is_space(char c) {
            || c == '\r';
 }
 
+int ends_with(const char *s, const char *suffix) {
+    size_t ls = strlen(s), lf = strlen(suffix);
+    return ls >= lf && strcmp(s + ls - lf, suffix) == 0;
+}
+
 int osr_files_equal(const char *a, const char *b) {
     char *ba;
     char *bb;
@@ -642,9 +659,8 @@ int osr_files_equal(const char *a, const char *b) {
 
 int fd_is_open(int fd) { return fcntl(fd, F_GETFD) != -1; }
 
-/* query_fd -- fd 3 when a caller handed the real terminal over on it (ui.sh's
- * `exec 3>&1` trick, still used by anything reading us inside a `$(...)`),
- * else plain stdout. */
+/* query_fd -- fd 3 when a caller handed the real terminal over on it (an
+ * `exec 3>&1` before reading us inside a `$(...)`), else plain stdout. */
 int query_fd(void) { return fd_is_open(3) ? 3 : 1; }
 
 int osr_color_mode(int fd) {
@@ -716,13 +732,23 @@ int osr_path_lookup(const char *name, Str *out) {
     return found;
 }
 
-int osr_run_quiet(char *const argv[]) {
-    pid_t pid;
-    int status;
-
+pid_t osr_fork(void) {
     fflush(stdout);
     fflush(stderr);
-    pid = fork();
+    return fork();
+}
+
+int osr_wait(pid_t pid) {
+    int status;
+    if (waitpid(pid, &status, 0) < 0) return -1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+int osr_run_quiet(char *const argv[]) {
+    pid_t pid;
+    int rc;
+
+    pid = osr_fork();
     if (pid < 0) return 127;
     if (pid == 0) {
         int devnull = open("/dev/null", O_WRONLY);
@@ -734,8 +760,8 @@ int osr_run_quiet(char *const argv[]) {
         execvp(argv[0], argv);
         _exit(127);
     }
-    if (waitpid(pid, &status, 0) < 0) return 127;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    rc = osr_wait(pid);
+    return rc < 0 ? 127 : rc;
 }
 
 #else /* _WIN32 */
@@ -761,14 +787,14 @@ static HANDLE std_handle(int fd) {
 /* osr_color_mode -- which of the two ways of coloring a line this stream can
  * take.
  *
- * ANSI is preferred wherever it can be had, because it is the shape lib/ui.sh
- * defined and the one the whole palette is written in: a Windows 10 console
- * accepts it as soon as ENABLE_VIRTUAL_TERMINAL_PROCESSING is set, so this
- * asks for that once and reports ANSI if the console agreed. A console that
- * refuses is XP or 7, which interprets no escape sequence at all -- there the
- * only way to color anything is the classic console API, and printing escapes
- * would put literal `ESC[0;36m` in front of every line. Anything that is not
- * a console (a pipe, a redirect, NO_COLOR) gets no color either way.
+ * ANSI is preferred wherever it can be had, because it is the one the whole
+ * palette is written in: a Windows 10 console accepts it as soon as
+ * ENABLE_VIRTUAL_TERMINAL_PROCESSING is set, so this asks for that once and
+ * reports ANSI if the console agreed. A console that refuses is XP or 7,
+ * which interprets no escape sequence at all -- there the only way to color
+ * anything is the classic console API, and printing escapes would put
+ * literal `ESC[0;36m` in front of every line. Anything that is not a console
+ * (a pipe, a redirect, NO_COLOR) gets no color either way.
  *
  * Cached per stream: SetConsoleMode is a system call, and this is asked once
  * per printed line.
@@ -795,8 +821,8 @@ int osr_color_mode(int fd) {
 }
 
 /* classic_attr -- the console attribute standing in for one palette color.
- * Keyed by the palette variable rather than by the tag, so the mapping stays
- * the one lib/ui.sh already published and a new tag needs no entry here. */
+ * Keyed by the palette variable rather than by the tag, so a new tag needs no
+ * entry here. */
 static WORD classic_attr(const char *color_env) {
     if (strcmp(color_env, "OSR_RED") == 0)
         return FOREGROUND_RED | FOREGROUND_INTENSITY;
@@ -949,10 +975,6 @@ void base_of(Str *out, const char *path) {
  * it -- and a truncated path is a command that acts on the wrong file. These
  * four say so by returning 0 and leaving the buffer empty rather than by
  * handing back a shortened path that still looks usable.
- *
- * They were lib/config_copy.c and modules/src/common.c, one copy in the
- * Windows core and one in its module helpers, back when the two cores shared
- * no code. Both callers are here now.
  * ------------------------------------------------------------------ */
 
 int osr_copy_bounded(char *dst, unsigned long dst_sz, const char *src) {
@@ -1128,16 +1150,15 @@ int osr_copy_file(const char *src, const char *dst) {
 /* ---------------------------------------------------------------------
  * the last four platform questions
  *
- * Each of these was a bare POSIX call somewhere in this tree, and each has
- * a Windows spelling that is not the same word. Naming them once here is
- * what keeps the callers -- lib/theme.c's picker, lib/install.c's listings,
- * osr.c's startup -- one body rather than two.
+ * Each of these is a POSIX call with a Windows spelling that is not the same
+ * word. Naming them once here is what keeps the callers -- lib/theme.c's
+ * picker, lib/install.c's listings, osr.c's startup -- one body rather than
+ * two.
  * ------------------------------------------------------------------ */
 
 /* osr_setenv -- put a value in this process's environment, where every child
  * it spawns will inherit it. That inheritance is the whole point: the runner
- * detects the facts once and every module sees them, which is what `export`
- * bought the shell tier.
+ * detects the facts once and every module sees them.
  *
  * There is no setenv() in the Microsoft C runtime; _putenv takes one
  * "NAME=value" string instead, and (unlike putenv) copies it, so the buffer
@@ -1268,9 +1289,8 @@ static void list_dir_keep(const char *name, const char *dir, const char *marker,
 
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return;
 
-    /* A leading dot is skipped whichever mode this is in, because glob's
-     * `*` never matched one either and every caller here inherited that
-     * reading -- a theme's `.DS_Store` is not a wallpaper. */
+    /* A leading dot is skipped whichever mode this is in, as a shell glob's
+     * `*` skips one: a theme's `.DS_Store` is not a wallpaper. */
     if (name[0] == '.') return;
 
     if (marker != NULL) {
@@ -1310,8 +1330,7 @@ static void list_dir_keep(const char *name, const char *dir, const char *marker,
  * Names are sorted and appended to out one per line, so the caller can walk
  * them with next_line. Sorted rather than in readdir order: this text is read
  * by a person, and a listing that changes order between two machines is one
- * they cannot diff. It replaces a `glob()` that sorted for the same reason
- * and that mingw's C runtime does not have.
+ * they cannot diff. Not glob(): mingw's C runtime does not have it.
  */
 void osr_list_dir(Str *out, const char *dir, const char *marker,
                   const char *strip_suffix) {
@@ -1414,10 +1433,10 @@ int osr_path_taken(const char *path) {
 #endif
 }
 
-/* osr_absolute_dir -- an existing directory's canonical absolute path, which
- * is the `cd -- "$dir" && pwd` a shell used to turn a relative pick into
- * something storable. Returns 0 when the directory cannot be resolved, and
- * the caller keeps what it had. */
+/* osr_absolute_dir -- an existing directory's canonical absolute path, the
+ * `cd -- "$dir" && pwd` answer that turns a relative pick into something
+ * storable. Returns 0 when the directory cannot be resolved, and the caller
+ * keeps what it had. */
 int osr_absolute_dir(const char *dir, char *out, unsigned long out_sz) {
 #ifdef _WIN32
     DWORD n = GetFullPathNameA(dir, (DWORD)out_sz, out, NULL);

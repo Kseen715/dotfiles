@@ -1,14 +1,15 @@
-/* lib/state.c -- the C behind lib/state.sh: what is currently applied.
+/* lib/state.c -- what is currently applied.
  *
- * ~/.config/osr/state, `key=value`, one per line. Small on purpose: this is
- * not a database, it is the four answers something outside the installer
- * needs (rice, theme, wallpaper, applied). It is user-owned data, not config:
- * a missing or corrupt state file is never fatal -- every reader degrades to
- * "unknown" and the system still applies.
+ * ~/.config/osr/state.yaml, a flat mapping of scalars plus the `modules` list
+ * (see emit). Small on purpose: this is not a database, it is the four
+ * answers something outside the installer needs (rice, theme, wallpaper,
+ * applied). It is user-owned data, not config: a missing or corrupt state
+ * file is never fatal -- every reader degrades to "unknown" and the system
+ * still applies.
  *
  * Subcommands:
  *
- *   file            the path, no trailing newline (sh: printf '%s')
+ *   file            the path, no trailing newline
  *   get <key>       the value, "" when unset or the file is missing
  *   set <k> <v>     write one key, preserving the others
  *   compose <k> <v> the WHOLE new file, to stdout (what `set` writes)
@@ -16,20 +17,14 @@
  * `set` performs the write itself, including the escalation: the file belongs
  * to the account being riced, not to whoever is running the installer
  * (user-for-user, §8), so writing it as root would leave a root-owned file in
- * the user's config dir. That is what lib/state.sh's `as_user mkdir -p` +
- * `as_user tee` did, and as_user_write below is the same two steps -- run
- * directly when we already are $OSR_USER, through `sudo -u` when we are not.
- * With that here, lib/state.sh had nothing left to do and is gone.
+ * the user's config dir. write_state writes directly when we already are
+ * $OSR_USER, and runs `mkdir -p` and `tee` through `sudo -u` when we are not.
  *
- * A KEY IS MATCHED LITERALLY. The sh original matched with sed and grep, i.e.
- * as basic regular expressions, so `osr_state_get "wallpaper.$OSR_THEME"`
- * really did treat that dot as "any character" -- and `wallpaper.nord` is a
- * real key, composed per theme by lib/config.c, sitting in a file that may
- * also hold `wallpaperXnord`. The regex reading of it was never wanted, it was
- * inherited; matching the bytes is what every caller means, it is what
- * test/unit_c/state_test.c asserts, and it costs this unit its one POSIX-only
- * dependency (<regex.h> does not exist off POSIX), which is why it is written
- * out here rather than compiled.
+ * A KEY IS MATCHED LITERALLY, not as a regular expression: `wallpaper.nord` is
+ * a real key, composed per theme by lib/config.c, sitting in a file that may
+ * also hold `wallpaperXnord`. Matching the bytes is what every caller means, it
+ * is what test/unit_c/state_test.c asserts, and it keeps <regex.h>, which does
+ * not exist off POSIX, out of this unit.
  *
  * The write is the one genuinely privileged step, and the only part of this
  * file with two bodies: see write_state below.
@@ -79,10 +74,9 @@ static void legacy_path(Str *out) {
 
 /* key_match -- does this line assign `key`? Returns the offset of the value
  * (just past the '='), or 0 when it does not -- 0 being impossible for a hit,
- * since a key is at least one byte. The `key=value` shape is no longer the
- * FILE's shape, it is the in-memory one: load() flattens the YAML mapping into
- * it, and everything downstream reads and rewrites that. Keeping the internal
- * representation is what makes this a format change and not a rewrite. */
+ * since a key is at least one byte. The `key=value` shape is the in-memory
+ * one, not the FILE's: load() flattens the YAML mapping into it, and
+ * everything downstream reads and rewrites that. */
 static size_t key_match(const Line *line, const char *key, size_t key_len) {
     if (line->len < key_len + 1) return 0;
     if (memcmp(line->start, key, key_len) != 0) return 0;
@@ -259,8 +253,8 @@ static void emit(Str *out, const Str *kv, const Str *mods) {
 /* state_lookup -- the value of the last `key` entry, and whether the file's
  * matched line ended in a newline (which `osr state get` prints back and an
  * in-process caller does not want). Every loaded line is newline-terminated,
- * so the flag is now only ever false for a value read out of a legacy file
- * that ended without one. */
+ * so the flag is only ever false for a value read out of a legacy file that
+ * ended without one. */
 static int state_lookup(const char *key, Str *value, int *had_newline) {
     Str kv;
     size_t pos = 0;
@@ -285,7 +279,7 @@ static int state_lookup(const char *key, Str *value, int *had_newline) {
 }
 
 /* osr_state_get -- the value a caller in this process wants: no trailing
- * newline, because every shell caller read it through `$( )`, which ate it. */
+ * newline. */
 void osr_state_get(Str *out, const char *key) {
     int nl;
     str_reset(out);
@@ -311,8 +305,8 @@ static int cmd_get(const char *key) {
 
 /* compose -- the whole new file for one key set to one value: every OTHER key
  * as it stands, then this one, then the modules list untouched. The key moves
- * to the end when it is rewritten, which is what the flat file did and what
- * makes the file record the order things were last written in. */
+ * to the end when it is rewritten, which makes the file record the order
+ * things were last written in. */
 static void compose(Str *out, const char *key, const char *value) {
     Str kv, mods, body;
     size_t pos = 0;
@@ -364,21 +358,20 @@ static int write_state_plain(const char *path, const char *dir,
  * running the installer (section 8, user-for-user), and that is the whole
  * reason this has two bodies. On POSIX the installer may BE another account
  * -- `sudo ./osr install` runs as root -- so the write drops back to
- * $OSR_USER through `sudo -u`, which is what lib/state.sh's `as_user mkdir -p`
- * plus `as_user tee` did. On Windows there is no per-command identity to drop
- * to: an elevated run is a different PROCESS, and what it was told is which
- * profile to write into (osr_home, fed by --user-home across the elevation
- * boundary). So the path already points at the right account and the write is
- * a plain write.
+ * $OSR_USER through `sudo -u`. On Windows there is no per-command identity to
+ * drop to: an elevated run is a different PROCESS, and what it was told is
+ * which profile to write into (osr_home, fed by --user-home across the
+ * elevation boundary). So the path already points at the right account and
+ * the write is a plain write.
  * ------------------------------------------------------------------------- */
 
 #ifndef _WIN32
 
 /* target_user -- $OSR_USER, the account being riced; empty means "whoever is
- * running", which is what as_user did when the two were the same. */
+ * running". */
 static const char *target_user(void) { return env_str("OSR_USER", ""); }
 
-/* need_sudo -- as_user's `[ "$(id -un)" = "$OSR_USER" ]` test, inverted. */
+/* need_sudo -- 1 when we are not $OSR_USER. */
 static int need_sudo(void) {
     const char *want = target_user();
     struct passwd *pw;
@@ -388,14 +381,13 @@ static int need_sudo(void) {
     return strcmp(pw->pw_name, want) != 0;
 }
 
-/* run_as_user -- `as_user <argv...>`, optionally with content on its stdin.
+/* run_as_user -- argv as $OSR_USER, optionally with content on its stdin.
  * Returns the child's exit status (or -1 if it could not be started). */
 static int run_as_user(char **argv, const char *content, size_t len) {
     char *sudo_argv[8];
     char **use = argv;
     int fds[2];
     pid_t pid;
-    int status;
     int i;
 
     if (need_sudo()) {
@@ -408,7 +400,7 @@ static int run_as_user(char **argv, const char *content, size_t len) {
     }
 
     if (content != NULL && pipe(fds) != 0) return -1;
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return -1;
     if (pid == 0) {
         if (content != NULL) {
@@ -416,8 +408,7 @@ static int run_as_user(char **argv, const char *content, size_t len) {
             close(fds[0]);
             close(fds[1]);
         }
-        /* `>/dev/null`: tee echoes what it writes, and the sh version threw
-         * that away. */
+        /* stdout to /dev/null: tee echoes what it writes. */
         {
             int devnull = open("/dev/null", O_WRONLY);
             if (devnull >= 0) {
@@ -440,8 +431,7 @@ static int run_as_user(char **argv, const char *content, size_t len) {
         }
         close(fds[1]);
     }
-    if (waitpid(pid, &status, 0) < 0) return -1;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    return osr_wait(pid);
 }
 
 /* write_state -- the composed file into place, as $OSR_USER. */
@@ -521,8 +511,7 @@ static int write_state_file(const Str *content) {
     return rc;
 }
 
-/* cmd_set -- osr_state_set: compose the new file, then write it as the user.
- * `mkdir -p` first, exactly as the sh version did. */
+/* cmd_set -- compose the new file, then write it as the user. */
 static int cmd_set(const char *key, const char *value) {
     Str content;
     int rc;
@@ -599,7 +588,7 @@ int osr_state_main(int argc, char **argv) {
         Str path;
         str_init(&path);
         state_path(&path);
-        out_flush(&path); /* printf '%s' -- no newline */
+        out_flush(&path); /* no trailing newline */
         str_free(&path);
         return 0;
     }

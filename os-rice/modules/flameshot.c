@@ -3,8 +3,7 @@
  * are the scriptable pair the i3 bindings use for "region straight to
  * clipboard", which flameshot cannot do without opening its editor.
  *
- * Was modules/flameshot.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

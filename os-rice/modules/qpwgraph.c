@@ -1,8 +1,6 @@
-/* modules/qpwgraph.c -- qpwgraph PipeWire patchbay. ONE copy, POSIX
- * (was .../modules/qpwgraph.sh). Native, no config.
+/* modules/qpwgraph.c -- qpwgraph PipeWire patchbay. Native, no config.
  *
- * Was modules/qpwgraph.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

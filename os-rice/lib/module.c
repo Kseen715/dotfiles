@@ -1,24 +1,21 @@
 /* lib/module.c -- the implementation of lib/module.h, the API a module written
  * in C is allowed to use, on either operating system.
  *
- * ONE FILE, TWO BODIES. Everything here is the C form of something a .sh
- * module called -- run_step, enable_service, as_root/as_user, backup_copy,
- * ensure_line -- and the two systems answer several of those differently
- * enough that they are written out separately below rather than threaded
- * through with #ifdefs line by line. What they are NOT is two headers or two
- * module trees: a module is modules/<name>.c exporting osrm_<name>(void), and
- * which of the two bodies below it links against is nob.c's decision, not
- * the module's.
+ * ONE FILE, TWO BODIES. The two systems answer running a step, escalating and
+ * writing a file differently enough that the bodies are written out
+ * separately below rather than threaded through with #ifdefs line by line.
+ * What they are NOT is two headers or two module trees: a module is
+ * modules/<name>.c exporting osrm_<name>(void), and which of the two bodies
+ * below it links against is nob.c's decision, not the module's.
  *
  * Read the POSIX body for the design; the Windows one is written against it,
  * and its header comment lists the four places the two genuinely diverge
  * (privilege is per process rather than per command; there is no fork; a
- * command is a line rather than a vector; the package half lives in
- * lib/pkg.c on both sides).
+ * command is a line rather than a vector; there is one init system).
  *
- * Packages are not here on either side: they moved to lib/pkg.c when they
- * grew the provider methods (script:, cargo:, aur:, source: -- and, on
- * Windows, scoop:/choco:/winget:), which is a whole unit's worth.
+ * Packages are not here on either side: lib/pkg.c holds them with their
+ * provider methods (script:, cargo:, aur:, source: -- and, on Windows,
+ * scoop:/choco:/winget:), which is a whole unit's worth.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -77,12 +74,6 @@ const char *osr_mod_pkg(void) {
 const char *osr_mod_distro(void) { return env_str("OSR_DISTRO", ""); }
 const char *osr_mod_init(void) { return env_str("OSR_INIT", ""); }
 
-/* --- saying things --------------------------------------------------------
- * osr_infof and its four siblings are lib/common.c's now: both cores print
- * through them, so they belong with the line shape they use rather than in
- * the POSIX module runtime. See lib/common.h.
- * ------------------------------------------------------------------------- */
-
 /* --- running things ------------------------------------------------------- */
 
 /* whoami -- the account this process runs as. */
@@ -91,8 +82,8 @@ static const char *whoami(void) {
     return (pw != NULL && pw->pw_name != NULL) ? pw->pw_name : "";
 }
 
-/* escalate -- as_root/as_user: prepend sudo only when we are not already the
- * identity the command needs. `want_user` NULL means root. Returns a
+/* escalate -- prepend sudo only when we are not already the identity the
+ * command needs. `want_user` NULL means root. Returns a
  * NULL-terminated vector the caller must free (the strings are borrowed). */
 static char **escalate(char *const argv[], const char *want_user) {
     size_t n = 0;
@@ -132,16 +123,13 @@ static char **escalate(char *const argv[], const char *want_user) {
     return out;
 }
 
-/* spawn -- fork+exec, wait, return the exit status. out_fd/err_fd, when not
- * -1, replace the child's stdout/stderr (the step window redirects both into
- * one log, exactly as `( "$@" ) >>log 2>&1` did). */
+/* spawn_io -- fork+exec, wait, return the exit status. in_fd/out_fd/err_fd,
+ * when not -1, replace the child's stdin/stdout/stderr. */
 static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
     pid_t pid;
-    int status;
+    int rc;
 
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return 127;
     if (pid == 0) {
         if (in_fd >= 0) dup2(in_fd, 0);
@@ -150,8 +138,8 @@ static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
         execvp(argv[0], argv);
         _exit(127);
     }
-    if (waitpid(pid, &status, 0) < 0) return 127;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    rc = osr_wait(pid);
+    return rc < 0 ? 127 : rc;
 }
 
 static int spawn(char *const argv[], int out_fd, int err_fd) {
@@ -213,8 +201,6 @@ int osr_run_root(char *const argv[]) {
     return rc;
 }
 
-/* osr_run_root_quiet -- as_root with both streams on /dev/null, the
- * `as_root <cmd> >/dev/null 2>&1 || :` shape of a best-effort probe. */
 int osr_run_root_quiet(char *const argv[]) {
     char **v = escalate(argv, NULL);
     int fd = open("/dev/null", O_WRONLY);
@@ -224,9 +210,6 @@ int osr_run_root_quiet(char *const argv[]) {
     return rc;
 }
 
-/* osr_run_user_quiet -- as_user with both streams on /dev/null, the
- * `as_user <cmd> >/dev/null 2>&1 || warn ...` shape of a best-effort action
- * (handing an image to a wallpaper setter that may not be running). */
 int osr_run_user_quiet(char *const argv[]) {
     char **v = escalate(argv, osr_mod_user());
     int fd = open("/dev/null", O_WRONLY);
@@ -243,9 +226,6 @@ int osr_run_user(char *const argv[]) {
     return rc;
 }
 
-/* osr_run_user_in -- as_user with the child's stdin replaced, which is the C
- * form of the one shape a pipeline needs: `<fetch> | as_user sh -s -- args`,
- * lib/pkg.sh's script: provider. */
 int osr_run_user_in(char *const argv[], int in_fd) {
     char **v = escalate(argv, osr_mod_user());
     int rc = spawn_io(v, in_fd, -1, -1);
@@ -253,9 +233,7 @@ int osr_run_user_in(char *const argv[], int in_fd) {
     return rc;
 }
 
-/* osr_run_user_quiet_in -- as_user with stdin replaced and stdout discarded,
- * the `<text> | as_user tee -a "$file" >/dev/null` shape lib/migrate.sh uses to
- * append to a user-owned file. stderr is left alone so a real write failure is
+/* osr_run_user_quiet_in -- stderr is left alone so a real write failure is
  * still seen. */
 int osr_run_user_quiet_in(char *const argv[], int in_fd) {
     char **v = escalate(argv, osr_mod_user());
@@ -266,9 +244,6 @@ int osr_run_user_quiet_in(char *const argv[], int in_fd) {
     return rc;
 }
 
-/* osr_run_root_in -- as_root with the child's stdin replaced: the other half of
- * that pipeline shape, `<fetch> | as_root bash`, where the installer script has
- * to run privileged rather than as the riced account. */
 int osr_run_root_in(char *const argv[], int in_fd) {
     char **v = escalate(argv, NULL);
     int rc = spawn_io(v, in_fd, -1, -1);
@@ -276,10 +251,7 @@ int osr_run_root_in(char *const argv[], int in_fd) {
     return rc;
 }
 
-/* osr_run_root_quiet_in -- as_root with stdin replaced and stdout discarded,
- * the `<text> | as_root tee "$file" >/dev/null` shape a builder uses to write a
- * .desktop entry or an apt source list. stderr is left alone so a real write
- * failure is still seen. */
+/* osr_run_root_quiet_in -- stderr is left alone, as in the user form. */
 int osr_run_root_quiet_in(char *const argv[], int in_fd) {
     char **v = escalate(argv, NULL);
     int fd = open("/dev/null", O_WRONLY);
@@ -437,11 +409,9 @@ int osr_setcap(const char *caps, const char *cmd) {
 static int capture(char *const argv[], Str *out, int merge_err) {
     int fds[2];
     pid_t pid;
-    int status;
 
     if (pipe(fds) != 0) return 0;
-    fflush(stdout);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) {
         close(fds[0]);
         close(fds[1]);
@@ -471,22 +441,17 @@ static int capture(char *const argv[], Str *out, int merge_err) {
         str_add(out, buf, (size_t)n);
     }
     close(fds[0]);
-    if (waitpid(pid, &status, 0) < 0) return 0;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    return osr_wait(pid) == 0;
 }
 
 int osr_run_capture(char *const argv[], Str *out) {
     return capture(argv, out, 0);
 }
 
-/* osr_run_capture_err -- `<cmd> 2>&1`, for a tool that reports on stderr and
- * whose report IS the answer (wget --spider prints headers there). */
 int osr_run_capture_err(char *const argv[], Str *out) {
     return capture(argv, out, 1);
 }
 
-/* osr_run_root_capture -- `as_root <cmd> 2>&1`: a privileged probe whose
- * DIAGNOSTICS are the answer, so stderr belongs in the captured text. */
 int osr_run_root_capture(char *const argv[], Str *out) {
     char **v = escalate(argv, NULL);
     int ok = capture(v, out, 1);
@@ -494,9 +459,6 @@ int osr_run_root_capture(char *const argv[], Str *out) {
     return ok;
 }
 
-/* osr_run_user_capture -- `as_user <cmd> 2>/dev/null`: a probe the riced
- * account has to make itself, because the answer depends on that account
- * (git's view of a repo it owns). Its stderr is noise, not the answer. */
 int osr_run_user_capture(char *const argv[], Str *out) {
     char **v = escalate(argv, osr_mod_user());
     int ok = capture(v, out, 0);
@@ -528,11 +490,10 @@ static void detach_stdin(void) {
     }
 }
 
-/* osr_run_step -- run_step, with a real command in the middle. The paint loop
- * is lib/ui.c's, driven here the way lib/ui.sh drives it: the command's output
- * goes to a per-step log, the block repaints while it runs, and the whole
- * thing collapses to one line. Off a TTY (or under --verbose) it degrades to
- * `info <desc>` + streamed output, same §3 rule.
+/* osr_run_step -- the paint loop is lib/ui.c's: the command's output goes to
+ * a per-step log, the block repaints while it runs, and the whole thing
+ * collapses to one line. Off a TTY (or under --verbose) it degrades to
+ * `info <desc>` + streamed output (§3).
  */
 int osr_run_step(const char *desc, char *const argv[]) {
     Str log_path;
@@ -558,8 +519,7 @@ int osr_run_step(const char *desc, char *const argv[]) {
         return 1;
     }
 
-    fflush(stdout);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) {
         close(fd);
         str_free(&log_path);
@@ -589,7 +549,6 @@ int osr_run_step(const char *desc, char *const argv[]) {
     return 1;
 }
 
-/* osr_run_step_root -- run_step "<desc>" as_root <cmd...>. */
 int osr_run_step_root(const char *desc, char *const argv[]) {
     char **v = escalate(argv, NULL);
     int ok = osr_run_step(desc, v);
@@ -597,9 +556,6 @@ int osr_run_step_root(const char *desc, char *const argv[]) {
     return ok;
 }
 
-/* osr_run_step_user -- the same around an as_user command, the
- * `run_step "..." as_user <cmd>` a module uses when the thing being run has to
- * be the riced account (an AUR helper: makepkg refuses root). */
 int osr_run_step_user(const char *desc, char *const argv[]) {
     char **v = escalate(argv, osr_mod_user());
     int ok = osr_run_step(desc, v);
@@ -607,27 +563,19 @@ int osr_run_step_user(const char *desc, char *const argv[]) {
     return ok;
 }
 
-/* osr_step -- run_step around a function of this process. The child gets the
- * step log on stdout+stderr, the parent paints; identical to what
- * osr_run_step does for a command, minus the exec. */
-/* osr_step_try -- osr_step in a child, so a failing step reports instead of
- * ending the run. That is exactly what `( run_step "..." <verb> )` was in the
- * shell tier: the subshell is what kept run_step's error() from taking the
- * whole install with it, and it is used for the one shape that needs it -- an
- * OPTIONAL package that only some distros carry. */
+/* osr_step_try -- osr_step in a forked child, so the osr_die of a failing
+ * step ends only that child and the run goes on. */
 int osr_step_try(const char *desc, int (*fn)(void *ctx), void *ctx) {
     pid_t pid;
-    int status;
 
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return 0;
     if (pid == 0) _exit(osr_step(desc, fn, ctx) ? 0 : 1);
-    if (waitpid(pid, &status, 0) < 0) return 0;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    return osr_wait(pid) == 0;
 }
 
+/* osr_step -- what osr_run_step does for a command, minus the exec: the
+ * child gets the step log on stdout+stderr, the parent paints. */
 int osr_step(const char *desc, int (*fn)(void *ctx), void *ctx) {
     Str log_path;
     int painted;
@@ -652,9 +600,7 @@ int osr_step(const char *desc, int (*fn)(void *ctx), void *ctx) {
         return 1;
     }
 
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) {
         close(fd);
         str_free(&log_path);
@@ -684,18 +630,18 @@ int osr_step(const char *desc, int (*fn)(void *ctx), void *ctx) {
 }
 
 /* --- services ------------------------------------------------------------- */
-/* Both verbs live in lib/service.c, the port of lib/service.sh: they are not
- * module-only, and the servicemap parsing they share belongs with them. */
+/* The service verbs live in lib/service.c: they are not module-only, and the
+ * servicemap parsing they share belongs with them. */
 
 /* --- files ---------------------------------------------------------------- */
 
-/* run_tee -- `as_root tee [-a] <path> >/dev/null <<'EOF' ... EOF`: write, or
- * append to, a file this program OWNS at a path the calling identity can write
- * -- a .desktop entry, an apt source list, a PAM stack line.
+/* run_tee -- `tee [-a] <path> >/dev/null` through `run`, text on stdin: write,
+ * or append to, a file this program OWNS at a path that identity can write --
+ * a .desktop entry, an apt source list, a PAM stack line.
  *
- * tee(1) and not a plain write because the escalation is the whole point, and
- * the heredoc becomes a temp file handed to tee on stdin: sh's heredoc was one
- * too, so this is the same shape and not an extra command in anybody's log. */
+ * tee(1) and not a plain write because the escalation is the whole point.
+ * The text goes through a scratch file rather than a pipe, so a payload
+ * larger than a pipe buffer cannot wedge (lib/common.h, osr_scratch_fd). */
 static int run_tee(const char *path, const char *text, int append,
                    int (*run)(char *const argv[], int in_fd)) {
     char *argv[4];
@@ -764,6 +710,38 @@ int osr_chmod(const char *mode, const char *path, int as_root) {
     return (as_root ? osr_run_root(argv) : osr_run_user(argv)) == 0;
 }
 
+int osr_mkdir_p_root(const char *dir) {
+    char *argv[4];
+    argv[0] = (char *)"mkdir";
+    argv[1] = (char *)"-p";
+    argv[2] = (char *)dir;
+    argv[3] = NULL;
+    return osr_run_root(argv) == 0;
+}
+
+int osr_cp(const char *src, const char *dst, int as_root) {
+    char *argv[5];
+    argv[0] = (char *)"cp";
+    argv[1] = (char *)"-f";
+    argv[2] = (char *)src;
+    argv[3] = (char *)dst;
+    argv[4] = NULL;
+    return (as_root ? osr_run_root(argv) : osr_run_user(argv)) == 0;
+}
+
+int osr_backup_once(const char *path, int as_root) {
+    Str bak;
+    int ok = 1;
+
+    if (!file_exists(path)) return 1;
+    str_init(&bak);
+    str_addzz(&bak, path, ".bak", (const char *)NULL);
+    if (!file_exists(str_text(&bak)))
+        ok = osr_cp(path, str_text(&bak), as_root);
+    str_free(&bak);
+    return ok;
+}
+
 /* dir_of -- `dirname`. */
 static void dir_of(Str *out, const char *path) {
     const char *slash = strrchr(path, '/');
@@ -780,8 +758,6 @@ static void dir_of(Str *out, const char *path) {
 
 int osr_install_file(const char *src, const char *dst) {
     Str dir;
-    char *argv[5];
-    int ok;
 
     if (!file_exists(src)) {
         osr_warnf("install: source not found: %s", src);
@@ -789,38 +765,18 @@ int osr_install_file(const char *src, const char *dst) {
     }
     if (file_exists(dst) && osr_files_equal(src, dst))
         return 1; /* §2: nothing to do */
-    if (file_exists(dst)) {
-        Str bak;
-        str_init(&bak);
-        str_addzz(&bak, dst, ".bak", (const char *)NULL);
-        if (!file_exists(str_text(&bak))) {
-            argv[0] = (char *)"cp";
-            argv[1] = (char *)"-f";
-            argv[2] = (char *)dst;
-            argv[3] = bak.p;
-            argv[4] = NULL;
-            osr_run_user(argv);
-        }
-        str_free(&bak);
-    }
+    (void)osr_backup_once(dst, 0);
     str_init(&dir);
     dir_of(&dir, dst);
     osr_mkdir_p(str_text(&dir));
     str_free(&dir);
-    argv[0] = (char *)"cp";
-    argv[1] = (char *)"-f";
-    argv[2] = (char *)src;
-    argv[3] = (char *)dst;
-    argv[4] = NULL;
-    ok = osr_run_user(argv) == 0;
-    return ok;
+    return osr_cp(src, dst, 0);
 }
 
-/* tee_write -- `printf '%s' "$text" | as_<who> tee [-a] "$file"`, which is the
- * C form of every heredoc a .sh module piped into tee. It has to be tee and not
- * fopen for the same reason the shell used tee: the write must happen AS the
- * target identity, or a module run under sudo leaves a root-owned file in the
- * riced user's home (and a user-owned one under /usr, which is worse).
+/* tee_write -- text piped into `tee [-a] file`, as root or as the riced user.
+ * tee and not fopen because the write must happen AS the target identity, or
+ * a module run under sudo leaves a root-owned file in the riced user's home
+ * (and a user-owned one under /usr, which is worse).
  *
  * `as_root` selects the identity, `append` selects tee -a. A NULL trailer means
  * "text is already exactly what should be on disk"; otherwise trailer is
@@ -831,7 +787,6 @@ static int tee_write(const char *file, const char *text, const char *trailer,
     char **v;
     int fds[2];
     pid_t pid;
-    int status;
     int i = 0;
 
     argv[i++] = (char *)"tee";
@@ -844,8 +799,7 @@ static int tee_write(const char *file, const char *text, const char *trailer,
         free(v);
         return 0;
     }
-    fflush(stdout);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) {
         free(v);
         return 0;
@@ -877,8 +831,7 @@ static int tee_write(const char *file, const char *text, const char *trailer,
     }
     close(fds[1]);
     free(v);
-    if (waitpid(pid, &status, 0) < 0) return 0;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    return osr_wait(pid) == 0;
 }
 
 /* append_as_user -- one line into a file owned by the riced user. */
@@ -886,8 +839,8 @@ static int append_as_user(const char *file, const char *line) {
     return tee_write(file, line, "\n", 0, 1);
 }
 
-/* seed -- the `[ -f x ] || as_<who> tee x <<EOF` shape, shared by the two
- * public entry points below. Already-there is success, not a no-op to report:
+/* seed -- write dst once, as root or as the riced user, for the two public
+ * entry points below. Already-there is success, not a no-op to report:
  * §5 says a seeded file becomes the machine's the moment it exists, so a rerun
  * must not overwrite what the user edited. */
 static int seed(const char *dst, const char *content, int as_root) {
@@ -897,16 +850,10 @@ static int seed(const char *dst, const char *content, int as_root) {
 
     str_init(&dir);
     dir_of(&dir, dst);
-    if (as_root) {
-        char *argv[4];
-        argv[0] = (char *)"mkdir";
-        argv[1] = (char *)"-p";
-        argv[2] = dir.p;
-        argv[3] = NULL;
-        osr_run_root(argv);
-    } else {
+    if (as_root)
+        osr_mkdir_p_root(str_text(&dir));
+    else
         osr_mkdir_p(str_text(&dir));
-    }
     str_free(&dir);
 
     osr_infof("seeding %s", dst);
@@ -958,7 +905,7 @@ int osr_ensure_line(const char *file, const char *line) {
         size_t nlen = strlen(line);
         size_t i;
         for (i = 0; i + nlen <= len && !present; i++) {
-            if (memcmp(buf + i, line, nlen) == 0) present = 1; /* grep -F */
+            if (memcmp(buf + i, line, nlen) == 0) present = 1; /* substring */
         }
         free(buf);
     }
@@ -1059,8 +1006,7 @@ int osr_theme_only_skip(const char *verb) {
     return 1;
 }
 
-/* --- composing a command line ----------------------------------------------
- */
+/* --- composing a command line -------------------------------------------- */
 
 /* win_cmdline -- join argv into the single command line CreateProcess and the
  * C runtime's spawn family take.
@@ -1275,8 +1221,8 @@ int osr_run_user_capture(char *const argv[], Str *out) {
 
 /* --- steps -----------------------------------------------------------------
  *
- * osr_run_step keeps the sh run_step's fatality, which lib/module.h documents
- * as part of the contract: a module must not limp on past a mutation that only
+ * osr_run_step is fatal on failure, which lib/module.h documents as part of
+ * the contract: a module must not limp on past a mutation that only
  * half applied. osr_run_step_cmd (lib/ui.h) does NOT end the run, because
  * its own callers -- the package dispatch, the builders -- report and carry
  * on; the difference between the two is exactly this function.
@@ -1375,6 +1321,26 @@ int osr_mkdir_p_all(const char *const dirs[]) {
     return ok;
 }
 
+int osr_mkdir_p_root(const char *dir) { return osr_mkdir_p(dir); }
+
+int osr_cp(const char *src, const char *dst, int as_root) {
+    (void)as_root;
+    return CopyFileA(src, dst, FALSE) != 0;
+}
+
+int osr_backup_once(const char *path, int as_root) {
+    Str bak;
+    int ok = 1;
+
+    if (!file_exists(path)) return 1;
+    str_init(&bak);
+    str_addzz(&bak, path, ".bak", (const char *)NULL);
+    if (!file_exists(str_text(&bak)))
+        ok = osr_cp(path, str_text(&bak), as_root);
+    str_free(&bak);
+    return ok;
+}
+
 /* write_file -- the body behind all four of the write/append entry points.
  * Content is written verbatim, so a caller that wants a trailing newline
  * includes one -- the same rule lib/module.h states for the POSIX pair. */
@@ -1413,12 +1379,11 @@ int osr_append_user(const char *path, const char *text) {
     return write_file(path, text, 1);
 }
 
-/* osr_install_file -- backup_copy: back dst up to dst.bak once, then copy,
- * skipping the write entirely when the contents already match. The skip is
+/* osr_install_file -- back dst up to dst.bak once, then copy, skipping the
+ * write entirely when the contents already match. The skip is
  * not an optimization -- it is what keeps a rerun from rewriting a file whose
  * mtime other things watch (section 2). */
 int osr_install_file(const char *src, const char *dst) {
-    Str bak;
     int ok;
 
     if (!file_exists(src)) {
@@ -1427,18 +1392,7 @@ int osr_install_file(const char *src, const char *dst) {
     }
     if (osr_files_equal(src, dst)) return 1;
 
-    if (file_exists(dst)) {
-        str_init(&bak);
-        str_addzz(&bak, dst, ".bak", (const char *)NULL);
-        if (!file_exists(str_text(&bak))) {
-            /* Once, ever: the .bak is what the machine looked like BEFORE
-             * os-rice touched it, and overwriting it on the second run would
-             * throw that away in favour of os-rice's own last output. */
-            CopyFileA(dst, str_text(&bak), FALSE);
-        }
-        str_free(&bak);
-    }
-
+    (void)osr_backup_once(dst, 0);
     ok = osr_copy_file(src, dst);
     if (!ok) osr_warnf("install: could not write %s", dst);
     return ok;
@@ -1525,3 +1479,30 @@ int osr_install_theme_layer(const char *app, const char *name,
 }
 
 #endif /* _WIN32 */
+
+int osr_install_dotfile(const char *src, const char *dst) {
+    Str from, to;
+    int ok = 1;
+
+    str_initv(&from, &to, (Str *)NULL);
+    str_addzz(&from, osr_mod_dotfiles(), "/", src, (const char *)NULL);
+    str_addzz(&to, osr_mod_home(), "/", dst, (const char *)NULL);
+    if (file_exists(str_text(&from)))
+        ok = osr_install_layer(str_text(&from), str_text(&to));
+    str_freev(&from, &to, (Str *)NULL);
+    return ok;
+}
+
+int osr_install_theme_file(const char *rel) {
+    Str from, to;
+    int ok = 1;
+
+    if (*osr_mod_theme_dir() == '\0') return 1;
+    str_initv(&from, &to, (Str *)NULL);
+    str_addzz(&from, osr_mod_theme_dir(), "/config/", rel, (const char *)NULL);
+    str_addzz(&to, osr_mod_home(), "/.config/", rel, (const char *)NULL);
+    if (file_exists(str_text(&from)))
+        ok = osr_install_layer(str_text(&from), str_text(&to));
+    str_freev(&from, &to, (Str *)NULL);
+    return ok;
+}

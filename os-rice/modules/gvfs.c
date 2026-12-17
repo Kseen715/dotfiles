@@ -7,11 +7,10 @@
  * auto-mounts what you plug in (the i3 config execs `udiskie --tray`).
  * gvfs-nfs does not exist on Void - the logical name resolves to nfs-utils
  * there (see xbps.map), since NFS is a kernel mount, not a gvfs backend.
- * Filesystem drivers (ntfs-3g, exfatprogs, ...) are modules/disks.sh - mounting
- * a device and understanding what is on it are two different failures.
+ * Filesystem drivers (ntfs-3g, exfatprogs, ...) are modules/disks.c: mounting a
+ * device and understanding what is on it are two different failures.
  *
- * Was modules/gvfs.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

@@ -1,4 +1,4 @@
-/* lib/theme.c -- the C behind lib/theme.sh: themes as first-class objects.
+/* lib/theme.c -- themes as first-class objects.
  *
  * §6a: a rice is a set of PACKAGES, a theme is a set of APPEARANCE LAYERS.
  *
@@ -20,15 +20,11 @@
  *   swatch <name>           a run of truecolor blocks for the palette
  *   menu                    the numbered picker (prompt + input on /dev/tty)
  *
- * The comment rule is narrower than a rice manifest's `${line%%#*}` because a
- * palette value IS a hash: `color: bg #2e3440` would strip to nothing. A
- * comment is therefore `#` at the start of a line, or a hash with whitespace
- * on BOTH sides -- and `#rrggbb` never has a space after the hash, so the two
- * can never be confused.
- *
- * What stays in lib/theme.sh: osr_apply_theme_configs (it calls apply_config,
- * a shell function) and osr_resolve_theme's orchestration (it must set shell
- * variables, and it ends the run through error()).
+ * The comment rule is narrower than a rice manifest's (everything from the
+ * first `#`) because a palette value IS a hash: `color: bg #2e3440` would
+ * strip to nothing. A comment is therefore `#` at the start of a line, or a
+ * hash with whitespace on BOTH sides -- and `#rrggbb` never has a space after
+ * the hash, so the two can never be confused.
  *
  * What the parser must accept, and what it must refuse, is stated in
  * test/unit_c/theme_test.c.
@@ -61,12 +57,12 @@ static void path_of(Str *out, const char *a, const char *b, const char *c) {
 
 /* --- the manifest parser --------------------------------------------------
  *
- * _osr_theme_lines' five sed substitutions, in order, then `/^$/d`:
+ * strip_directive's rules, in order; an empty result is dropped:
  *
- *   s/^[[:space:]]*#.*$//        a whole-line comment vanishes
- *   s/[[:space:]]#[[:space:]].*$//   a trailing ` # comment` is cut off
- *   s/[[:space:]]#$//            ...including one with nothing after it
- *   ltrim, then rtrim   the two [[:space:]] edge trims
+ *   1. a line whose first non-blank is `#` is a comment and vanishes
+ *   2. a trailing ` # comment` (whitespace, hash, whitespace) is cut off
+ *   3. ...including one with nothing after it
+ *   4. both ends are trimmed
  */
 static void strip_directive(Str *out, const char *line, size_t len) {
     size_t i;
@@ -89,23 +85,23 @@ static void strip_directive(Str *out, const char *line, size_t len) {
     /* rule 3: a trailing " #" */
     if (end >= 2 && line[end - 1] == '#' && is_space(line[end - 2])) end -= 2;
 
-    /* rules 4 and 5: trim both ends */
+    /* rule 4: trim both ends */
     while (start < end && is_space(line[start])) start++;
     while (end > start && is_space(line[end - 1])) end--;
     str_add(out, line + start, end - start);
 }
 
 /* theme_lines -- every directive line of a manifest, already stripped and with
- * the empty ones dropped. Returns 0 when the file is not there (sh: `[ -f ]`).
+ * the empty ones dropped. Returns 0 when the file is not there.
  */
 typedef struct {
     Str *items;
     size_t count;
     /* last_incomplete -- the manifest's final line had no newline AND survived
-     * the strip. sed preserves that missing newline, and the two consumers of
-     * this list then behave differently from every other line: a `while read`
-     * loop never runs its body for it, and a printing sed emits it without a
-     * trailing newline. Both show up in the generated substitution script. */
+     * the strip. Some consumers treat that line as a `while read` loop over
+     * the file would, which never runs its body for it: osr_theme_read_lines
+     * and the _dec/_sgr pass of osr_theme_rules skip it, and cmd_sed's script
+     * ends without a trailing newline. */
     int last_incomplete;
 } Directives;
 
@@ -128,7 +124,7 @@ static int theme_lines(Directives *out, const char *path) {
     str_init(&stripped);
     while (next_line(buf, len, &pos, &line)) {
         strip_directive(&stripped, line.start, line.len);
-        if (stripped.len == 0) continue; /* /^$/d */
+        if (stripped.len == 0) continue;
         if (out->count == cap) {
             Str *bigger;
             cap *= 2;
@@ -154,11 +150,10 @@ static void directives_free(Directives *d) {
     d->count = 0;
 }
 
-/* osr_theme_read_lines -- a manifest's directive lines for a caller that would
- * have run `_osr_theme_lines <file> | while IFS= read -r`. One line per entry,
- * each newline-terminated, and the manifest's FINAL line dropped when the file
- * ended without a newline: `read` returns false on a partial line, so the
- * shell loop never ran its body for it either. */
+/* osr_theme_read_lines -- a manifest's directive lines, one per entry, each
+ * newline-terminated. The manifest's FINAL line is dropped when the file ended
+ * without a newline, as a `while read` loop would drop it (see
+ * last_incomplete). */
 void osr_theme_read_lines(Str *out, const char *path) {
     Directives d;
     size_t i;
@@ -174,13 +169,9 @@ void osr_theme_read_lines(Str *out, const char *path) {
     directives_free(&d);
 }
 
-/* match_prefix -- the sed `s|^<key>:[[:space:]]*||p` shape: does this directive
- * start with "<key>:"? If so, *value points at the value, whitespace skipped.
- *
- * Written out rather than compiled as a BRE. The pattern was a regular
- * expression only because the shell original reached it through sed, and it
- * uses no metacharacter beyond [[:space:]]* -- while <regex.h> is POSIX-only,
- * and this unit is one of the ones both cores compile. */
+/* match_prefix -- does this directive start with "<key>:"? If so, *value
+ * points at the value, whitespace skipped. Written out rather than through
+ * <regex.h>, which is POSIX-only: both cores compile this unit. */
 static int match_prefix(const char *directive, const char *key,
                         const char **value) {
     size_t key_len = strlen(key);
@@ -193,10 +184,10 @@ static int match_prefix(const char *directive, const char *key,
     return 1;
 }
 
-/* match_color_role -- `s|^color:[[:space:]]*<role>[[:space:]][[:space:]]*||p`,
- * the other shape, and the reason the space after the role is REQUIRED rather
- * than optional: without it `accent` would also match the `accent_red` row.
- * Returns the value, or NULL when this directive is not that role's. */
+/* match_color_role -- the value of a `color: <role> <value>` directive, or
+ * NULL when this directive is not that role's. The space after the role is
+ * REQUIRED rather than optional: without it `accent` would also match the
+ * `accent_red` row. */
 static const char *match_color_role(const char *directive, const char *role) {
     const char *value;
     size_t role_len = strlen(role);
@@ -211,7 +202,6 @@ static const char *match_color_role(const char *directive, const char *role) {
 
 /* --- the readers ---------------------------------------------------------- */
 
-/* cmd_list -- every dir under themes/ that has a theme.list. */
 /* osr_theme_list -- every theme name, one per line. A theme is a directory
  * under themes/ that carries a theme.list; anything else in there is not one.
  */
@@ -272,9 +262,8 @@ static int first_value(Str *out, const char *manifest, const char *key) {
     return found;
 }
 
-/* osr_theme_meta -- the same lookup for a caller inside this process, where
- * the shell tier spent a fork on `osr theme meta`. Appends nothing when the
- * theme does not define the key, which is what `$(...)` handed sh as "". */
+/* osr_theme_meta -- the first "<key>:" value of a theme's manifest. Appends
+ * nothing when the theme does not define the key. */
 void osr_theme_meta(Str *out, const char *name, const char *key) {
     Str manifest;
     str_init(&manifest);
@@ -283,8 +272,7 @@ void osr_theme_meta(Str *out, const char *name, const char *key) {
     str_free(&manifest);
 }
 
-/* cmd_meta -- osr_theme_meta: a single-valued field, "" when absent. No
- * trailing newline: the sh version ended with `printf '%s'`. */
+/* cmd_meta -- a single-valued field, "" when absent, no trailing newline. */
 static int cmd_meta(const char *name, const char *key) {
     Str out;
     str_init(&out);
@@ -294,7 +282,7 @@ static int cmd_meta(const char *name, const char *key) {
     return 0;
 }
 
-/* split_words -- `tr ' ' '\n' | grep -v '^$'`: one word per line. */
+/* split_words -- one space-separated word per line. */
 static void split_words(Str *out, const char *value) {
     const char *p = value;
     while (*p != '\0') {
@@ -309,9 +297,8 @@ static void split_words(Str *out, const char *value) {
     }
 }
 
-/* cmd_configs -- every `config:` line (not just the first), space-split. */
 /* osr_theme_configs -- the whole config/ dirs the theme drops into ~/.config on
- * apply (its `config:` lines), one per line. */
+ * apply (every `config:` line, not just the first), one per line. */
 void osr_theme_configs(Str *out, const char *name) {
     Str manifest;
     Directives d;
@@ -339,10 +326,7 @@ static int cmd_configs(const char *name) {
     return 0;
 }
 
-/* cmd_color -- osr_theme_color, whose sed was
- * `s|^color:[[:space:]]*<role>[[:space:]][[:space:]]*||p`,
- * first hit. The role must be followed by at least one space, which is what
- * keeps `accent` from matching `accent_red`. */
+/* cmd_color -- one palette entry: the first match_color_role hit. */
 static int cmd_color(const char *name, const char *role) {
     Str manifest;
     Str out;
@@ -368,7 +352,7 @@ static int cmd_color(const char *name, const char *role) {
     return 0;
 }
 
-/* hex_dec -- `#rrggbb` -> "r,g,b", the sh version's 0x arithmetic. */
+/* hex_dec -- `#rrggbb` -> "r<sep>g<sep>b". */
 static void hex_dec(Str *out, const char *hex, char sep) {
     const char *h = (*hex == '#') ? hex + 1 : hex;
     int i;
@@ -391,8 +375,7 @@ static int cmd_hex_dec(const char *hex) {
     return 0;
 }
 
-/* is_hex6 -- exactly six hex digits and nothing else, the `\{6\}$` in the
- * sh version's first color pattern. */
+/* is_hex6 -- exactly six hex digits and nothing else. */
 static int is_hex6(const char *s) {
     int i;
     for (i = 0; i < 6; i++) {
@@ -405,8 +388,8 @@ static int is_hex6(const char *s) {
 }
 
 /* split_color -- a `color: <role> <value>` directive into its two halves.
- * Returns 0 when the line is not one (no value after the role), which is the
- * case the sh script let fall through to its generic `key: value` rule. */
+ * Returns 0 when the line is not one (no value after the role), which leaves
+ * it to the generic `key: value` rule. */
 static int split_color(const char *directive, Str *role, Str *value) {
     const char *p = directive;
     const char *q;
@@ -414,13 +397,12 @@ static int split_color(const char *directive, Str *role, Str *value) {
     if (strncmp(p, "color:", 6) != 0) return 0;
     p += 6;
 
-    /* The sed patterns capture the role as `\([A-Za-z0-9_]*\)` followed by at
-     * least one space -- a class that can also match NOTHING. So a role with a
-     * character outside it ("NotAWord-role #123456") does not fail to match:
-     * the engine backtracks to a zero-length role, and the whole rest of the
-     * line becomes the value. That is why such a line ends up as `s|{{}}|...`
-     * in the generated script, and it is reproduced here rather than
-     * "corrected". */
+    /* A role is [A-Za-z0-9_]* followed by at least one space, and that class
+     * can also match NOTHING. So a role with a character outside it
+     * ("NotAWord-role #123456") does not fail to match: it is read as a
+     * zero-length role, and the whole rest of the line becomes the value.
+     * Such a line ends up as `s|{{}}|...` in the generated script; kept
+     * rather than "corrected", so that script does not change. */
     q = p;
     while (is_space(*q)) q++;
     start = q;
@@ -446,8 +428,8 @@ static int split_color(const char *directive, Str *role, Str *value) {
     return 0;
 }
 
-/* generic_key -- `^\([a-z][a-z0-9_]*\):[[:space:]]*\(.*\)$`: the fallback rule
- * that turns any lowercase `key: value` into a {{key}} substitution. */
+/* generic_key -- the fallback rule that turns any `key: value` whose key is
+ * [a-z][a-z0-9_]* into a {{key}} substitution. */
 static int generic_key(const char *directive, Str *key, Str *value) {
     const char *p = directive;
     const char *start = p;
@@ -465,21 +447,6 @@ static int generic_key(const char *directive, Str *key, Str *value) {
     return 1;
 }
 
-/* cmd_sed -- _osr_theme_sed: the substitution script that makes a theme a
- * palette instead of a directory of app configs. Every color role gets four
- * spellings, because a color is written four ways across the configs os-rice
- * owns and a template must never hard-code one:
- *
- *   {{role}}      #rrggbb     GTK, Xresources, most TUIs
- *   {{role_rgb}}  rrggbb      foot, and anything CSS-adjacent that adds its
- *                             own #
- *   {{role_dec}}  r,g,b       KDE color schemes, konsole, CSS rgba()
- *   {{role_sgr}}  r;g;b       ANSI truecolor escapes
- *
- * Order matters and is the sh version's: {{THEME}}, then every _dec/_sgr pair
- * (which needed arithmetic and so came from a separate pass), then one rule
- * per remaining directive.
- */
 /* rules_add -- one {{key}} -> value substitution. */
 static void rules_add(Rules *r, const char *key_open, const char *key_extra,
                       const char *value, size_t value_len) {
@@ -515,11 +482,21 @@ void osr_theme_rules_free(Rules *r) {
     r->cap = 0;
 }
 
-/* osr_theme_rules -- every {{key}} the theme defines, in the order the sh
- * version's sed script listed them: {{THEME}}, then the _dec/_sgr pair of
- * every hash color (which needed arithmetic and so came from a separate
- * pass), then one rule per remaining directive. *drop_final_newline reports
- * the trailing-newline quirk cmd_sed has to reproduce. */
+/* osr_theme_rules -- every {{key}} the theme defines: what makes a theme a
+ * palette instead of a directory of app configs. Every color role gets four
+ * spellings, because a color is written four ways across the configs os-rice
+ * owns and a template must never hard-code one:
+ *
+ *   {{role}}      #rrggbb     GTK, Xresources, most TUIs
+ *   {{role_rgb}}  rrggbb      foot, and anything CSS-adjacent that adds its
+ *                             own #
+ *   {{role_dec}}  r,g,b       KDE color schemes, konsole, CSS rgba()
+ *   {{role_sgr}}  r;g;b       ANSI truecolor escapes
+ *
+ * Order matters: {{THEME}}, then the _dec/_sgr pair of every hash color, then
+ * one rule per remaining directive. *drop_final_newline reports the
+ * trailing-newline quirk cmd_sed has to reproduce (see last_incomplete).
+ */
 void osr_theme_rules(Rules *out, const char *name, int *drop_final_newline) {
     Str manifest;
     Directives d;
@@ -541,8 +518,7 @@ void osr_theme_rules(Rules *out, const char *name, int *drop_final_newline) {
     if (theme_lines(&d, str_text(&manifest))) {
         for (i = 0; i < d.count; i++) {
             const char *v;
-            if (i + 1 == d.count && d.last_incomplete)
-                break; /* `while read` skips it */
+            if (i + 1 == d.count && d.last_incomplete) break;
             if (!split_color(str_text(&d.items[i]), &role, &value)) continue;
             v = str_text(&value);
             if (*v != '#' || !is_hex6(v + 1)) continue;
@@ -566,8 +542,7 @@ void osr_theme_rules(Rules *out, const char *name, int *drop_final_newline) {
                 }
                 continue;
             }
-            if (strncmp(directive, "config:", 7) == 0)
-                continue; /* /^config:/d */
+            if (strncmp(directive, "config:", 7) == 0) continue;
             if (generic_key(directive, &role, &value)) {
                 rules_add(out, str_text(&role), NULL, str_text(&value),
                           value.len);
@@ -579,9 +554,8 @@ void osr_theme_rules(Rules *out, const char *name, int *drop_final_newline) {
     str_freev(&tmp, &role, &value, &manifest, (Str *)NULL);
 }
 
-/* cmd_sed -- the rules as the sed script lib/config.sh fed to `sed -f`. The
- * C renderer (lib/render.c) applies the same rules directly; this stays
- * because the sh tier still renders with sed. */
+/* cmd_sed -- the rules as a script for `sed -f`. lib/render.c applies the
+ * same rules in process. */
 static int cmd_sed(const char *name) {
     Str out;
     Rules rules;
@@ -706,7 +680,6 @@ static void swatch(Str *out, const char *name) {
             }
             directives_free(&d);
         }
-        /* `case "$_sw_hex" in \#??????) ;; *) continue ;; esac` */
         if (!found || value.len != 7 || value.p[0] != '#') continue;
         str_addz(out, "\033[48;2;");
         hex_dec(out, str_text(&value), ';');
@@ -725,12 +698,10 @@ static int cmd_swatch(const char *name) {
     return 0;
 }
 
-/* cmd_menu -- the numbered picker. Prompt and input go through /dev/tty, never
- * stdout: this runs inside a `$(...)`, so stdout is the captured return value.
- * Empty, invalid or EOF input falls back to the default theme. */
-/* osr_theme_menu -- the numbered picker. Prompt and input go through /dev/tty
- * because the shell tier called this inside a `$(...)`, where stdout IS the
- * return value; keeping the tty split makes the C caller identical. */
+/* osr_theme_menu -- the numbered picker. Prompt and input go through /dev/tty,
+ * never stdout: `osr theme menu` runs inside a `$(...)`, where stdout is the
+ * captured answer. Empty, invalid or EOF input falls back to the default
+ * theme. */
 void osr_theme_menu(Str *out) {
     Str names;
     Str prompt;
@@ -745,7 +716,6 @@ void osr_theme_menu(Str *out) {
     char answer[128];
     size_t i;
 
-    /* the theme list, as `set -- $(osr_themes)` produced it */
     str_init(&names);
     osr_theme_list(&names);
     while (next_line(names.p != NULL ? names.p : "", names.len, &pos, &line)) {
@@ -807,7 +777,7 @@ void osr_theme_menu(Str *out) {
         int numeric = answer[0] != '\0';
         char *p;
         for (p = answer; *p != '\0'; p++) {
-            if (*p < '0' || *p > '9') numeric = 0; /* `*[!0-9]*` */
+            if (*p < '0' || *p > '9') numeric = 0;
         }
         if (numeric) pick = strtol(answer, NULL, 10);
         if (numeric && pick >= 1 && pick <= (long)count)
@@ -829,19 +799,16 @@ static int cmd_menu(void) {
     return 0;
 }
 
-/* --- the shell-callable half of lib/theme.sh, in process -------------------
+/* --- the run's theme -------------------------------------------------------
  *
- * These are the three functions the sh shim existed for: they SET
- * OSR_THEME/OSR_THEME_DIR for everything downstream, end the run through
- * error(), and loop over apply_config. None of that needed a shell once the
- * caller stopped being one -- the environment they publish is inherited by
- * every child this process forks, which is exactly what `export` bought the
- * shim.
+ * osr_resolve_theme and osr_unset_theme SET OSR_THEME/OSR_THEME_DIR in the
+ * environment, so everything downstream sees them, including every child this
+ * process forks.
  */
 
 /* osr_resolve_theme -- set OSR_THEME + OSR_THEME_DIR. Resolution order:
- * explicit name > interactive menu > default theme. After this, a module's
- * `[ -f "$OSR_THEME_DIR/config/..." ]` guards fire. Fatal on a name that is not
+ * explicit name > interactive menu > default theme. After this, modules find
+ * the theme's files under $OSR_THEME_DIR/config/. Fatal on a name that is not
  * a theme: that one the user typed, and guessing at it would paint the wrong
  * desktop silently. */
 void osr_resolve_theme(const char *want) {
@@ -871,9 +838,10 @@ void osr_resolve_theme(const char *want) {
 /* osr_unset_theme -- "this run paints nothing", explicitly.
  *
  * The counterpart to osr_resolve_theme for a module set where no module reads
- * the theme (osr_module_themable says no for all of them): every theme guard is
- * `[ -n "$OSR_THEME_DIR" ]`, so empty-and-exported is the value that makes them
- * all decline, and nothing is asked of the user for an answer nothing consumes.
+ * the theme (osr_module_themable says no for all of them): every theme guard
+ * needs a non-empty OSR_THEME_DIR, so empty-and-exported is the value that
+ * makes them all decline, and nothing is asked of the user for an answer
+ * nothing consumes.
  */
 void osr_unset_theme(void) {
     osr_setenv("OSR_THEME", "");

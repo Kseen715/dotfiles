@@ -10,14 +10,15 @@
  *
  * Engines are opt-in per language; the three below cover Japanese, Chinese and
  * Korean. `ibus` (+ ibus-anthy) is the packaged alternative - never run both.
+ *
  * Emoji picking without an IME switch: rofimoji drives the rofi launcher this
  * rice already ships, so Super+. gets emoji with no extra daemon.
- * Candidate-window theme (theme-owned, §6b). An input method draws its own
- * popup, so without this it is stock grey over a themed desktop - the one piece
- * of UI no GTK/Qt theme reaches.
  *
- * Was modules/fcitx5.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * The candidate-window theme is theme-owned (§6b). An input method draws its
+ * own popup, so without one it is stock grey over a themed desktop - the one
+ * piece of UI no GTK/Qt theme reaches.
+ *
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

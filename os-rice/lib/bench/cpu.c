@@ -738,7 +738,7 @@ int bench_cpu(const BenchOpts *opts, BenchResult *r) {
 
 /* fmt1 -- a double with one decimal, C89-safely (no snprintf). */
 static void fmt1(Str *out, double v, const char *unit) {
-    char buf[64];
+    char buf[BENCH_NUM_MAX];
     sprintf(buf, "%.1f", v);
     str_addz(out, buf);
     if (unit != NULL) {
@@ -748,7 +748,7 @@ static void fmt1(Str *out, double v, const char *unit) {
 }
 
 static void fmt0(Str *out, double v, const char *unit) {
-    char buf[64];
+    char buf[BENCH_NUM_MAX];
     sprintf(buf, "%.0f", v);
     str_addz(out, buf);
     if (unit != NULL) {
@@ -833,7 +833,7 @@ static void json_str(Str *out, const char *s) {
 
 static void json_num(Str *out, const char *key, double v, int decimals,
                      int *first) {
-    char buf[64];
+    char buf[BENCH_NUM_MAX];
     if (!*first) str_addz(out, ",\n");
     *first = 0;
     str_addz(out, "  ");

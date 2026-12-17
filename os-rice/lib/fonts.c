@@ -1,4 +1,4 @@
-/* lib/fonts.c -- lib/fonts.sh: install a Nerd Font.
+/* lib/fonts.c -- install a Nerd Font.
  *
  * Icons and glyphs are a shared cosmetic asset several modules need (foot,
  * starship, wezterm, oh-my-posh), so the logic lives here once rather than
@@ -18,13 +18,12 @@
  * on the other. Both answer the same question -- is a family whose name
  * contains this already here -- and both count "already installed" as success.
  *
- * NOT ported on the Windows side: fonts.ps1's manual
- * download-the-zip-and-register-each-ttf fallback for a machine with neither
- * scoop nor choco (it registers each .ttf through the Shell.Application COM
- * copy). That is a real feature on its own, and it has no data source yet for
- * "which asset for which font" beyond scraping the release JSON -- a known,
- * documented gap rather than a silent omission. scoop and choco cover the
- * realistic case.
+ * NOT done on the Windows side: a manual fallback for a machine with neither
+ * scoop nor choco, which would download the zip and register each .ttf
+ * through the Shell.Application COM copy. That is a real feature on its own,
+ * and it has no data source yet for "which asset for which font" beyond
+ * scraping the release JSON -- a known, documented gap rather than a silent
+ * omission. scoop and choco cover the realistic case.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -81,10 +80,9 @@ static void to_lower_bounded(char *dst, unsigned long dst_sz, const char *src) {
 #include <windows.h>
 
 /* registry_has_font_substring -- scan every value name under the given
- * root's installed-fonts key for a case-insensitive match. Both
- * HKLM (machine-wide) and HKCU (per-user, Win10 1809+) are checked --
- * see osr_font_installed.
- */
+ * root's installed-fonts key for a case-insensitive match. Both HKLM
+ * (machine-wide) and HKCU (per-user, Win10 1809+) are checked -- see
+ * osr_font_installed. */
 static int registry_has_font_substring(HKEY root, const char *name) {
     HKEY hKey;
     DWORD index;
@@ -130,8 +128,10 @@ int osr_install_nerd_font(const char *name) {
 
     if (osr_have_cmd("scoop")) {
         system("scoop bucket add nerd-fonts");
-        sprintf(cmd, "scoop install nerd-fonts/%s-NF", name);
-        if (system(cmd) == 0) return 1;
+        if (osr_copy_bounded(cmd, sizeof(cmd), "scoop install nerd-fonts/")
+            && osr_append_bounded(cmd, sizeof(cmd), name)
+            && osr_append_bounded(cmd, sizeof(cmd), "-NF") && system(cmd) == 0)
+            return 1;
     }
 
     if (osr_have_cmd("choco")) {
@@ -203,8 +203,7 @@ static const char *ci_find(const char *hay, size_t n, const char *needle) {
 }
 
 /* family_in -- the family name and then "Nerd" later in the same text, both
- * case-insensitive. The sh probe was `fc-list | grep -qi "<name>.*Nerd"`, and
- * `.` never matches a newline, so this is per line -- and it reads a font
+ * case-insensitive: `grep -qi "<name>.*Nerd"`, so per line. It reads a font
  * FILENAME (JetBrainsMonoNerdFont-Bold.ttf) the same way. */
 static int family_in(const char *s, size_t len, const char *name) {
     const char *at = ci_find(s, len, name);
@@ -362,9 +361,8 @@ int osr_install_nerd_font(const char *name) {
             osr_warnf("failed to unzip %s Nerd Font - skipping", name);
             remove(str_text(&zip));
         } else {
-            /* The zip goes before the cache refresh, the order sh wrote it
-             * in: fc-cache is the slow part and there is no reason to hold a
-             * scratch file across it. */
+            /* The zip goes before the cache refresh: fc-cache is the slow
+             * part and there is no reason to hold a scratch file across it. */
             remove(str_text(&zip));
             if (osr_have_cmd("fc-cache")) {
                 argv[0] = (char *)"fc-cache";

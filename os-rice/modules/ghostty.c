@@ -1,9 +1,9 @@
 /* modules/ghostty.c -- Ghostty terminal + JetBrains Mono Nerd Font + layered
- * config. ONE copy, POSIX, distro-agnostic. Native-first: native on arch/void
- * and recent Ubuntu; elsewhere a community binary (Fedora COPR, ghostty-ubuntu
- * .deb) and, as the last resort, built from source with a bootstrapped Zig
- * toolchain (source:provide_ghostty via pkgmap). The source build is heavy (a
- * full Zig compile) and is a real-desktop concern (§9), not container-tested.
+ * config. Native-first: native on arch/void and recent Ubuntu; elsewhere a
+ * community binary (Fedora COPR, ghostty-ubuntu .deb) and, as the last resort,
+ * built from source with a bootstrapped Zig toolchain (source:provide_ghostty
+ * via pkgmap). The source build is heavy (a full Zig compile) and is a
+ * real-desktop concern (§9), not container-tested.
  *
  * Config is split by ownership (§5), same shape as foot:
  *
@@ -18,8 +18,7 @@
  * independently of the base -- the §5 split applied to a DE config. The '?'
  * keeps a missing palette from being a startup error.
  *
- * Was modules/ghostty.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -37,10 +36,9 @@ static int nerd_font(void *ctx) {
     return osr_install_nerd_font((const char *)ctx);
 }
 
-/* version_line -- the sh module's `ghostty +version`, sed-stripped of its
+/* version_line -- the version in `ghostty +version` output, stripped of its
  * leading `Version:` and its padding, first such line only. Appends nothing
- * when no line announces one, which is the empty `$(...)` the sh module then
- * defaulted to "0". */
+ * when no line announces one; the caller then reads the version as "0". */
 static void version_line(Str *out, const char *text) {
     size_t len = strlen(text);
     size_t pos = 0;
@@ -58,10 +56,9 @@ static void version_line(Str *out, const char *text) {
     }
 }
 
-/* split_ver -- the sh module's parameter expansions, quirks included:
- * ${v%%.*} and ${v#*.} both yield the WHOLE string when there is no dot, so
- * "1" reads as 1.1 there and here. A pair that is not all digits reads as
- * 0.0, which is the `case ... *[!0-9]*|""` arm. */
+/* split_ver -- major and minor of a dotted version. With no dot the WHOLE
+ * string is both halves, so "1" reads as 1.1. A pair that is not all digits,
+ * or two empty halves, reads as 0.0. */
 static void split_ver(const char *ver, int *major, int *minor) {
     const char *dot = strchr(ver, '.');
     const char *rest = (dot != NULL) ? dot + 1 : ver;
@@ -84,7 +81,7 @@ static void split_ver(const char *ver, int *major, int *minor) {
 int osrm_ghostty(void) {
     static const char *const pkgs[] = { "ghostty", "unzip", "fontconfig",
                                         NULL };
-    Str src, dst, out, ver;
+    Str dst, out, ver;
     const char *features = "";
     char *argv[6];
     int major = 0, minor = 0;
@@ -95,12 +92,7 @@ int osrm_ghostty(void) {
                   (void *)"JetBrainsMono")
          && ok;
 
-    str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/ghostty/config", (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/ghostty/config",
-              (const char *)NULL);
-    if (file_exists(str_text(&src)))
-        ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
+    ok = osr_install_dotfile("ghostty/config", ".config/ghostty/config") && ok;
 
     /* --- shell-integration features, gated on the installed version ---------
      * `shell-integration-features` is all-or-nothing: one unrecognised value
@@ -109,7 +101,7 @@ int osrm_ghostty(void) {
      * asking for them costs `sudo` and `title` as well as the ssh comfort -- a
      * strictly worse terminal than saying nothing. Hence: probe, then write
      * only what this build knows. */
-    str_initv(&out, &ver, (Str *)NULL);
+    str_initv(&dst, &out, &ver, (Str *)NULL);
     argv[0] = (char *)"ghostty";
     argv[1] = (char *)"+version";
     argv[2] = NULL;
@@ -161,16 +153,12 @@ int osrm_ghostty(void) {
         (void)osr_run_user(argv);
     }
 
-    /* Palette (rice-owned theme, swapped on switch §6). Rice override wins; the
-     * dotfiles default covers a rice that ships no palette. */
     str_setz(&dst, osr_mod_home(), "/.config/ghostty/ghostty-theme",
              (const char *)NULL);
-    if (!osr_install_theme_layer("ghostty", "ghostty-theme", str_text(&dst))) {
-        str_setz(&src, osr_mod_dotfiles(), "/ghostty/ghostty-theme",
-                 (const char *)NULL);
-        if (file_exists(str_text(&src)))
-            ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
-    }
+    if (!osr_install_theme_layer("ghostty", "ghostty-theme", str_text(&dst)))
+        ok = osr_install_dotfile("ghostty/ghostty-theme",
+                                 ".config/ghostty/ghostty-theme")
+             && ok;
 
     /* --- WSLg: force the software GSK renderer ------------------------------
      * GTK draws Ghostty's window chrome through GSK, and under WSLg both
@@ -195,6 +183,6 @@ int osrm_ghostty(void) {
             && ok;
     }
 
-    str_freev(&src, &dst, &out, &ver, (Str *)NULL);
+    str_freev(&dst, &out, &ver, (Str *)NULL);
     return ok;
 }

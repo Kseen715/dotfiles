@@ -3,29 +3,24 @@
 #
 #   osr install <rice> [--theme <t>] [--user <name>] [--verbose]
 #                                                    full install of a rice
-#   osr switch                                       <rice> [--user <name>]
-#                                                    [--verbose]   move to a
-#                                                    rice (§6): additive
+#   osr switch <rice> [--user <name>] [--verbose]    move to a rice: additive
 #                                                    packages, the theme-owned
 #                                                    90-* config and wallpaper
-#                                                    are replaced; 00-env /
-#                                                    aliases / installed
-#                                                    packages are left
-#                                                    untouched.
-#   osr theme                                        [<name>] [--no-reload]
-#                                                    apply a THEME only (§6a):
-#                                                    rewires the 90-* layers and
-#                                                    reloads the running apps.
-#                                                    No packages, no sudo, no
-#                                                    network - this is the one
-#                                                    to bind to a hotkey. With
-#                                                    no name, prints the current
+#                                                    are replaced; 00-env,
+#                                                    aliases and installed
+#                                                    packages are left alone.
+#   osr theme [<name>] [--no-reload]                 apply a THEME only: rewires
+#                                                    the 90-* layers and reloads
+#                                                    the running apps. No
+#                                                    packages, no sudo, no
+#                                                    network: this is the one to
+#                                                    bind to a hotkey. With no
+#                                                    name, prints the current
 #                                                    theme.
 #   osr wallpaper [<path>]                           set (or print) the
 #                                                    wallpaper for the current
 #                                                    theme.
-#   osr module                                       <name>... [--theme <t>]
-#                                                    install module(s), no rice;
+#   osr module <name>... [--theme <t>]               install module(s), no rice;
 #                                                    --theme picks which theme
 #                                                    supplies the 90-* layers
 #                                                    (omitted: the theme already
@@ -37,7 +32,7 @@
 #                                                    built for this machine, or
 #                                                    --src to fetch the sources
 #                                                    and recompile. A checkout
-#                                                    has to use --src - the
+#                                                    has to use --src: the
 #                                                    launcher rebuilds build/osr
 #                                                    on every run, so a
 #                                                    downloaded binary would not
@@ -46,8 +41,7 @@
 #   osr themes                                       list available themes
 #   osr modules                                      list available modules
 #   osr benchmark cpu [--seconds N] [--json]         measure the CPU: single-
-#                     [--save NAME] [--compare NAME]
-#                                                    and all-core throughput,
+#                     [--save NAME] [--compare NAME] and all-core throughput,
 #                                                    package power under load
 #                                                    and idle, peak temp and
 #                                                    clock. Short output by
@@ -385,10 +379,9 @@ case "$_cmd" in
         # PATH. Say that, rather than leaving two identical info lines as the
         # only explanation.
         if [ "$_rc" = 3 ]; then
-            # `$OSR_BIN log error` rather than log.sh's error(): that one is not
-            # sourced here, and it exits 1, which would throw away the exit
-            # status that says specifically "the tool is missing".
-            "$OSR_BIN" log error "benchmark workload still missing after running modules/benchmark.sh - check that stress-ng is packaged on this distro" || :
+            # Print the error without exiting: the exit status must stay 3,
+            # the one that says specifically "the tool is missing".
+            "$OSR_BIN" log error "benchmark workload still missing after running the benchmark module - check that stress-ng is packaged on this distro" || :
         fi
         exit $_rc
         ;;
@@ -402,7 +395,7 @@ case "$_cmd" in
         "$OSR_BIN" test-run "$OSR_SELF_DIR/test"
         ;;
     -h|--help|"")
-        sed -n '2,75p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '/^[^#]/q; 2,$s/^# \{0,1\}//p' "$0"
         ;;
     *)
         echo "osr: unknown command '$_cmd' (try: install, switch, theme, wallpaper, module, update, benchmark, undervolt, list, themes, modules, test)" >&2

@@ -1,19 +1,18 @@
-/* modules/zsh.c -- zsh + prompt + layered rc.d config. ONE copy, POSIX,
- * distro-agnostic: the package line goes through pkg_install/pkgmap, everything
- * else is shared (§Module example).
+/* modules/zsh.c -- zsh + prompt + layered rc.d config. POSIX,
+ * distro-agnostic: the package line goes through pkgmap, everything else is
+ * shared (§Module example).
  *
  * starship (prompt) + its Nerd Font + starship.toml theme live in
  * modules/starship.c, so manifest order lists starship before zsh. zsh only
  * wires the prompt in via its rice-owned 90-theme.zsh.
  *
  * fzf backs the up-arrow history picker in zsh/rc.d/10-omz.zsh (ten rows on
- * screen, the whole history behind them -- complist cannot window a list, fzf
+ * screen, the whole history behind them: complist cannot window a list, fzf
  * can). The rc side is guarded on the binary being present, so a machine
  * without it falls back to the plain completion menu rather than breaking the
  * key; it is listed here so that machine does not exist.
  *
- * Was modules/zsh.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/build.h"
@@ -31,40 +30,36 @@
  * of the fixes below would ever reach an existing machine. Each one is either
  * purely additive or an exact match against text os-rice itself shipped;
  * anything the user has edited is reported by migrate_stale instead of
- * rewritten. */
+ * rewritten. The long ones are line arrays because C89 only promises 509
+ * bytes per string literal. */
 
-#if defined(__GNUC__) && !defined(__PCC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Woverlength-strings"
-#endif
-static const char *const MIG_LOCAL_OLD =
-    "# --- ssh-agent: reuse an existing agent, or start one -------------------------\n"
-    "# NOTE: start_agent never writes $SSH_ENV, so the -f test below is never true and\n"
-    "# a fresh agent gets spawned for every shell. Moved verbatim; not fixed here.\n"
-    "SSH_ENV=\"$HOME/.ssh/agent-environment\"\n"
-    "\n"
-    "start_agent() {\n"
-    "    eval \"$(ssh-agent -s)\" >/dev/null\n"
-    "    # Only add private keys (ignore .pub, config, known_hosts, etc.)\n"
-    "    ssh-add ~/.ssh/* 2>/dev/null\n"
-    "}\n"
-    "\n"
-    "if [ -f \"$SSH_ENV\" ]; then\n"
-    "    . \"$SSH_ENV\" >/dev/null\n"
-    "    kill -0 \"$SSH_AGENT_PID\" 2>/dev/null || start_agent\n"
-    "else\n"
-    "    start_agent\n"
-    "fi\n"
-    "\n"
-    "# --- nvm ---------------------------------------------------------------------\n"
-    "# Sourced last on purpose: nvm prepends its active node dir to PATH and should\n"
-    "# win over the PATH edits in 00-env.zsh.\n"
-    "export NVM_DIR=\"$HOME/.nvm\"\n"
-    "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"\n"
-    "[ -s \"$NVM_DIR/bash_completion\" ] && \\. \"$NVM_DIR/bash_completion\"\n";
-#if defined(__GNUC__) && !defined(__PCC__)
-#pragma GCC diagnostic pop
-#endif
+static const char *const MIG_LOCAL_OLD[] = {
+    "# --- ssh-agent: reuse an existing agent, or start one -------------------------\n",
+    "# NOTE: start_agent never writes $SSH_ENV, so the -f test below is never true and\n",
+    "# a fresh agent gets spawned for every shell. Moved verbatim; not fixed here.\n",
+    "SSH_ENV=\"$HOME/.ssh/agent-environment\"\n",
+    "\n",
+    "start_agent() {\n",
+    "    eval \"$(ssh-agent -s)\" >/dev/null\n",
+    "    # Only add private keys (ignore .pub, config, known_hosts, etc.)\n",
+    "    ssh-add ~/.ssh/* 2>/dev/null\n",
+    "}\n",
+    "\n",
+    "if [ -f \"$SSH_ENV\" ]; then\n",
+    "    . \"$SSH_ENV\" >/dev/null\n",
+    "    kill -0 \"$SSH_AGENT_PID\" 2>/dev/null || start_agent\n",
+    "else\n",
+    "    start_agent\n",
+    "fi\n",
+    "\n",
+    "# --- nvm ---------------------------------------------------------------------\n",
+    "# Sourced last on purpose: nvm prepends its active node dir to PATH and should\n",
+    "# win over the PATH edits in 00-env.zsh.\n",
+    "export NVM_DIR=\"$HOME/.nvm\"\n",
+    "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"\n",
+    "[ -s \"$NVM_DIR/bash_completion\" ] && \\. \"$NVM_DIR/bash_completion\"\n",
+    NULL
+};
 
 /* The stock ~/.zshrc that oh-my-zsh's installer writes sources the framework
  * itself. os-rice's 10-omz.zsh sources it too - with the rice's plugin list,
@@ -77,8 +72,9 @@ static const char *const MIG_LOCAL_OLD =
  *
  * The line is commented rather than deleted: ~/.zshrc is the user's file, this
  * is a two-line explanation of where its framework went, and uncommenting it is
- * how somebody who wants omz loaded from there gets it back. */
-/* Both needles START WITH A NEWLINE, and that is load-bearing: the replacement
+ * how somebody who wants omz loaded from there gets it back.
+ *
+ * Both needles START WITH A NEWLINE, and that is load-bearing: the replacement
  * keeps the original line as a comment, so a needle that was not anchored to
  * the start of a line would match inside its own comment on the next run and
  * migrate the file again, forever. */
@@ -108,26 +104,21 @@ static const char *const MIG_BREW_V2 =
     "        eval \"$(brew shellenv)\"\n"
     "    fi\n"
     "fi\n";
-#if defined(__GNUC__) && !defined(__PCC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Woverlength-strings"
-#endif
-static const char *const MIG_BREW_NEW =
-    "# Homebrew shell environment (machine-specific), only if installed. Probed by\n"
-    "# absolute path, never `command -v brew`: a PATH lookup that MISSES has to stat\n"
-    "# every entry, and under WSL interop that is ~25 /mnt/c dirs (44.5 ms measured).\n"
-    "# An install outside these three prefixes needs HOMEBREW_PREFIX exported.\n"
-    "if [ -z \"${HOMEBREW_PREFIX:-}\" ]; then\n"
-    "    for _osr_brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do\n"
-    "        [ -x \"$_osr_brew\" ] || continue\n"
-    "        eval \"$(\"$_osr_brew\" shellenv)\"\n"
-    "        break\n"
-    "    done\n"
-    "    unset _osr_brew\n"
-    "fi\n";
-#if defined(__GNUC__) && !defined(__PCC__)
-#pragma GCC diagnostic pop
-#endif
+static const char *const MIG_BREW_NEW[] = {
+    "# Homebrew shell environment (machine-specific), only if installed. Probed by\n",
+    "# absolute path, never `command -v brew`: a PATH lookup that MISSES has to stat\n",
+    "# every entry, and under WSL interop that is ~25 /mnt/c dirs (44.5 ms measured).\n",
+    "# An install outside these three prefixes needs HOMEBREW_PREFIX exported.\n",
+    "if [ -z \"${HOMEBREW_PREFIX:-}\" ]; then\n",
+    "    for _osr_brew in /home/linuxbrew/.linuxbrew/bin/brew /opt/homebrew/bin/brew /usr/local/bin/brew; do\n",
+    "        [ -x \"$_osr_brew\" ] || continue\n",
+    "        eval \"$(\"$_osr_brew\" shellenv)\"\n",
+    "        break\n",
+    "    done\n",
+    "    unset _osr_brew\n",
+    "fi\n",
+    NULL
+};
 
 static const char *const MIG_LOCALBIN =
     "# ~/.local/bin holds the small binaries os-rice compiles (osrvv for the starship\n"
@@ -174,25 +165,27 @@ static int build_lsd(void *ctx) {
     return osr_build_run("provide_lsd_tarball");
 }
 
-/* migrate_layers -- the three fixes that have to reach a box installed before
- * the layer that now owns the text. */
+/* migrate_layers -- the fixes that have to reach a box installed before the
+ * layer that now owns the text. */
 static int migrate_layers(void *ctx) {
-    Str dir, local, env;
+    Str dir, local, env, old, brew;
 
     (void)ctx;
-    str_initv(&dir, &local, &env, (Str *)NULL);
+    str_initv(&dir, &local, &env, &old, &brew, (Str *)NULL);
+    str_addlines(&old, MIG_LOCAL_OLD);
+    str_addlines(&brew, MIG_BREW_NEW);
     rcdir(&dir);
     str_addzz(&local, str_text(&dir), "/99-local.zsh", (const char *)NULL);
     str_addzz(&env, str_text(&dir), "/00-env.zsh", (const char *)NULL);
 
-    /* 1. Drop the legacy tool config now owned by 30-tools.zsh. Sourcing nvm.sh
-     *    eagerly cost ~360 ms per shell, and start_agent never wrote $SSH_ENV
-     * so every shell leaked an agent. Both now live in 30-tools.zsh -- and
-     *    because 99-local loads LAST, leaving this behind would not just be
-     *    slow, it would override the new layer entirely. */
+    /* 1. Drop the legacy tool config now owned by 30-tools.zsh. Sourcing
+     *    nvm.sh eagerly cost ~360 ms per shell, and start_agent never wrote
+     *    $SSH_ENV so every shell leaked an agent. Because 99-local loads
+     *    LAST, leaving this behind would not just be slow, it would override
+     *    the new layer entirely. */
     if (!osr_migrate_replace(str_text(&local),
                              "legacy nvm/ssh-agent -> 30-tools.zsh",
-                             MIG_LOCAL_OLD, ""))
+                             str_text(&old), ""))
         (void)osr_migrate_stale(str_text(&local), "NVM_DIR/nvm\\.sh",
                                 "an eager nvm.sh source (~360 ms/shell, and it "
                                 "overrides 30-tools.zsh)");
@@ -201,9 +194,9 @@ static int migrate_layers(void *ctx) {
      *    lookup that MISSES stats every entry, and under WSL interop $PATH
      *    carries ~25 /mnt/c dirs: 44.5 ms per shell with no brew installed. */
     if (!osr_migrate_replace(str_text(&env), "brew probe -> absolute path",
-                             MIG_BREW_V1, MIG_BREW_NEW)
+                             MIG_BREW_V1, str_text(&brew))
         && !osr_migrate_replace(str_text(&env), "brew probe -> absolute path",
-                                MIG_BREW_V2, MIG_BREW_NEW))
+                                MIG_BREW_V2, str_text(&brew)))
         (void)osr_migrate_stale(
             str_text(&env), "command -v brew",
             "a `command -v brew` PATH probe (44.5 ms/shell under WSL)");
@@ -238,7 +231,7 @@ static int migrate_layers(void *ctx) {
     (void)osr_migrate_append(str_text(&env), "\\.local/bin",
                              "~/.local/bin on PATH", MIG_LOCALBIN);
 
-    str_freev(&dir, &local, &env, (Str *)NULL);
+    str_freev(&dir, &local, &env, &old, &brew, (Str *)NULL);
     return 1;
 }
 
@@ -299,7 +292,7 @@ int osrm_zsh(void) {
         { "zsh-syntax-highlighting",
           "https://github.com/zsh-users/zsh-syntax-highlighting" },
         /* Live prediction dropdown (PSReadLine ListView equivalent). Pure zsh,
-         * so it needs no pkgmap row. Load order is load-bearing -- see the
+         * so it needs no pkgmap row. Load order is load-bearing: see the
          * plugins array in zsh/rc.d/10-omz.zsh. */
         { "zsh-autocomplete",
           "https://github.com/marlonrichert/zsh-autocomplete" }
@@ -309,7 +302,7 @@ int osrm_zsh(void) {
      * guarded, so it is a no-op on a machine with neither nvm nor an agent. */
     static const char *const layers[] = { "10-omz.zsh", "20-aliases.zsh",
                                           "30-tools.zsh", NULL };
-    Str dir, src, dst, zsh_bin, desc;
+    Str dir, src, dst, zsh_bin;
     size_t i;
     int ok;
 
@@ -320,8 +313,8 @@ int osrm_zsh(void) {
      * `unknown option: --gutter` the moment the key is pressed. The pkgmap rows
      * route the releases known to be behind straight to provide_fzf, and this
      * catches the rest: a box that ALREADY had an old distro fzf (which
-     * satisfies pkg_install's presence probe and would never be replaced), an
-     * EOL release, or an admin-pinned package. */
+     * satisfies the package install's presence probe and would never be
+     * replaced), an EOL release, or an admin-pinned package. */
     if (!osr_fzf_ok())
         ok = osr_step("Installing fzf >= " OSR_FZF_MIN
                       " (zsh up-arrow history picker)",
@@ -399,11 +392,10 @@ int osrm_zsh(void) {
      * manager does this for us, and chsh is not everywhere, so
      * osr_set_login_shell walks chsh -> usermod -> /etc/passwd and registers
      * zsh in /etc/shells first. */
-    str_initv(&zsh_bin, &desc, (Str *)NULL);
+    str_init(&zsh_bin);
     if (osr_theme_only()) {
         /* Not a theme layer: the login shell is system state, the write needs
-         * root, and a theme apply has neither the right nor a sudo ticket --
-         * it only ever warned that chsh had failed. */
+         * root, and a theme apply has neither the right nor a sudo ticket. */
     } else if (!osr_path_lookup("zsh", &zsh_bin) || zsh_bin.len == 0) {
         osr_warn(
             "zsh not on PATH after install - leaving login shell unchanged");
@@ -412,7 +404,7 @@ int osrm_zsh(void) {
                       (void *)str_text(&zsh_bin))
              && ok;
     }
-    str_freev(&zsh_bin, &desc, (Str *)NULL);
+    str_free(&zsh_bin);
 
     str_freev(&dir, &src, &dst, (Str *)NULL);
     return ok;

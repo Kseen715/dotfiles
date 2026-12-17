@@ -46,7 +46,7 @@ void osr_elevate_init(int argc, char **argv) {
     g_args[0] = '\0';
     for (i = 1; i < argc; i++) append_arg(g_args, sizeof(g_args), argv[i]);
 
-    /* This port's $SUDO_USER -- see elevate.h. Only added when the caller
+    /* The Windows $SUDO_USER -- see elevate.h. Only added when the caller
      * did not already pass one, so an elevated child re-invoking itself
      * cannot stack duplicates. */
     if (strstr(g_args, "--user-home") == NULL
@@ -88,9 +88,8 @@ int osr_is_admin(void) {
 
 void osr_set_user_home(const char *home) {
     if (home == NULL || home[0] == '\0') return;
-    /* Both spellings: lib/config_copy.c's osr_expand_home reads USERPROFILE
-     * on Windows, and HOME is what anything ported from the sh side looks
-     * at first. */
+    /* Both spellings: osr_expand_home (lib/common.c) reads USERPROFILE on
+     * Windows, and HOME is what the code shared with POSIX looks at first. */
     SetEnvironmentVariableA("USERPROFILE", home);
     SetEnvironmentVariableA("HOME", home);
 }
@@ -156,9 +155,8 @@ int osr_elevate_now(const char *reason) {
 
 #else /* !_WIN32 */
 
-/* Elevation on Linux is sudo, and that lives in install.sh / lib/user.sh
- * where the rest of the POSIX sh side already handles it -- nothing to
- * port back into the C core.
+/* Elevation on Linux is sudo: the warm-up in lib/install.c and
+ * osr_run_root (lib/module.h). Nothing to do here.
  */
 
 void osr_elevate_init(int argc, char **argv) {

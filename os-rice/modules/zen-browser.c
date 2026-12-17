@@ -1,12 +1,8 @@
-/* modules/zen-browser.c -- Zen Browser (AUR). ONE copy, POSIX
- * (was .../apps/zen-browser.sh). Available module.
- * Chrome colors: Zen is a Firefox fork, so it takes the same userChrome.css the
- * firefox module installs - one template, both browsers (§6b). Profiles live
- * under ~/.zen rather than ~/.mozilla/firefox; install_mozilla_layer resolves
- * either from profiles.ini.
- *
- * Was modules/zen-browser.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+/* modules/zen-browser.c -- Zen Browser (AUR). POSIX, C89. Available module.
+ * Chrome colors: Zen is a Firefox fork, so it takes the same userChrome.css
+ * the firefox module installs - one template, both browsers (§6b). Profiles
+ * live under ~/.zen rather than ~/.mozilla/firefox; install_mozilla_layer
+ * resolves either from profiles.ini.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -24,9 +20,6 @@ int osrm_zen_browser(void) {
 
     ok = osr_pkg_install_step("Installing Zen Browser (AUR)", pkgs);
 
-    /* Zen is a Firefox fork and reads the same userChrome.css, so it takes the
-     * FIREFOX layer rather than one of its own - there is nothing about the
-     * chrome that differs. */
     str_init(&css);
     if (osr_theme_source(&css, "firefox", "userChrome.css", &is_temp)) {
         str_init(&root);

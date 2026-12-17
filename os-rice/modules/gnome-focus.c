@@ -13,8 +13,7 @@
  * major download and the "log out for it to load" warning live. Best-effort
  * (§9): an unreachable extensions site reports and the run continues.
  *
- * Was modules/gnome-focus.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

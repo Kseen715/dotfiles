@@ -119,12 +119,7 @@ static void thunderbird_install_addon(const char *root) {
         osr_mkdir_p(dst.p);
         str_addz(&dst, "/ews-quota@os-rice.xpi");
         if (file_exists(dst.p) && osr_files_equal(xpi.p, dst.p)) continue;
-        argv[0] = (char *)"cp";
-        argv[1] = (char *)"-f";
-        argv[2] = xpi.p;
-        argv[3] = dst.p;
-        argv[4] = NULL;
-        ok = osr_run_user(argv) == 0;
+        ok = osr_cp(xpi.p, dst.p, 0);
     }
     if (xpi.len > 0) (void)unlink(xpi.p);
     if (!ok)
@@ -237,8 +232,8 @@ int osrm_thunderbird(void) {
     else
         str_setz(&config, osr_mod_home(), "/.config", (const char *)NULL);
     str_setz(&xdg, config.p, "/thunderbird", (const char *)NULL);
-    /* Recent releases use XDG for new profiles and keep existing legacy roots.
-     */
+    /* Recent releases use XDG for new profiles and keep existing legacy
+     * roots. */
     root = dir_exists(legacy.p) ? legacy.p : xdg.p;
     if (vendor && !osr_theme_only() && ok)
         thunderbird_invalidate_old_caches(root);

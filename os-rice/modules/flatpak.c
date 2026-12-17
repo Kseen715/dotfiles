@@ -1,14 +1,12 @@
-/* modules/flatpak.c -- Flatpak + the Flathub remote. ONE copy, POSIX
- * (was .../apps/flatpack.sh). Adding the remote is idempotent
- * (--if-not-exists). The remote must be added AS ROOT with an explicit
- * --system: `flatpak remote-add` defaults to the system installation, and a
- * non-root user touching it goes through polkit - which has no agent (and no
- * session) under the installer's sudo -u, so it dies with "operation EnsureRepo
- * not allowed for user". Root writes /var/lib/flatpak directly, no polkit
- * involved, and every user on the box gets Flathub.
+/* modules/flatpak.c -- Flatpak + the Flathub remote. Adding the remote is
+ * idempotent (--if-not-exists). The remote must be added AS ROOT with an
+ * explicit --system: `flatpak remote-add` defaults to the system installation,
+ * and a non-root user touching it goes through polkit - which has no agent
+ * (and no session) under the installer's sudo -u, so it dies with "operation
+ * EnsureRepo not allowed for user". Root writes /var/lib/flatpak directly, no
+ * polkit involved, and every user on the box gets Flathub.
  *
- * Was modules/flatpak.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

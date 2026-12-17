@@ -14,5 +14,5 @@
 bluetooth = bluetoothd
 cups = cupsd
 
-# modules/printer.sh enables the Samba daemon for network printer discovery.
+# modules/printer.c enables the Samba daemon for network printer discovery.
 smb = smbd

@@ -142,30 +142,33 @@ int main(void) {
      * the root, product-info.json beside bin/. */
     osr_sb_stub_body(
         &sb, "curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "_dest=; _url=; _prev=\n"
-        "for _a in \"$@\"; do\n"
-        "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
-        "  case \"$_a\" in http*) _url=$_a ;; esac\n"
-        "  _prev=$_a\n"
-        "done\n"
-        "if [ -z \"$_dest\" ]; then\n"
-        "  printf '{\"DG\":[{\"version\":\"%s\",\"downloads\":{"
-        "\"linux\":{\"link\":\"https://download.jetbrains.com/datagrip/datagrip-%s.tar.gz\","
-        "\"size\":1082236229},"
-        "\"linuxARM64\":{\"link\":\"https://download.jetbrains.com/datagrip/datagrip-%s-aarch64.tar.gz\","
-        "\"size\":1105857143}}}]}\\n' \"$DGVER\" \"$DGVER\" \"$DGVER\"\n"
-        "  exit 0\n"
-        "fi\n"
-        "_stage=$TMPROOT/fake; rm -rf \"$_stage\"\n"
-        "mkdir -p \"$_stage/DataGrip-$DGVER/bin\"\n"
-        "printf '{\"name\":\"DataGrip\",\"version\":\"%s\",\"buildNumber\":\"262.9437.163\"}\\n' "
-        "\"$DGVER\" >\"$_stage/DataGrip-$DGVER/product-info.json\"\n"
-        "printf '#!/bin/sh\\n' >\"$_stage/DataGrip-$DGVER/bin/datagrip\"\n"
-        "chmod +x \"$_stage/DataGrip-$DGVER/bin/datagrip\"\n"
-        ": >\"$_stage/DataGrip-$DGVER/bin/datagrip.png\"\n"
-        "tar -czf \"$_dest\" -C \"$_stage\" \"DataGrip-$DGVER\"\n"
-        "exit 0\n");
+        osr_sb_cat(
+            &sb,
+            "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dest=; _url=; _prev=\n"
+            "for _a in \"$@\"; do\n"
+            "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
+            "  case \"$_a\" in http*) _url=$_a ;; esac\n"
+            "  _prev=$_a\n"
+            "done\n"
+            "if [ -z \"$_dest\" ]; then\n"
+            "  printf '{\"DG\":[{\"version\":\"%s\",\"downloads\":{"
+            "\"linux\":{\"link\":\"https://download.jetbrains.com/datagrip/datagrip-%s.tar.gz\","
+            "\"size\":1082236229},"
+            "\"linuxARM64\":{\"link\":\"https://download.jetbrains.com/datagrip/datagrip-%s-aarch64.tar.gz\","
+            "\"size\":1105857143}}}]}\\n' \"$DGVER\" \"$DGVER\" \"$DGVER\"\n"
+            "  exit 0\n"
+            "fi\n",
+            "_stage=$TMPROOT/fake; rm -rf \"$_stage\"\n"
+            "mkdir -p \"$_stage/DataGrip-$DGVER/bin\"\n"
+            "printf '{\"name\":\"DataGrip\",\"version\":\"%s\",\"buildNumber\":\"262.9437.163\"}\\n' "
+            "\"$DGVER\" >\"$_stage/DataGrip-$DGVER/product-info.json\"\n"
+            "printf '#!/bin/sh\\n' >\"$_stage/DataGrip-$DGVER/bin/datagrip\"\n"
+            "chmod +x \"$_stage/DataGrip-$DGVER/bin/datagrip\"\n"
+            ": >\"$_stage/DataGrip-$DGVER/bin/datagrip.png\"\n",
+            "tar -czf \"$_dest\" -C \"$_stage\" \"DataGrip-$DGVER\"\n"
+            "exit 0\n",
+            (const char *)NULL));
     osr_sb_env(&sb, "TMPROOT", hs_text(&sb.root));
     osr_sb_env(&sb, "DGVER", "2026.2.3");
     osr_sb_env(&sb, "OSR_DESKTOP_DIRS", at("usr/share/applications"));
@@ -216,22 +219,25 @@ int main(void) {
      * ================================================================ */
     osr_sb_stub_body(
         &sb, "curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "_dest=; _prev=\n"
-        "for _a in \"$@\"; do [ \"$_prev\" = \"-o\" ] && _dest=$_a; _prev=$_a; done\n"
-        "if [ -z \"$_dest\" ]; then\n"
-        /* The vendor publishes the version as a redirect, so the probe is a
+        osr_sb_cat(
+            &sb,
+            "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dest=; _prev=\n"
+            "for _a in \"$@\"; do [ \"$_prev\" = \"-o\" ] && _dest=$_a; _prev=$_a; done\n"
+            "if [ -z \"$_dest\" ]; then\n"
+            /* The vendor publishes the version as a redirect, so the probe is a
          * HEAD whose Location carries the tarball name. */
-        "  printf 'HTTP/1.1 302 Found\\r\\nLocation: https://td.telegram.org/tlinux/tsetup.%s.tar.xz\\r\\n\\r\\n' \"$TGVER\"\n"
-        "  printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 77785992\\r\\n\\r\\n'\n"
-        "  exit 0\n"
-        "fi\n"
-        "_stage=$TMPROOT/fake; rm -rf \"$_stage\"; mkdir -p \"$_stage/Telegram\"\n"
-        "printf '#!/bin/sh\\n' >\"$_stage/Telegram/Telegram\"\n"
-        "printf '#!/bin/sh\\n' >\"$_stage/Telegram/Updater\"\n"
-        "chmod +x \"$_stage/Telegram/Telegram\" \"$_stage/Telegram/Updater\"\n"
-        "tar -cJf \"$_dest\" -C \"$_stage\" Telegram\n"
-        "exit 0\n");
+            "  printf 'HTTP/1.1 302 Found\\r\\nLocation: https://td.telegram.org/tlinux/tsetup.%s.tar.xz\\r\\n\\r\\n' \"$TGVER\"\n"
+            "  printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 77785992\\r\\n\\r\\n'\n"
+            "  exit 0\n"
+            "fi\n"
+            "_stage=$TMPROOT/fake; rm -rf \"$_stage\"; mkdir -p \"$_stage/Telegram\"\n",
+            "printf '#!/bin/sh\\n' >\"$_stage/Telegram/Telegram\"\n"
+            "printf '#!/bin/sh\\n' >\"$_stage/Telegram/Updater\"\n"
+            "chmod +x \"$_stage/Telegram/Telegram\" \"$_stage/Telegram/Updater\"\n"
+            "tar -cJf \"$_dest\" -C \"$_stage\" Telegram\n"
+            "exit 0\n",
+            (const char *)NULL));
     osr_sb_env(&sb, "TGVER", "7.0.9");
 
     build("provide_telegram");
@@ -279,43 +285,46 @@ int main(void) {
     osr_sb_real(&sb, "unzip");
     osr_sb_stub_body(
         &sb, "curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "_dest=; _head=; _prev=\n"
-        "for _a in \"$@\"; do\n"
-        "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
-        "  case \"$_a\" in -I|--head) _head=1 ;; esac\n"
-        "  _prev=$_a\n"
-        "done\n"
-        "if [ -n \"$_head\" ]; then\n"
-        "  printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 509841799\\r\\n\\r\\n'\n"
-        "  exit 0\n"
-        "fi\n"
-        "if [ -z \"$_dest\" ]; then\n"
-        /* The page links several artifacts; only the Linux/other-platforms zip
-         * is the one this builder may pick. */
-        "  printf '<a href=\"https://download.oracle.com/otn_software/java/sqldeveloper/"
-        "sqldeveloper-%s-x64.exe\">Windows</a>\\n' \"$SDVER\"\n"
-        "  printf '<a href=\"https://download.oracle.com/otn_software/java/sqldeveloper/"
-        "sqldeveloper-%s-no-jre.zip\">Other Platforms</a>\\n' \"$SDVER\"\n"
-        "  exit 0\n"
-        "fi\n"
-        "_stage=$TMPROOT/fake; rm -rf \"$_stage\"\n"
-        "mkdir -p \"$_stage/sqldeveloper/sqldeveloper/bin\"\n"
-        "printf 'VER_FULL=%s\\n' \"$SDVER\" "
-        ">\"$_stage/sqldeveloper/sqldeveloper/bin/version.properties\"\n"
-        "printf '# SetJavaHome /path/jdk\\nAddVMOption -Xmx2048M\\n' "
-        ">\"$_stage/sqldeveloper/sqldeveloper/bin/jdk.conf\"\n"
-        /* The conf the launcher actually reads: the jdk.conf beside it is in
-         * nobody's include chain. */
-        "printf 'IncludeConfFile ../../ide/bin/ide.conf\\n"
-        "AddVMOption -Dprism.allowhidpi=false\\n' "
-        ">\"$_stage/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf\"\n"
-        "printf '#!/bin/bash\\n' >\"$_stage/sqldeveloper/sqldeveloper.sh\"\n"
-        "printf '#!/bin/bash\\n' "
-        ">\"$_stage/sqldeveloper/sqldeveloper/bin/sqldeveloper\"\n"
-        ": >\"$_stage/sqldeveloper/icon.png\"\n"
-        "( cd \"$_stage\" && zip -qr \"$_dest\" sqldeveloper )\n"
-        "exit 0\n");
+        osr_sb_cat(
+            &sb,
+            "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dest=; _head=; _prev=\n"
+            "for _a in \"$@\"; do\n"
+            "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
+            "  case \"$_a\" in -I|--head) _head=1 ;; esac\n"
+            "  _prev=$_a\n"
+            "done\n"
+            "if [ -n \"$_head\" ]; then\n"
+            "  printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 509841799\\r\\n\\r\\n'\n"
+            "  exit 0\n"
+            "fi\n"
+            "if [ -z \"$_dest\" ]; then\n"
+            /* The page links several artifacts; only the Linux/other-platforms
+             * zip is the one this builder may pick. */
+            "  printf '<a href=\"https://download.oracle.com/otn_software/java/sqldeveloper/"
+            "sqldeveloper-%s-x64.exe\">Windows</a>\\n' \"$SDVER\"\n",
+            "  printf '<a href=\"https://download.oracle.com/otn_software/java/sqldeveloper/"
+            "sqldeveloper-%s-no-jre.zip\">Other Platforms</a>\\n' \"$SDVER\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "_stage=$TMPROOT/fake; rm -rf \"$_stage\"\n"
+            "mkdir -p \"$_stage/sqldeveloper/sqldeveloper/bin\"\n"
+            "printf 'VER_FULL=%s\\n' \"$SDVER\" "
+            ">\"$_stage/sqldeveloper/sqldeveloper/bin/version.properties\"\n"
+            "printf '# SetJavaHome /path/jdk\\nAddVMOption -Xmx2048M\\n' "
+            ">\"$_stage/sqldeveloper/sqldeveloper/bin/jdk.conf\"\n",
+            /* The conf the launcher actually reads: the jdk.conf beside it is
+             * in nobody's include chain. */
+            "printf 'IncludeConfFile ../../ide/bin/ide.conf\\n"
+            "AddVMOption -Dprism.allowhidpi=false\\n' "
+            ">\"$_stage/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf\"\n"
+            "printf '#!/bin/bash\\n' >\"$_stage/sqldeveloper/sqldeveloper.sh\"\n"
+            "printf '#!/bin/bash\\n' "
+            ">\"$_stage/sqldeveloper/sqldeveloper/bin/sqldeveloper\"\n"
+            ": >\"$_stage/sqldeveloper/icon.png\"\n"
+            "( cd \"$_stage\" && zip -qr \"$_dest\" sqldeveloper )\n"
+            "exit 0\n",
+            (const char *)NULL));
     osr_sb_env(&sb, "SDVER", "26.2.0.186.2220");
 
     /* Two per-user confs left behind by an earlier install. The launcher reads
@@ -649,22 +658,25 @@ int main(void) {
         0755);
     osr_sb_stub_body(
         &sb, "curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "case \"$1\" in\n"
-        "  -fsSLI) printf 'HTTP/1.1 302 Found\\r\\nLocation: https://download-installer.cdn.mozilla.net/"
-        "pub/thunderbird/releases/%s/linux-x86_64/en-US/thunderbird-%s.tar.xz\\r\\n\\r\\n' "
-        "\"$TBVER\" \"$TBVER\" ;;\n"
-        "  -fsSL)\n"
-        "    if [ \"$TB_BROKEN\" = 1 ]; then printf bogus >\"$3\"; exit 0; fi\n"
-        "    stage=$TMPROOT/fake-tb; rm -rf \"$stage\"; mkdir -p \"$stage/thunderbird\"\n"
-        "    cp \"$TMPROOT/fake-thunderbird\" \"$stage/thunderbird/thunderbird\"\n"
-        "    printf '[App]\\nVersion=%s\\n' \"$TBVER\" >\"$stage/thunderbird/application.ini\"\n"
-        "    [ \"$TBVER\" = 160.0 ] && touch \"$stage/thunderbird/obsolete\"\n"
-        "    python3 \"$OSR_ROOT/test/unit_c/fixtures/thunderbird-omni.py\" "
-        "\"$stage/thunderbird/omni.ja\" \"$TBVER\" || exit 1\n"
-        "    tar -cJf \"$3\" -C \"$stage\" thunderbird ;;\n"
-        "  *) exit 1 ;;\n"
-        "esac\n");
+        osr_sb_cat(
+            &sb,
+            "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+            "case \"$1\" in\n"
+            "  -fsSLI) printf 'HTTP/1.1 302 Found\\r\\nLocation: https://download-installer.cdn.mozilla.net/"
+            "pub/thunderbird/releases/%s/linux-x86_64/en-US/thunderbird-%s.tar.xz\\r\\n\\r\\n' "
+            "\"$TBVER\" \"$TBVER\" ;;\n"
+            "  -fsSL)\n"
+            "    if [ \"$TB_BROKEN\" = 1 ]; then printf bogus >\"$3\"; exit 0; fi\n"
+            "    stage=$TMPROOT/fake-tb; rm -rf \"$stage\"; mkdir -p \"$stage/thunderbird\"\n",
+            "    cp \"$TMPROOT/fake-thunderbird\" \"$stage/thunderbird/thunderbird\"\n"
+            "    printf '[App]\\nVersion=%s\\n' \"$TBVER\" >\"$stage/thunderbird/application.ini\"\n"
+            "    [ \"$TBVER\" = 160.0 ] && touch \"$stage/thunderbird/obsolete\"\n"
+            "    python3 \"$OSR_ROOT/test/unit_c/fixtures/thunderbird-omni.py\" "
+            "\"$stage/thunderbird/omni.ja\" \"$TBVER\" || exit 1\n"
+            "    tar -cJf \"$3\" -C \"$stage\" thunderbird ;;\n"
+            "  *) exit 1 ;;\n"
+            "esac\n",
+            (const char *)NULL));
 
     osr_sb_rm(&sb, "home");
     osr_sb_mkdir(&sb, "home");

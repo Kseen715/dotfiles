@@ -1,16 +1,15 @@
-/* modules/micro.c -- micro terminal editor + layered config. ONE copy, POSIX,
- * distro-agnostic (native everywhere).
+/* modules/micro.c -- micro terminal editor and its layered config. Native
+ * everywhere.
  *
  * Config split (§5): micro keeps everything in one settings.json and has no
  * include, so the split is by composition - the dotfiles base carries behaviour
  * and the rice fragment carries the `colorscheme` key naming the palette file
- * it also ships (compose_json_config merges the two). The colorscheme file
- * itself (theme-owned, swapped on switch §6). Named after the theme, which is
- * also what the settings.json fragment selects, so two themes' schemes coexist
- * in the same colorschemes dir.
+ * it also ships (osr_compose_json_config merges the two). The colorscheme file
+ * itself is theme-owned and swapped on switch (§6). It is named after the
+ * theme, which is also what the settings.json fragment selects, so two themes'
+ * schemes coexist in the same colorschemes dir.
  *
- * Was modules/micro.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

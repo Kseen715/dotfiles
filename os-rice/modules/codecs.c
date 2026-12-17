@@ -4,15 +4,10 @@
  * out to.
  *
  * The VA-API driver is picked from the detected GPU vendor (OSR_GPU_VENDOR, set
- * by lib/detect.sh) - installing all of them works but drags in three vendors'
+ * by lib/detect.c) - installing all of them works but drags in three vendors'
  * userspace for nothing. Verify afterwards with `vainfo` / `vdpauinfo`.
- * OSR_GPU_VENDOR is a space-separated vendor list ("Intel NVIDIA" on a hybrid
- * laptop), so iterate rather than match one value (mirrors
- * modules/gpu-drivers.sh). shellcheck disable=SC2086  # intentional word-split
- * into a package list
  *
- * Was modules/codecs.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -46,7 +41,8 @@ int osrm_codecs(void) {
         Str word;
         const char *p = vendors;
         str_init(&word);
-        while (*p != '\0') {
+        /* Room for two more names and the NULL; a longer list is ignored. */
+        while (*p != '\0' && n + 3 <= sizeof(hw) / sizeof(hw[0])) {
             str_reset(&word);
             while (is_space(*p)) p++;
             while (*p != '\0' && !is_space(*p)) str_addc(&word, *p++);

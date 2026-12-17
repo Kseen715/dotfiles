@@ -110,8 +110,7 @@ int osrm_autoscroll(void) {
             "no browser profile or launcher found - middle-click autoscroll "
             "is not applied anywhere (install a browser, launch it once, "
             "then rerun this module)");
-    /* An already-running browser reads neither its launcher nor user.js again.
-     */
+    /* A running browser reads neither its launcher nor user.js again. */
     osr_warn("restart the browser for middle-click autoscroll to take effect");
     return 1;
 }

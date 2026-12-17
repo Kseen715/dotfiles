@@ -201,9 +201,8 @@ static int detect_rapl(PwrMeter *m) {
  * Not just `power1_input`. The hwmon ABI defines both `powerN_input` (the
  * instantaneous reading) and `powerN_average` (the chip's own averaging
  * window), and which one a driver publishes is the driver's choice -- several
- * super-I/O and BMC chips offer only the average. Looking for one name was
- * enough on the desks this was written on and reports nothing on a board that
- * made the other choice.
+ * super-I/O and BMC chips offer only the average. Looking for one name
+ * reports nothing on a board that made the other choice.
  *
  * The index is scanned too: on a board with several rails the CPU one is not
  * reliably first, and a partial reading beats no reading. Nothing here can
@@ -359,9 +358,9 @@ int pwr_detect(PwrMeter *m) {
  *
  * pwr_detect stops at the first source that answers and leaves one explanation
  * behind, which on a machine where nothing answers is simply whichever probe
- * ran last. A laptop on AC therefore reported "battery not discharging" and
- * never mentioned that it also has no RAPL and no hwmon rail -- three
- * different facts, one of which was actionable, and the wrong one shown. */
+ * ran last. A laptop on AC would report "battery not discharging" and never
+ * mention that it also has no RAPL and no hwmon rail -- three different
+ * facts, one of which is actionable, and the wrong one shown. */
 void pwr_probe_report(Str *out) {
     PwrMeter m;
     struct {

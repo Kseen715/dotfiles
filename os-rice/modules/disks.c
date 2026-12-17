@@ -1,5 +1,5 @@
 /* modules/disks.c -- filesystems, partitioning and disk health (i3-sugg §7.6).
- * The mount/automount side is modules/gvfs.sh; this is what you need for the
+ * The mount/automount side is modules/gvfs.c; this is what you need for the
  * disks themselves: the drivers that let a foreign filesystem mount at all, and
  * the tools to look at what is on them.
  *
@@ -7,8 +7,7 @@
  * in a Windows-formatted drive fails with a bare "unknown filesystem type", and
  * udisks gives no hint that a userspace helper is what is missing.
  *
- * Was modules/disks.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

@@ -4,9 +4,9 @@
  * toolchain's version in the form the prompt renders -- `osrvv c` ->
  * "v15.2.0-gcc v20.1.0-clang". This module is its build: one cc invocation
  * onto PATH, on either system. See osrvv/osrvv.c's header for why the probe is
- * a program and not the `command = "... | sed ..."` one-liners it replaced
- * (starship runs those through `sh -c` on POSIX and `cmd /C` on Windows, so no
- * one string served both and the Windows prompt showed no versions at all).
+ * a program and not a `command = "... | sed ..."` one-liner (starship runs
+ * those through `sh -c` on POSIX and `cmd /C` on Windows, so no one string
+ * serves both).
  *
  * A MODULE OF ITS OWN, and called from modules/starship.c rather than listed
  * before it: starship.toml is what runs osrvv, so a starship install that
@@ -25,7 +25,7 @@
  *
  * Rebuilt on every run: it is one cc invocation, and it keeps the binary in
  * step with edits to osrvv.c. A box with no C compiler is not an error -- the
- * prompt just shows no versions there, which is what it showed before.
+ * prompt just shows no versions there.
  *
  * C89.
  */

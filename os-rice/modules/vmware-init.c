@@ -1,9 +1,6 @@
 /* modules/vmware-init.c -- VMware guest tools + driver, only under a VMware
- * hypervisor. POSIX port of .../modules/vmware-init.sh, keyed on OSR_VIRT from
- * detect.sh. Hardware/VM-dependent (§9). Arch-only.
- *
- * Was modules/vmware-init.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * hypervisor, keyed on OSR_VIRT. Hardware/VM-dependent (§9). Arch-only.
+ * POSIX, C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

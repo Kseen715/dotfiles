@@ -1,11 +1,6 @@
 /* modules/wezterm.c -- WezTerm: package, the Nerd Font its glyphs need, the
  * dotfiles-owned .wezterm.lua, and the theme-owned palette.
  *
- * ONE FUNCTION. What used to be two -- a port of wezterm.ps1 above an #ifdef
- * and a port of wezterm.sh below it -- is one body, because the two were
- * already doing the same four things in the same order and only spelled them
- * differently.
- *
  * WHERE THE PACKAGE COMES FROM is the map's business, not this file's, and the
  * two maps say different things on purpose. Every POSIX target builds WezTerm
  * from source (lib/pkgmap/any.map -> source:provide_wezterm, upstream's
@@ -44,7 +39,7 @@ static int nerd_font(void *ctx) {
 int osrm_wezterm(void) {
     /* unzip and fontconfig are the font install's own dependencies on POSIX;
      * on Windows the font goes through a package manager that brings its own,
-     * and the map has no row for either -- so the list is trimmed there rather
+     * and the map has no row for either, so the list is trimmed there rather
      * than asking for two packages that do not exist. */
 #ifndef _WIN32
     static const char *const pkgs[] = { "wezterm", "unzip", "fontconfig",
@@ -52,7 +47,7 @@ int osrm_wezterm(void) {
 #else
     static const char *const pkgs[] = { "wezterm", NULL };
 #endif
-    Str src, dst;
+    Str dst;
     int ok;
 
     ok = osr_pkg_install_step("Installing WezTerm", pkgs);
@@ -60,26 +55,19 @@ int osrm_wezterm(void) {
                   (void *)"JetBrainsMono")
          && ok;
 
-    str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/wezterm/.wezterm.lua",
-              (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.wezterm.lua", (const char *)NULL);
-    if (file_exists(str_text(&src)))
-        ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
+    ok = osr_install_dotfile("wezterm/.wezterm.lua", ".wezterm.lua") && ok;
 
-    /* Palette. The theme's version wins; the dotfiles default covers a theme
-     * that ships none. In --module mode OSR_THEME_DIR is whatever the theme
-     * picker resolved (section 6). */
-    str_setz(&dst, osr_mod_home(), "/.config/wezterm/colors/osr-rice.toml",
-             (const char *)NULL);
+    /* In --module mode OSR_THEME_DIR is whatever the theme picker resolved
+     * (section 6). */
+    str_init(&dst);
+    str_addzz(&dst, osr_mod_home(), "/.config/wezterm/colors/osr-rice.toml",
+              (const char *)NULL);
     if (!osr_install_theme_layer("wezterm", "wezterm-theme.toml",
-                                 str_text(&dst))) {
-        str_setz(&src, osr_mod_dotfiles(), "/wezterm/wezterm-theme.toml",
-                 (const char *)NULL);
-        if (file_exists(str_text(&src)))
-            ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
-    }
-    str_freev(&src, &dst, (Str *)NULL);
+                                 str_text(&dst)))
+        ok = osr_install_dotfile("wezterm/wezterm-theme.toml",
+                                 ".config/wezterm/colors/osr-rice.toml")
+             && ok;
+    str_free(&dst);
 
     if (ok) osr_successf("wezterm: themed as '%s'", osr_mod_theme());
     return ok;

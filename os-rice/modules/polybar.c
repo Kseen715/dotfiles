@@ -7,12 +7,13 @@
  * brightnessctl (backlight), lm_sensors (temps), gsimplecal (date popup). They
  * are listed here rather than in the config so a missing binary is an install
  * error, not a silently blank module.
- * Module helper scripts. The custom/script modules in modules.ini name these by
- * absolute path, so a bar whose scripts did not land shows empty modules rather
- * than an error - install them with the config, not separately.
  *
- * Was modules/polybar.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * The custom/script modules in modules.ini name their helper scripts by
+ * absolute path, so a bar whose scripts did not land shows empty modules
+ * rather than an error: the scripts are installed with the config, not
+ * separately.
+ *
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

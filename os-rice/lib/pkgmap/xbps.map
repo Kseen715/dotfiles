@@ -11,8 +11,8 @@
 # opt-in and off on a stock install, and os-rice does not turn them on. A name
 # that exists ONLY in nonfree/multilib is therefore missing as far as a rice is
 # concerned and needs a row pointing at a free equivalent in `current` (see
-# `unrar` at the bottom) or no row at all (lib32-libnm, in any.map). Validating
-# a row against the nonfree index is how `unrar` shipped broken.
+# `unrar` at the bottom) or no row at all (lib32-libnm, in any.map). Check a
+# row against `current`, never against the nonfree index.
 
 build = base-devel
 dev-headers = openssl-devel pkgconf
@@ -20,7 +20,7 @@ gh = github-cli
 serie = cargo:serie          # no native serie on Void
 
 # chafa is native and current on Void (rolling, 1.18.x) - no method row. Build
-# deps only, for the provide_chafa repair path in modules/yazi.sh.
+# deps only, for the provide_chafa repair path in modules/yazi.c.
 chafa-build-deps = glib-devel freetype-devel libjpeg-turbo-devel libwebp-devel tiff-devel pkg-config
 
 # Überzug++ is in no Void repo (repology): source build only. See apt.map. Hard
@@ -88,21 +88,21 @@ gtk-dark-theme = gnome-themes-extra gtk-engine-murrine
 # --- not packaged: provider rows ---------------------------------------------
 # xidlehook (the --not-when-audio idle daemon) has no Void package. This row
 # makes `xidlehook` installable, but it needs a Rust toolchain, so list `rust`
-# BEFORE it in a rice (§4) - which the i3 rices do. modules/i3lock.sh takes this
+# BEFORE it in a rice (§4) - which the i3 rices do. modules/i3lock.c takes this
 # route when cargo is present and falls back to the packaged xautolock when it
 # is not; xautolock cannot honour audio/fullscreen inhibits, so this is the
 # preferred one, not the exotic one.
 xidlehook = cargo:xidlehook
 
-# --- existing modules that assumed Arch names --------------------------------
-# modules/networkmanager.sh installs `networkmanager libnm lib32-libnm`. `libnm`
+# --- modules that use Arch names ---------------------------------------------
+# modules/networkmanager.c installs `networkmanager libnm lib32-libnm`. `libnm`
 # passes through (it is a real NetworkManager subpackage here). `lib32-libnm`
 # does NOT get a row: Void's libnm-32bit lives in the *multilib* repo, which is
-# opt-in (void-repo-multilib) and off on a stock install, so mapping it made
+# opt-in (void-repo-multilib) and off on a stock install, so mapping it makes
 # every NetworkManager install fail with "libnm-32bit not found". any.map skips
 # it instead - nothing in these rices is a 32-bit binary that links libnm.
 networkmanager = NetworkManager
-# modules/telegram.sh pulls the WebKit runtime for its built-in browser view.
+# modules/telegram.c pulls the WebKit runtime for its built-in browser view.
 webkit2gtk-4.1 = libwebkit2gtk41
 
 # --- input, power, apps (the second i3 desktop pass) --------------------------
@@ -113,11 +113,11 @@ fancontrol = lm_sensors
 libldac = ldacBT
 
 # Void drops the API version from glib's package name; the `gsettings` binary
-# modules/evolution.sh drives lives in it, same as Arch's glib2. `dconf` and the
+# modules/evolution.c drives lives in it, same as Arch's glib2. `dconf` and the
 # evolution trio keep their upstream names and need no rows.
 glib2 = glib
 
-# --- yandex-browser (modules/yandex-browser.sh) -------------------------------
+# --- yandex-browser (modules/yandex-browser.c) -------------------------------
 # Void packages no Yandex Browser (it is proprietary; not in the repo, not in
 # void-packages/nonfree), and the vendor ships deb + rpm only. The builder
 # unpacks the official .deb, so the shared-library closure the deb would have
@@ -136,7 +136,7 @@ xidlehook-build-deps = libxcb-devel xcb-util-devel pulseaudio-devel pkg-config
 # Void's `unrar` is the nonfree upstream binary and lives in void-repo-nonfree,
 # which is opt-in and off on a stock install - the same reason lib32-libnm gets
 # no row above. `unar` (The Unarchiver) is in `current`, is what both archive
-# GUIs modules/archives.sh installs (xarchiver, file-roller) probe for as their
+# GUIs modules/archives.c installs (xarchiver, file-roller) probe for as their
 # free RAR backend, and ships lsar alongside it. Same call apt.map makes with
 # unrar-free: take the free extractor rather than turn on a nonfree repo behind
 # the user's back.
@@ -192,11 +192,11 @@ lib32-libva-intel-driver =
 amd-ucode = linux-firmware-amd
 # Intel's microcode blob is redistributable-but-nonfree and lives in
 # void-repo-nonfree, which is opt-in and off on a stock install (see the header).
-# The row is here anyway, unlike every other nonfree package: modules/
-# cpu-microcodes.c enables that repo itself, announcing it and honouring
-# OSR_MICROCODE_NONFREE=0, so the name resolves by the time it is installed. The
-# map's rule is unchanged - nothing here turns a repo on; the module does, where
-# it can be declined.
+# The row is here anyway, unlike every other nonfree package:
+# modules/cpu-microcodes.c enables that repo itself, announcing it and
+# honouring OSR_MICROCODE_NONFREE=0, so the name resolves by the time it is
+# installed. The map's rule is unchanged - nothing here turns a repo on; the
+# module does, where it can be declined.
 intel-ucode = intel-ucode
 
 # --- GPaste (modules/gpaste.c) ------------------------------------------------

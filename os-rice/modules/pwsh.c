@@ -15,8 +15,7 @@
  * THE PROFILE PATH IS ASKED OF pwsh ITSELF, never assembled from
  * %USERPROFILE%\Documents. A redirected or OneDrive-moved Documents folder
  * makes those two disagree, and the failure is silent: the file lands
- * somewhere real, and the shell reads a different real file. Port of
- * pwsh.ps1's Resolve-PwshProfilePath, which asked for the same reason.
+ * somewhere real, and the shell reads a different real file.
  *
  * C89.
  */

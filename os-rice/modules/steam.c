@@ -1,11 +1,8 @@
 /* modules/steam.c -- Steam (native, from the [multilib] repo - enable it with
- * the pacman-multilib module first). POSIX port of .../apps/steam.sh. Adds the
- * Wayland-scaling env var to the user's .bashrc (idempotent via ensure_line)
- * and, when systemd-resolved is in use, the resolv.conf symlink Steam expects.
- * systemd-resolved stub symlink (real-host concern; guarded + idempotent).
- *
- * Was modules/steam.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * the pacman-multilib module first). POSIX, C89. Adds the Wayland-scaling env
+ * var to the user's .bashrc (idempotent via ensure_line) and, when
+ * systemd-resolved is in use, the resolv.conf stub symlink Steam expects
+ * (a real-host concern; guarded + idempotent).
  */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L

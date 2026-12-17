@@ -40,12 +40,19 @@
 #ifndef OSR_BENCH_H
 #define OSR_BENCH_H
 
+#include <float.h>
+
 #include "../common.h"
 
 #define BENCH_PATH_MAX        256
 #define BENCH_LABEL           16
 #define BENCH_TEXT_MAX        160
 #define BENCH_DEFAULT_SECONDS 20
+
+/* BENCH_NUM_MAX -- a buffer any double fits in through "%.2f" or fewer
+ * decimals, with room for a short label: C89 has no snprintf, and a value
+ * parsed from a tool's output can be as large as DBL_MAX. */
+#define BENCH_NUM_MAX (DBL_MAX_10_EXP + 32)
 
 /* --- shared helpers (lib/bench/util.c) ------------------------------------
  *

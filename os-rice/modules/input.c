@@ -1,23 +1,21 @@
 /* modules/input.c -- pointer, keyboard and remapping (i3-sugg §5). The X server
- * and xkb data come from modules/xorg.sh; this is the layer on top of them:
+ * and xkb data come from modules/xorg.c; this is the layer on top of them:
  * gestures, dual-role keys, numlock, per-window layout.
  *
- * libinput-gestures  three/four-finger swipes -> i3 workspace switching
- * xcape              tap Ctrl for Escape, hold it for Ctrl (X11-level)
- * keyd               the same idea at the kernel level, so it also works in a
- * TTY, in games that grab the keyboard, and under Wayland
- * kbdd               remembers the keyboard layout per window
- * numlockx           numlock on at session start (X has no BIOS state)
+ *   libinput-gestures  three/four-finger swipes -> i3 workspace switching
+ *   xcape              tap Ctrl for Escape, hold it for Ctrl (X11-level)
+ *   keyd               the same idea at the kernel level, so it also works in
+ *                      a TTY, in games that grab the keyboard, and under
+ *                      Wayland
+ *   kbdd               remembers the keyboard layout per window
+ *   numlockx           numlock on at session start (X has no BIOS state)
  *
  * Deliberately NOT installed: `interception-tools` and `kmonad` are the other
  * two kernel-level remappers, and running two of them at once fights over the
  * same evdev grabs. Pick one - `osr module input` gives you keyd; swap it here
  * if you prefer another. `fusuma` is Ruby-gem-only and is not packaged on Void.
- * libinput-gestures needs the user in the `input` group to read /dev/input.
- * keyd is a system daemon with a root-owned config; seeded once, then yours.
  *
- * Was modules/input.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -37,7 +35,7 @@ int osrm_input(void) {
                                         "kbdd",
                                         "numlockx",
                                         NULL };
-    Str src, dst, groups;
+    Str src, groups;
     char *argv[5];
     int ok;
 
@@ -79,33 +77,22 @@ int osrm_input(void) {
         }
     }
 
-    str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/input/libinput-gestures.conf",
-              (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/libinput-gestures.conf",
-              (const char *)NULL);
-    if (file_exists(str_text(&src)))
-        ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
+    ok = osr_install_dotfile("input/libinput-gestures.conf",
+                             ".config/libinput-gestures.conf")
+         && ok;
 
-    /* keyd's config is SEEDED, not owned: it remaps keys, and a user who has
-     * edited it must not have that overwritten by a rerun. */
-    str_setz(&src, osr_mod_dotfiles(), "/input/keyd-default.conf",
-             (const char *)NULL);
+    /* keyd is a system daemon with a root-owned config. It is SEEDED, not
+     * owned: it remaps keys, and a user who has edited it must not have that
+     * overwritten by a rerun. */
+    str_init(&src);
+    str_addzz(&src, osr_mod_dotfiles(), "/input/keyd-default.conf",
+              (const char *)NULL);
     if (!file_exists("/etc/keyd/default.conf") && file_exists(str_text(&src))) {
         osr_info("seeding /etc/keyd/default.conf");
-        argv[0] = (char *)"mkdir";
-        argv[1] = (char *)"-p";
-        argv[2] = (char *)"/etc/keyd";
-        argv[3] = NULL;
-        (void)osr_run_root(argv);
-        argv[0] = (char *)"cp";
-        argv[1] = (char *)"-f";
-        argv[2] = src.p;
-        argv[3] = (char *)"/etc/keyd/default.conf";
-        argv[4] = NULL;
-        (void)osr_run_root(argv);
+        (void)osr_mkdir_p_root("/etc/keyd");
+        (void)osr_cp(str_text(&src), "/etc/keyd/default.conf", 1);
     }
-    str_freev(&src, &dst, (Str *)NULL);
+    str_free(&src);
 
     if (!osr_service_enable("keyd"))
         osr_warn("could not enable keyd (needs a real init)");

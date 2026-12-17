@@ -6,7 +6,7 @@
  * /opt/datagrip with a /usr/local/bin/datagrip launcher and a menu entry using
  * the icon out of the tarball itself.
  *
- * Why this calls provide_datagrip directly instead of `pkg_install datagrip`:
+ * Why this calls provide_datagrip directly instead of `osr_pkg_install`:
  * the source: provider's idempotency probe is `command -v datagrip` (§4), which
  * is satisfied by ANY installed version - so a rice listing `datagrip` installs
  * it once and then skips forever. An IDE that ships a new build every few weeks
@@ -29,8 +29,7 @@
  * per-user and interactive (JetBrains Account or an activation code), so the
  * first launch will ask; nothing here can pre-seed it.
  *
- * Was modules/datagrip.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

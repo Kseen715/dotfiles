@@ -1,5 +1,4 @@
-/* modules/yandex-browser.c -- Yandex Browser + a low-RAM flags layer. ONE copy,
- * POSIX.
+/* modules/yandex-browser.c -- Yandex Browser + a low-RAM flags layer. POSIX.
  *
  * Install route by target (§1, all of it in pkgmap):
  *   pacman  aur:yandex-browser
@@ -22,17 +21,16 @@
  * from the menu/rofi/a mailto handler, i.e. every normal launch. Typing
  * `yandex-browser` in a terminal bypasses the .desktop entry and gets defaults.
  *
- * Was modules/yandex-browser.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
 #include "../lib/config.h"
 #include <stddef.h>
 
-/* flatten_flags -- the sh module's sed/tr pipeline: one switch per line with
- * `#` comments, the comments dropped, the lines joined, runs of spaces squeezed
- * and the ends trimmed -- a single argument string. */
+/* flatten_flags -- flags.conf has one switch per line with `#` comments; the
+ * browser wants a single argument string: comments dropped, lines joined,
+ * runs of spaces squeezed and the ends trimmed. */
 static void flatten_flags(Str *out, const char *text, size_t len) {
     Str joined;
     const char *p;
@@ -41,13 +39,12 @@ static void flatten_flags(Str *out, const char *text, size_t len) {
 
     str_init(&joined);
     for (i = 0; i < len; i++) {
-        if (text[i] == '#') { /* to the end of that line */
+        if (text[i] == '#') {
             while (i < len && text[i] != '\n') i++;
             if (i >= len) break;
         }
         str_addc(&joined, text[i] == '\n' ? ' ' : text[i]);
     }
-    /* tr -s ' ': runs of spaces collapse; then the ends are trimmed. */
     p = str_text(&joined);
     for (i = 0; p[i] != '\0'; i++) {
         if (p[i] == ' ') {
@@ -83,13 +80,13 @@ int osrm_yandex_browser(void) {
     flatten_flags(&flags, buf, len);
     free(buf);
 
-    /* Two entries ship with the deb under different names -- the reverse-DNS
+    /* Two entries ship with the deb under different names: the reverse-DNS
      * ru.yandex.desktop.browser.desktop and the plain yandex-browser.desktop
      * (the one that is the http handler). Both exec the same binary and both
      * get the flags: which one a launcher picks is not ours to predict.
      *
      * The browser is installed either way, but without a launcher nothing
-     * carries the flags -- say so instead of leaving the tuning silently
+     * carries the flags, so say so instead of leaving the tuning silently
      * unapplied. */
     if (osr_desktop_add_flags("yandex-browser", "*yandex*browser*.desktop",
                               str_text(&flags))

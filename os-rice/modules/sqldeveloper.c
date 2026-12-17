@@ -16,13 +16,13 @@
  * because on Debian and Ubuntu the `java` on PATH stays whatever
  * update-alternatives already pointed at.
  *
- * Why this calls provide_sqldeveloper directly instead of
- * `pkg_install sqldeveloper`: the source: provider's idempotency probe is
+ * Why this calls provide_sqldeveloper directly instead of installing a
+ * sqldeveloper package: the source: provider's idempotency probe is
  * `command -v sqldeveloper` (§4), which any installed version satisfies, so a
- * rice listing it would install once and skip forever. The builder compares the
- * installed tree's sqldeveloper/bin/version.properties against the version on
- * the download page, which makes `osr module sqldeveloper` the upgrade path --
- * same shape as modules/datagrip.c.
+ * rice listing it would install once and skip forever. The builder compares
+ * the installed tree's sqldeveloper/bin/version.properties against the
+ * version on the download page, which makes `osr module sqldeveloper` the
+ * upgrade path, the same shape as modules/datagrip.c.
  *
  * Settings are deliberately not layered here (§5): SQL Developer keeps its
  * config and its connection definitions under ~/.sqldeveloper/, which is user

@@ -7,8 +7,7 @@
  * explicitly rather than relying on geoclue, which needs a D-Bus provider that
  * i3 does not run.
  *
- * Was modules/redshift.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -17,17 +16,10 @@
 
 int osrm_redshift(void) {
     static const char *const pkgs[] = { "redshift", NULL };
-    Str src, dst;
     int ok;
 
     ok = osr_pkg_install_step("Installing redshift", pkgs);
-    str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/redshift/redshift.conf",
-              (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/redshift.conf",
-              (const char *)NULL);
-    if (file_exists(str_text(&src)))
-        ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
-    str_freev(&src, &dst, (Str *)NULL);
-    return ok;
+    return osr_install_dotfile("redshift/redshift.conf",
+                               ".config/redshift.conf")
+           && ok;
 }

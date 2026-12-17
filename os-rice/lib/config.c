@@ -1,5 +1,5 @@
-/* lib/config.c -- lib/config.sh's layering, composing and version-adapting
- * half. See lib/config.h.
+/* lib/config.c -- layering, composing, version-adapting and the wallpaper.
+ * See lib/config.h.
  *
  * Two shapes repeat here and are worth naming once:
  *
@@ -25,10 +25,10 @@
 #include <windows.h>
 /* <io.h> for the descriptor shuffle in osr_choose_wallpaper, under the names
  * the Microsoft runtime publishes them by: dup/dup2/close are POSIX spellings
- * that MSVC declares nowhere (mingw does, which is why only the cl leg
- * noticed). Aliased rather than spelled at the call site, because what the
- * three lines there are doing -- redirect this function's stdout to stderr for
- * the duration -- reads worse in underscores. */
+ * that MSVC declares nowhere (mingw does). Aliased rather than spelled at the
+ * call site, because what the three lines there are doing -- redirect this
+ * function's stdout to stderr for the duration -- reads worse in
+ * underscores. */
 #include <io.h>
 #define dup   _dup
 #define dup2  _dup2
@@ -45,17 +45,15 @@
 #include "gnome.h"
 #include "module.h"
 
-/* --- local plumbing --------------------------------------------------------
- */
+/* --- local plumbing ------------------------------------------------------ */
 
 static const char *tmp_root(void) {
     const char *t = env_str("TMPDIR", "/tmp");
     return *t != '\0' ? t : "/tmp";
 }
 
-/* tmp_path -- "${TMPDIR:-/tmp}/<stem>$$<suffix>", the name lib/config.sh built
- * for its own temporaries. Same shape on purpose: a leftover from a killed run
- * is recognizable as ours either way. */
+/* tmp_path -- "${TMPDIR:-/tmp}/<stem><pid><suffix>", so a leftover from a
+ * killed run is recognizable as os-rice's. */
 static void tmp_path(Str *out, const char *stem, const char *suffix) {
     str_setz(out, tmp_root(), "/", stem, (const char *)NULL);
     str_addl(out, osr_pid());
@@ -89,18 +87,6 @@ static int write_file(const char *path, const char *text, size_t len) {
     return ok;
 }
 
-/* user_cp -- `as_user cp [-rf] <src> <dst>`. */
-static int user_cp(const char *src, const char *dst, int recursive) {
-    char *argv[5];
-    argv[0] = (char *)"cp";
-    argv[1] = (char *)(recursive ? "-rf" : "-f");
-    argv[2] = (char *)src;
-    argv[3] = (char *)dst;
-    argv[4] = NULL;
-    return osr_run_user(argv) == 0;
-}
-
-/* mkdir_parent -- `as_user mkdir -p "$(dirname "$path")"`. */
 static void mkdir_parent(const char *path) {
     Str dir;
     str_init(&dir);
@@ -109,9 +95,9 @@ static void mkdir_parent(const char *path) {
     str_free(&dir);
 }
 
-/* install_transformed -- write text to a temporary and install it, which is
- * every `sed ... >"$tmp"; backup_copy "$tmp" "$dst"; rm -f "$tmp"` in
- * lib/config.sh. */
+/* install_transformed -- write text to a temporary and install that through
+ * osr_install_file, so a transformed file gets the same once-only .bak and
+ * content-equal skip as a copied one. */
 static int install_transformed(const char *stem, const char *suffix,
                                const Str *text, const char *dst) {
     Str tmp;
@@ -119,10 +105,8 @@ static int install_transformed(const char *stem, const char *suffix,
 
     str_init(&tmp);
     tmp_path(&tmp, stem, suffix);
-    if (!write_file(str_text(&tmp), str_text(text), text->len)) {
-        str_free(&tmp);
+    if (!write_file(str_text(&tmp), str_text(text), text->len))
         osr_die("could not write %s", str_text(&tmp));
-    }
     ok = osr_install_file(str_text(&tmp), dst);
     remove(str_text(&tmp));
     str_free(&tmp);
@@ -156,22 +140,21 @@ static void tool_version(Str *out, const char *tool) {
     str_free(&raw);
 }
 
-/* line_is -- does this line equal that text exactly (a sed `^...$` match). */
+/* line_is -- does this line equal that text exactly. */
 static int line_is(const Line *l, const char *text) {
     size_t n = strlen(text);
     return l->len == n && memcmp(l->start, text, n) == 0;
 }
 
-/* --- seeded layers ---------------------------------------------------------
- */
+/* --- seeded layers ------------------------------------------------------- */
 
 int osr_seed_once(const char *src, const char *dst) {
-    if (osr_path_taken(dst)) { /* `[ -e ]`: a dangling symlink counts */
+    if (osr_path_taken(dst)) { /* a dangling symlink counts */
         osr_infof("keeping existing %s (seeded once)", dst);
         return 1;
     }
     mkdir_parent(dst);
-    return user_cp(src, dst, 0);
+    return osr_cp(src, dst, 0);
 }
 
 int osr_seed_empty(const char *dst) {
@@ -185,8 +168,7 @@ int osr_seed_empty(const char *dst) {
     return osr_run_user(argv) == 0;
 }
 
-/* --- owned blocks ----------------------------------------------------------
- */
+/* --- owned blocks -------------------------------------------------------- */
 
 void osr_compose_block(Str *out, const char *path, const char *name,
                        const char *body) {
@@ -199,8 +181,8 @@ void osr_compose_block(Str *out, const char *path, const char *name,
     str_init(&end);
     str_addzz(&end, "# <<< os-rice:", name, " <<<", (const char *)NULL);
 
-    /* `_eb_body=$(cat)` -- the command substitution ate the trailing newlines,
-     * and the writer below puts exactly one back. */
+    /* The body's trailing newlines are dropped and the writer below puts
+     * exactly one back, whatever the caller's body ended with. */
     str_init(&text);
     str_addz(&text, body);
     str_trim_trailing(&text, '\n');
@@ -211,11 +193,10 @@ void osr_compose_block(Str *out, const char *path, const char *name,
         Line line;
         int has_marker = 0;
         size_t i;
-        /* `grep -qF "$_eb_begin"` -- a SUBSTRING search, deliberately not the
-         * exact-line test the rewrite uses. The two disagree on a file whose
-         * last line had no newline when the block was first appended, and
-         * reproducing that disagreement is the point: what the sh version
-         * produced there is what is on disk today. */
+        /* A SUBSTRING search, deliberately not the exact-line test the
+         * rewrite uses. The two disagree on a file whose last line had no
+         * newline when the block was first appended, and files already on
+         * disk were written with exactly this pair of tests. */
         for (i = 0; i + begin.len <= len && !has_marker; i++) {
             if (memcmp(buf + i, str_text(&begin), begin.len) == 0)
                 has_marker = 1;
@@ -273,7 +254,7 @@ int osr_ensure_block(const char *path, const char *name, const char *body) {
         str_freev(&out, &tmp, (Str *)NULL);
         return 0;
     }
-    ok = user_cp(str_text(&tmp), path, 0);
+    ok = osr_cp(str_text(&tmp), path, 0);
     remove(str_text(&tmp));
     str_freev(&out, &tmp, (Str *)NULL);
     return ok;
@@ -320,13 +301,12 @@ int osr_install_xprofile_loader(const char *dir, const char *xprofile) {
     return ok;
 }
 
-/* --- composed configs ------------------------------------------------------
- */
+/* --- composed configs ---------------------------------------------------- */
 
-/* PY_MERGE -- lib/config.sh's heredoc, byte for byte. The merge stays in
- * python3 rather than becoming C: json.dump's key order, two-space indent and
- * ensure_ascii=False are the output contract here, and reimplementing them is
- * a way to differ from the installed files, not a way to drop a dependency. */
+/* PY_MERGE -- the merge stays in python3 rather than becoming C: json.dump's
+ * key order, two-space indent and ensure_ascii=False are the output contract
+ * here, and reimplementing them is a way to differ from the installed files,
+ * not a way to drop a dependency. */
 static const char PY_MERGE[] =
     "import json, sys\n"
     "base = json.load(open(sys.argv[1]))\n"
@@ -335,14 +315,10 @@ static const char PY_MERGE[] =
     "json.dump(base, out, indent=2, ensure_ascii=False)\n"
     "out.write(\"\\n\")\n";
 
-/* py_merge -- run it over base and frag, leaving the merged JSON in out_path.
- *
- * The sh original fed the script to `python3 -` on stdin, through a heredoc.
- * That needed a fork to write into, so instead the script is written to a
- * temp file and named on the command line -- which is the same invocation
- * from python's point of view, works with no fork at all, and makes the
- * failing command something a reader can run by hand.
- */
+/* py_merge -- run PY_MERGE over base and frag, leaving the merged JSON in
+ * out_path. The script is a temp file named on the command line rather than
+ * fed on stdin: nothing has to write into a pipe, and a failing command is
+ * one a reader can run by hand. */
 static int py_merge(const char *base, const char *frag, const char *out_path) {
     Str script;
     char *argv[6];
@@ -403,8 +379,6 @@ int osr_compose_json_config(const char *base, const char *frag,
     str_init(&tmp);
     tmp_path(&tmp, "osr-json-", ".json");
     if (!py_merge(base, frag, str_text(&tmp))) {
-        /* The shell did not check either: python3 wrote nothing, and
-         * backup_copy then refused an empty/absent source. Say so instead. */
         remove(str_text(&tmp));
         str_free(&tmp);
         osr_die("compose_json_config: merging %s into %s failed", frag, base);
@@ -431,10 +405,10 @@ int osr_compose_starship_config(const char *base, const char *frag,
     }
 
     str_init(&out);
-    /* `sed '/^\[palettes\.theme\]/,$d'`: the base up to its own default palette
-     * table, which must stay LAST in the file. */
+    /* The base up to its own default palette table, which must stay LAST in
+     * the file. */
     while (next_line(bbuf, blen, &pos, &line)) {
-        /* sed's address is a PREFIX match, not a whole-line one. */
+        /* A prefix match, not a whole-line one. */
         if (line.len >= 16 && memcmp(line.start, "[palettes.theme]", 16) == 0)
             break;
         str_add(&out, line.start, line.len);
@@ -449,8 +423,7 @@ int osr_compose_starship_config(const char *base, const char *frag,
     return ok;
 }
 
-/* --- configs adapted to the installed app ----------------------------------
- */
+/* --- configs adapted to the installed app -------------------------------- */
 
 /* foot_knows_theme_sections -- true when the installed foot understands
  * [colors-dark] (foot >= 1.26). An absent or unparseable foot answers no,
@@ -464,8 +437,6 @@ static int foot_knows_theme_sections(void) {
     str_init(&ver);
     tool_version(&ver, "foot");
     p = str_text(&ver);
-    /* `sed -n 's/^foot version: \([0-9][0-9.]*\).*'` -- the prefix is required.
-     */
     if (strncmp(p, "foot version: ", 14) == 0) {
         p += 14;
         if (*p >= '0' && *p <= '9') {
@@ -555,8 +526,7 @@ int osr_install_alacritty_config(const char *src, const char *dst) {
     buf = read_or_die(src, &len, "install_alacritty_config: source");
     str_init(&out);
     while (next_line(buf, len, &pos, &line)) {
-        if (line_is(&line, "[general]"))
-            continue; /* `sed '/^\[general\]$/d'` */
+        if (line_is(&line, "[general]")) continue;
         str_add(&out, line.start, line.len);
         str_addc(&out, '\n');
     }
@@ -566,11 +536,11 @@ int osr_install_alacritty_config(const char *src, const char *dst) {
     return ok;
 }
 
-/* --- whole directories ------------------------------------------------------
- */
+/* --- whole directories --------------------------------------------------- */
 
 int osr_apply_config(const char *name) {
     Str src, dst;
+    char *argv[5];
     int ok;
 
     str_initv(&src, &dst, (Str *)NULL);
@@ -588,13 +558,17 @@ int osr_apply_config(const char *name) {
      * up nested inside itself on a rerun. */
     str_addz(&src, "/.");
     str_addc(&dst, '/');
-    ok = user_cp(str_text(&src), str_text(&dst), 1);
+    argv[0] = (char *)"cp";
+    argv[1] = (char *)"-rf";
+    argv[2] = src.p;
+    argv[3] = dst.p;
+    argv[4] = NULL;
+    ok = osr_run_user(argv) == 0;
     str_freev(&src, &dst, (Str *)NULL);
     return ok;
 }
 
-/* --- Mozilla profiles -------------------------------------------------------
- */
+/* --- Mozilla profiles ---------------------------------------------------- */
 
 /* add_profile -- one directory onto the list, ignoring anything that is not a
  * directory (a profiles.ini row for a profile that was deleted). */
@@ -649,8 +623,7 @@ void osr_mozilla_profiles(Str *out, const char *root) {
         return;
     }
 
-    /* `sed -n 's/^[[:space:]]*Path=//p'`. Path= is relative to the root unless
-     * the value is absolute. */
+    /* Path= is relative to the root unless the value is absolute. */
     while (next_line(buf, len, &pos, &line)) {
         const char *p = line.start;
         size_t n = line.len;
@@ -683,9 +656,6 @@ int osr_install_mozilla_layer(const char *root, const char *user_js,
 
     str_init(&profiles);
     osr_mozilla_profiles(&profiles, root);
-    /* Split on newlines, where lib/config.sh split an unquoted `$(...)` on
-     * whitespace: same list for every path without spaces in it, and the right
-     * answer for the ones with. */
     while (next_line(str_text(&profiles), profiles.len, &pos, &line)) {
         Str dir, dst;
 
@@ -742,26 +712,24 @@ static int same_content(const char *a, const char *b) {
 }
 
 /* write_as_user -- bytes into a file the RICED USER owns: a temporary this
- * process writes, then `as_user cp -f`. A module run under sudo must not leave
- * a root-owned file in the user's home. */
+ * process writes, then copied as that user. A module run under sudo must not
+ * leave a root-owned file in the user's home. */
 static void write_as_user(const char *path, const char *text, size_t len) {
     Str tmp;
     str_init(&tmp);
     tmp_path(&tmp, "osr-write-", "");
     if (write_file(str_text(&tmp), text, len)) {
-        (void)user_cp(str_text(&tmp), path, 0);
+        (void)osr_cp(str_text(&tmp), path, 0);
         remove(str_text(&tmp));
     }
     str_free(&tmp);
 }
 
-/* --- .desktop launcher switches ---------------------------------------------
- */
+/* --- .desktop launcher switches ------------------------------------------ */
 #ifndef _WIN32
-/* stamp_exec -- `sed "s|^Exec=\\([^ ]*\\)|Exec=\\1 <flags>|"`: insert the
- * switches straight after the binary in every Exec= line ([Desktop Action]
- * entries included) and before the %U field code -- positional arguments after
- * it are URLs, not switches. */
+/* stamp_exec -- insert the switches straight after the binary in every Exec=
+ * line ([Desktop Action] entries included) and before the %U field code --
+ * positional arguments after it are URLs, not switches. */
 static void stamp_exec(Str *out, const char *text, size_t len,
                        const char *flags, const char *keys) {
     size_t pos = 0;
@@ -912,8 +880,7 @@ int osr_desktop_add_flags(const char *id, const char *pattern,
                 stamp_exec(&body, sys, slen, str_text(&merged),
                            str_text(&keys));
                 free(sys);
-                /* Byte-identical output is a rerun: leave the file's mtime be.
-                 */
+                /* Byte-identical output is a rerun: leave the mtime be. */
                 if (old == NULL || olen != body.len
                     || memcmp(old, str_text(&body), olen) != 0) {
                     osr_infof("stamping launcher switches into %s",
@@ -940,21 +907,10 @@ int osr_desktop_add_flags(const char *id, const char *pattern,
 }
 #endif /* !_WIN32 */
 
-/* --- wallpaper -------------------------------------------------------------
- *
- * The shell resolved the wallpaper four times over (hyprpaper, hyprland's env,
- * gtklock, the recorded state) and the copies disagreed. Here it is resolved
- * once, installed once, and every consumer is handed the same absolute path.
- */
+/* --- wallpaper (§6) ------------------------------------------------------ */
 
-/* ends_with -- a case-sensitive suffix test, which is what the sh `case`
- * pattern list was: the uppercase spellings it accepts are listed one by one,
- * and .Gif is deliberately not among them. */
-static int ends_with(const char *s, const char *suffix) {
-    size_t ls = strlen(s), lf = strlen(suffix);
-    return ls >= lf && strcmp(s + ls - lf, suffix) == 0;
-}
-
+/* The suffix test is case-sensitive: the uppercase spellings accepted are
+ * listed one by one, and .Gif is deliberately not among them. */
 int osr_is_image(const char *path) {
     static const char *exts[] = { ".jpg", ".jpeg", ".png", ".webp",
                                   ".bmp", ".gif",  ".JPG", ".JPEG",
@@ -991,8 +947,7 @@ void osr_theme_wallpapers(Str *out, const char *theme_dir) {
     str_freev(&names, &dir, (Str *)NULL);
 }
 
-/* first_line -- the `| head -n 1 | tr -d '\n'` at the end of
- * osr_theme_wallpaper: one path, no newline. */
+/* first_line -- the first line of lines, without its newline. */
 static void first_line(Str *out, const Str *lines) {
     size_t pos = 0;
     Line l;
@@ -1052,7 +1007,7 @@ void osr_install_wallpaper_file(Str *out, const char *src) {
      * all, so a reapply does not churn the file every consumer points at. */
     if (!file_exists(str_text(&dst)) || !same_content(src, str_text(&dst))) {
         osr_mkdir_p(str_text(&dir));
-        (void)user_cp(src, str_text(&dst), 0);
+        (void)osr_cp(src, str_text(&dst), 0);
     }
     str_add(out, str_text(&dst), dst.len);
     str_freev(&dir, &dst, (Str *)NULL);
@@ -1072,7 +1027,7 @@ void osr_install_wallpaper(Str *out) {
 }
 
 int osr_install_wallpaper_layer(const char *src, const char *dst) {
-    Str wp, body, out;
+    Str wp, out;
     char *buf;
     size_t len, i;
     int ok;
@@ -1083,7 +1038,7 @@ int osr_install_wallpaper_layer(const char *src, const char *dst) {
     osr_install_wallpaper(&wp);
 
     buf = read_or_die(src, &len, "install_wallpaper_layer: source");
-    str_initv(&out, &body, (Str *)NULL);
+    str_init(&out);
     for (i = 0; i < len;) {
         if (i + mlen <= len && memcmp(buf + i, MARK, mlen) == 0) {
             str_add(&out, str_text(&wp), wp.len);
@@ -1094,7 +1049,7 @@ int osr_install_wallpaper_layer(const char *src, const char *dst) {
         }
     }
     free(buf);
-    str_freev(&body, &wp, (Str *)NULL);
+    str_free(&wp);
 
     ok = install_transformed("osr-wallpaper-layer-", "", &out, dst);
     str_free(&out);
@@ -1259,8 +1214,9 @@ int osr_apply_wallpaper(void) {
     return 1;
 }
 
-/* seen_basename -- the `case "$seen" in *"|$b"*)` dedup, kept as the same
- * pipe-delimited string so a basename containing a pipe behaves identically. */
+/* seen_basename -- is "|<base>" anywhere in seen, the pipe-delimited list of
+ * basenames so far. A substring test: a seen name that base is a prefix of
+ * counts too. */
 static int seen_basename(const Str *seen, const char *base) {
     Str needle;
     int found = 0;
@@ -1330,8 +1286,8 @@ void osr_wallpaper_library(Str *out) {
     str_freev(&pat, &base, &seen, (Str *)NULL);
 }
 
-/* absolute -- the `cd -- "$(dirname)" && pwd`/basename dance the shell did to
- * turn a relative pick into the absolute path every consumer stores. */
+/* absolute -- a relative pick as the absolute path every consumer stores:
+ * the directory resolved, the last component kept as given. */
 static void absolute(Str *out, const char *path) {
     Str dir, base;
     char buf[4096];
@@ -1398,8 +1354,7 @@ void osr_choose_wallpaper(Str *out, const char *path) {
     str_free(&installed);
 }
 
-/* --- the command -----------------------------------------------------------
- */
+/* --- the command --------------------------------------------------------- */
 
 static int config_usage(void) {
     fputs("usage: osr config <subcommand> [args]\n\n", stderr);
@@ -1509,8 +1464,7 @@ int osr_config_main(int argc, char **argv) {
         return osr_install_mozilla_layer(argv[2], argv[3], argv[4]) ? 0 : 1;
 
     /* The wallpaper family. The ones that yield a path print it WITHOUT a
-     * trailing newline, because every shell caller read them through `$( )`
-     * and then used the result as a path. */
+     * trailing newline: callers use the output as a path. */
     if (strcmp(argv[1], "is-image") == 0 && argc == 3)
         return osr_is_image(argv[2]) ? 0 : 1;
     if (strcmp(argv[1], "wallpapers") == 0 && (argc == 2 || argc == 3)) {

@@ -1,4 +1,5 @@
-/* lib/gnome.c -- C port of lib/gnome.sh. See lib/gnome.h.
+/* lib/gnome.c -- GNOME session detection and custom-keybinding plumbing. See
+ * lib/gnome.h.
  *
  * C89 + POSIX.
  */
@@ -83,8 +84,7 @@ int osr_gnome_is_session(void) {
            || has_gnome(env_str("XDG_SESSION_DESKTOP", ""));
 }
 
-/* ci_contains -- a case-insensitive substring search over n bytes, which is
- * what `grep -iF` did to each line of the listing. */
+/* ci_contains -- a case-insensitive substring search over n bytes. */
 static int ci_contains(const char *hay, size_t n, const char *needle) {
     size_t need = strlen(needle);
     size_t i;
@@ -105,10 +105,8 @@ static int ci_contains(const char *hay, size_t n, const char *needle) {
     return 0;
 }
 
-/* field2 -- `cut -d' ' -f2` over one line: the text between the first and the
- * second space. A line with NO space is not skipped -- cut prints the whole
- * line when the delimiter is absent, and a wrapped listing line reaching the
- * key list is behaviour the shell tier has, so it is behaviour here too. */
+/* field2 -- the text between the first and the second space of one listing
+ * line, which is the key name. Appends nothing for a line with no space. */
 static void field2(Str *out, const Line *line) {
     const char *p = line->start;
     const char *end = line->start + line->len;
@@ -120,14 +118,7 @@ static void field2(Str *out, const Line *line) {
          * all -- it is a continuation of a listing gsettings wrapped, and it
          * carries a value with no key in front of it. There is no key here to
          * return, and returning the whole line would name the VALUE as the key
-         * and issue `gsettings set <schema> "['<Super>r']" []`.
-         *
-         * That was harmless only by luck: gsettings rejects the unknown key,
-         * and the caller ignores the status because a read-only key must not
-         * end a run. lib/gnome.sh did the same thing, and the parity test that
-         * compared them agreed with itself -- while its own comment said "a
-         * line with no key name sets nothing", which is the behaviour meant
-         * and now the behaviour implemented. */
+         * and issue `gsettings set <schema> "['<Super>r']" []`. */
         return;
     }
     p++;
@@ -169,9 +160,6 @@ int osr_gnome_free_binding(const char *binding) {
             str_addc(&keys, '\n');
         }
 
-        /* `for _gfb_key in $_gfb_keys` -- unquoted, so the split is on
-         * whitespace across the whole collected list, not per line, and an
-         * empty result iterates zero times. */
         k = str_text(&keys);
         kend = k + keys.len;
         while (k < kend) {
@@ -231,8 +219,8 @@ int osr_gnome_keybind(const char *id, const char *name, const char *binding,
     argv[3] = (char *)"custom-keybindings";
     argv[4] = NULL;
     (void)osr_run_user_capture(argv, &existing);
-    /* `echo "$x" | grep -q` saw the value with its trailing newline; the
-     * search itself does not care, but the append below would. */
+    /* The search does not care about the trailing newline, but the append
+     * below would. */
     str_trim_trailing(&existing, '\n');
 
     if (strstr(str_text(&existing), str_text(&path)) != NULL) {
@@ -266,8 +254,7 @@ int osr_gnome_keybind(const char *id, const char *name, const char *binding,
         Str value;
         str_init(&value);
         if (strchr(str_text(&existing), '/') != NULL) {
-            /* "${_gk_existing%]}, '<path>']" -- the LAST ] dropped, and only
-             * when it is the final character. */
+            /* The LAST ] dropped, and only when it is the final character. */
             size_t len = existing.len;
             if (len > 0 && str_text(&existing)[len - 1] == ']') len--;
             str_add(&value, str_text(&existing), len);
@@ -476,7 +463,7 @@ static int ext_fetch(void *ctx) {
  * user is about to do; a live Shell watches this key too and picks the
  * extension up once it has rescanned.
  *
- * Idempotent, and the list is shared state (SS5): every other extension in it
+ * Idempotent, and the list is shared state (§5): every other extension in it
  * stays. The quoted UUID is what is searched for, so no uuid can match inside
  * another. */
 static void ext_enable(const char *uuid) {

@@ -1,11 +1,8 @@
-/* modules/sddm.c -- SDDM display manager + the rice's "glass" QML theme. ONE
- * copy, POSIX (was .../modules/sddm.sh). Theme + conf live in system paths
- * (as_root); the service is enabled through enable_service (§8). DE/display
- * module: installs and lays down files in a container, but only a real display
- * exercises it (§9).
- *
- * Was modules/sddm.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+/* modules/sddm.c -- SDDM display manager + the rice's "glass" QML theme.
+ * POSIX, C89. Theme + conf live in system paths (written as root); the
+ * service is enabled through enable_service (§8). DE/display module: installs
+ * and lays down files in a container, but only a real display exercises it
+ * (§9).
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -26,40 +23,20 @@ int osrm_sddm(void) {
      * does not land in $HOME. */
     if (*osr_mod_theme_dir() != '\0') {
         str_initv(&src, &theme, (Str *)NULL);
-        argv[0] = (char *)"mkdir";
-        argv[1] = (char *)"-p";
-        argv[2] = (char *)"/etc/sddm.conf.d";
-        argv[3] = NULL;
-        (void)osr_run_root(argv);
+        (void)osr_mkdir_p_root("/etc/sddm.conf.d");
 
         str_addzz(&src, osr_mod_theme_dir(), "/config/sddm/hyprland.main.conf",
                   (const char *)NULL);
-        if (file_exists(str_text(&src))) {
-            argv[0] = (char *)"cp";
-            argv[1] = (char *)"-f";
-            argv[2] = src.p;
-            argv[3] = (char *)"/etc/sddm.conf.d/sddm.conf";
-            argv[4] = NULL;
-            (void)osr_run_root(argv);
-        }
+        if (file_exists(str_text(&src)))
+            (void)osr_cp(src.p, "/etc/sddm.conf.d/sddm.conf", 1);
         str_setz(&src, osr_mod_theme_dir(), "/config/sddm/theme.conf.user",
                  (const char *)NULL);
-        if (file_exists(str_text(&src))) {
-            argv[0] = (char *)"cp";
-            argv[1] = (char *)"-f";
-            argv[2] = src.p;
-            argv[3] = (char *)"/etc/sddm.conf.d/theme.conf.user";
-            argv[4] = NULL;
-            (void)osr_run_root(argv);
-        }
+        if (file_exists(str_text(&src)))
+            (void)osr_cp(src.p, "/etc/sddm.conf.d/theme.conf.user", 1);
         str_addzz(&theme, osr_mod_theme_dir(), "/config/sddm/glass-theme",
                   (const char *)NULL);
         if (dir_exists(str_text(&theme))) {
-            argv[0] = (char *)"mkdir";
-            argv[1] = (char *)"-p";
-            argv[2] = (char *)"/usr/share/sddm/themes";
-            argv[3] = NULL;
-            (void)osr_run_root(argv);
+            (void)osr_mkdir_p_root("/usr/share/sddm/themes");
             argv[0] = (char *)"cp";
             argv[1] = (char *)"-rf";
             argv[2] = theme.p;

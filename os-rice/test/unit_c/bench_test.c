@@ -356,7 +356,7 @@ static void fx_write(const char *rel, const char *value, int mode) {
 }
 
 static void fx_reset(void) {
-    char cmd[700];
+    char cmd[sizeof(fx_root) * 6 + 64];
     sprintf(
         cmd,
         "rm -rf %s && mkdir -p %s/powercap %s/hwmon %s/thermal %s/module %s/ps",

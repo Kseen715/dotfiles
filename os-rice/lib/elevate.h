@@ -1,10 +1,9 @@
 /* lib/elevate.h -- one-time privilege elevation.
  *
- * Windows port of install.sh's sudo warm-up + lib/user.sh's as_root split.
- * On Linux, install.sh runs `sudo -v` once at the top of a run (and keeps
- * the credential alive in the background) so that the handful of steps that
- * genuinely need root -- native package installs -- never prompt again
- * mid-run, while everything else keeps running as the user.
+ * On Linux, `osr install` runs `sudo -v` once at the top of a run (and keeps
+ * the credential alive in the background, lib/install.c) so that the handful
+ * of steps that genuinely need root -- native package installs -- never
+ * prompt again mid-run, while everything else keeps running as the user.
  *
  * Windows has no credential cache to warm, so the equivalent is to elevate
  * the *process* once: osr_elevate_now re-launches this same executable with
@@ -18,9 +17,9 @@
  *   - Elevation cannot inherit a console, so the elevated child gets its
  *     own window. That is a property of UAC, not a choice made here.
  *   - The child is told the invoking user's profile via --user-home, which
- *     is this port's $SUDO_USER: an elevated run must still write configs
+ *     plays the part of $SUDO_USER: an elevated run must still write configs
  *     into the profile being riced, not into whichever admin account
- *     answered the prompt. That mirrors lib/user.sh's as_user exactly.
+ *     answered the prompt, as osr_run_user does on Linux.
  *
  * Callers must be prepared for a 0 return (prompt declined): elevation is
  * an optimization for the manager route, never the only way to install --
@@ -43,8 +42,8 @@ int osr_is_admin(void);
 /* osr_set_user_home -- point this process's home directory at `home`, so
  * every ~-relative config path resolves to the profile being riced rather
  * than to whoever answered the UAC prompt. This is what --user-home feeds,
- * and it is the whole reason that flag exists: lib/user.sh's as_user does
- * the same job on Linux by dropping back to $SUDO_USER.
+ * and it is the whole reason that flag exists: on Linux, osr_run_user does
+ * the same job by running as OSR_USER (§8).
  */
 void osr_set_user_home(const char *home);
 

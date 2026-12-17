@@ -4,16 +4,13 @@
  * A builder installs one program a native package cannot provide on some
  * target (DESIGN section 4), and is named by a pkgmap row:
  * `lsd@jammy = source:provide_lsd_deb`, `wezterm@arm64 =
- * source:provide_wezterm`. In sh those names were shell functions in scope, so
- * lib/pkg.c had to shell out for the whole row; here they are a table, and
- * lib/pkg.c looks the name up first. The same table serves both systems -- a
- * `source:` row in lib/pkgmap/apt.map and one in lib/pkgmap/windows.map reach
- * it the same way, and each entry is compiled for whichever system it has a
- * recipe for.
+ * source:provide_wezterm`, which lib/pkg.c looks up in a table. The same table
+ * serves both systems -- a `source:` row in lib/pkgmap/apt.map and one in
+ * lib/pkgmap/windows.map reach it the same way, and each entry is compiled for
+ * whichever system it has a recipe for.
  *
- * A builder returns 1 for success. The failure paths lib/build.sh spelled
- * `error ...` are osr_die on the POSIX side, same as there: a half-installed
- * program is not something to limp on from.
+ * A builder returns 1 for success. A POSIX builder that fails calls osr_die:
+ * a half-installed program is not something to limp on from.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -76,8 +73,7 @@ int osr_parse_artifact_spec(const char *spec, osr_artifact_kind *kind,
                             char *args, unsigned long args_sz, char *source,
                             unsigned long source_sz);
 
-/* --- the POSIX toolkit -----------------------------------------------------
- */
+/* --- the POSIX toolkit ------------------------------------------------ */
 #ifndef _WIN32
 
 /* osr_install_tarball_bin -- fetch a release tarball, find the named binary
@@ -88,12 +84,11 @@ int osr_install_tarball_bin(const char *url, const char *bin);
 /* --- version guards a module makes before calling a builder ----------------
  *
  * Two builders exist because PRESENCE IS NOT SUFFICIENCY: an old distro chafa
- * or fzf satisfies pkg_install's "is it installed" probe and would never be
- * replaced, and the feature the rice needs (chafa --probe, fzf --gutter) is
+ * or fzf satisfies osr_pkg_install's "is it installed" probe and would never
+ * be replaced, and the feature the rice needs (chafa --probe, fzf --gutter) is
  * missing anyway. The module asks first, so the guard costs one `--version`
- * run rather than a builder invocation, exactly as the sh modules' `_chafa_ok`
- * / `_fzf_ok` did. The MIN strings are exported because the modules name them
- * in the step they print. */
+ * run rather than a builder invocation. The MIN strings are exported because
+ * the modules name them in the step they print. */
 #define OSR_CHAFA_MIN "1.16"
 #define OSR_FZF_MIN   "0.66"
 int osr_chafa_ok(void);
@@ -103,10 +98,10 @@ int osr_fzf_ok(void);
  * that is not about a version: a distro lsd links the distro libgit2, which
  * links libssh2, so lsd stops at the dynamic loader the moment anything down
  * that chain goes missing. It is still installed, `command -v` still finds it,
- * and pkg_install would never touch it again -- but 20-aliases.zsh aliases ls
- * to it, so EVERY `ls` in every shell answers with a loader error. Nothing here
- * asks how new it is; asking whether it RUNS covers a broken link and an absent
- * binary alike. */
+ * and osr_pkg_install would never touch it again -- but 20-aliases.zsh aliases
+ * ls to it, so EVERY `ls` in every shell answers with a loader error. Nothing
+ * here asks how new it is; asking whether it RUNS covers a broken link and an
+ * absent binary alike. */
 int osr_lsd_ok(void);
 
 /* osr_thunderbird_prefix -- the official build's installation directory. */

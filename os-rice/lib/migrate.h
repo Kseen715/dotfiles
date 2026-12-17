@@ -1,5 +1,4 @@
-/* lib/migrate.h -- C port of lib/migrate.sh: patch the layers install_layer can
- * never reach.
+/* lib/migrate.h -- patch the layers install_layer can never reach.
  *
  * 00-env.zsh and 99-local.zsh are seeded once and are then user territory (§5).
  * That is what keeps a rice switch non-destructive -- but it also means a fix
@@ -9,11 +8,6 @@
  * byte, what os-rice itself shipped. A region the user edited fails the exact
  * match and the caller reports it instead of guessing.
  *
- * Where the shell version took the names of two functions whose OUTPUT was the
- * old and new region, the C version takes that text directly: a C caller
- * already has the strings, and the fork-per-region the shell needed bought
- * nothing.
- *
  * C89 + POSIX.
  */
 #ifndef OSR_MIGRATE_H
@@ -21,8 +15,7 @@
 
 /* osr_migrate_append -- append text to file when detect_ere matches no line in
  * it. Purely additive, so it is safe on a user-owned file whatever they put
- * there. A blank line is written before the text, as the shell version's
- * `{ printf '\n'; cat; }` did. Always returns 1. */
+ * there. A blank line is written before the text. Always returns 1. */
 int osr_migrate_append(const char *file, const char *detect_ere,
                        const char *label, const char *text);
 

@@ -1,11 +1,9 @@
-/* modules/curseforge.c -- CurseForge (AUR). POSIX port of
- * .../apps/curseforge.sh. CurseForge's PKGBUILD ships broken checksums, so it
- * needs helper flags the generic aur: provider doesn't carry (--nosign +
- * makepkg --skipchecksums) - hence a direct helper call rather than a
- * pacman.map aur: row. Available module.
+/* modules/curseforge.c -- CurseForge (AUR). CurseForge's PKGBUILD ships broken
+ * checksums, so it needs helper flags the generic aur: provider doesn't carry
+ * (--nosign + makepkg --skipchecksums) - hence a direct helper call rather
+ * than a pacman.map aur: row. Available module.
  *
- * Was modules/curseforge.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -30,8 +28,6 @@ int osrm_curseforge(void) {
     helper = osr_pkg_aur_helper();
     if (*helper == '\0')
         osr_die("no AUR helper (paru/yay) - install 'paru' before curseforge");
-    /* Not an `aur:` row: this one needs makepkg flags no pkgmap row can carry.
-     */
     osr_warn(
         "skipping checksum verification for curseforge (upstream ships broken sums)");
     argv[0] = (char *)helper;

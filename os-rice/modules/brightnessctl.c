@@ -5,11 +5,10 @@
  *
  * lm_sensors feeds the bar's temperature module - run `sensors-detect` once
  * after installing. Battery/thermal policy (upower, acpid, tlp, thermald) is
- * modules/power.sh; this module is only about the two things you point at a
+ * modules/power.c; this module is only about the two things you point at a
  * specific device: its backlight and its sensors.
  *
- * Was modules/brightnessctl.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

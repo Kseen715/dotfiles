@@ -1,5 +1,5 @@
-/* lib/wallpaper.c -- the C behind wallpaper.sh: the front end that sets or
- * queries the wallpaper of the current theme (DESIGN section 6a).
+/* lib/wallpaper.c -- `osr wallpaper`, the command behind wallpaper.sh: set or
+ * query the wallpaper of the current theme (DESIGN section 6a).
  *
  *   osr wallpaper                print the wallpaper in use
  *   osr wallpaper --list         print the library
@@ -7,20 +7,13 @@
  *   osr wallpaper --next         step to the next image in the library
  *
  * There is no wallpaper logic of its own here at all: install, record,
- * set-live, library and choose are lib/config.c's, the same functions the sh
- * original called through lib/config.sh, and the only one of them that has
- * two bodies is the painting itself. What is here is exactly what
- * wallpaper.sh was -- an option loop, the current-theme resolution, and four
- * small actions over that library -- which is why it is its own command
- * rather than a mode of `osr install`: this is not an install.
- *
- * It was lib/wallpaper_front.c while a second, Windows-only wallpaper unit
- * held this name.
+ * set-live, library and choose are lib/config.c's, and the only one of them
+ * that has two bodies is the painting itself. What is here is an option loop,
+ * the current-theme resolution, and four small actions over that library --
+ * which is why it is its own command rather than a mode of `osr install`:
+ * this is not an install.
  *
  * What this front end must do is stated in test/unit_c/wallpaper_test.c.
- * Two places where it deliberately improves on the sh original it replaced
- * are documented below: an option missing its operand, and --next over a
- * path with a space in it.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -37,16 +30,8 @@
 
 static const char *root_dir(void) { return env_str("OSR_ROOT", "."); }
 
-/* usage -- wallpaper.sh printed its own header comment (`sed -n '2,9p' | sed
- * 's/^# \{0,1\}//'`), so the help text and the file's documentation could not
- * drift apart. Here they are the same lines, held together by ui_test.c's
- * D-2 check instead.
- *
- * ASCII only, and that is a CHANGE from what the sh original printed: its
- * header carried an em dash and a section sign, and the byte-for-byte port
- * carried them across as octal escapes. D-2 says every byte written to the
- * terminal is 7-bit, and this was the one place in the tree that broke it --
- * unnoticed because the lint that enforces D-2 only ever scanned .sh files. */
+/* usage -- ASCII only, hence "SS6a" for the section sign: D-2 says every byte
+ * written to the terminal is 7-bit. */
 static void usage(void) {
     fputs(
         "wallpaper.sh - set or query the wallpaper of the current theme (SS6a).\n",
@@ -67,9 +52,9 @@ static void usage(void) {
     fputs(
         "Separate from install.sh because it is not an install: no modules run, no\n",
         stdout);
+    fputs("layers are rewritten.\n", stdout);
 }
 
-/* print_line -- `printf '%s\n' "${x:-<dflt>}"`. */
 static void print_line(const char *text, const char *dflt) {
     fputs((text != NULL && *text != '\0') ? text : dflt, stdout);
     fputc('\n', stdout);
@@ -103,9 +88,8 @@ static void resolve_theme(void) {
  * a current one that is not in the library (or none at all) starts at the
  * first.
  *
- * The sh original walked `for _img in $(osr_wallpaper_library)`, so a path
- * containing a space was two entries and neither existed. This walks the
- * library a line at a time, which is what the list always meant. */
+ * The library is walked a line at a time, so a path containing a space stays
+ * one entry. */
 static void next_in_library(Str *out) {
     Str lib, cur, cur_base, first, base;
     size_t pos = 0;
@@ -151,9 +135,6 @@ int osr_wallpaper_main(int argc, char **argv) {
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (strcmp(a, "--user") == 0) {
-            /* The sh original expanded ${2:?--user needs a name} here, whose
-             * message and exit status came from the shell itself; this is a
-             * normal error line, exactly as install.sh's port made it. */
             if (i + 1 >= argc) osr_die("--user needs a name");
             user = argv[++i];
         } else if (strcmp(a, "--list") == 0) {

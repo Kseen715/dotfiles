@@ -92,64 +92,70 @@ int main(void) {
     /* --- curl: canned release metadata, and a payload where asked ------- */
     osr_sb_stub_body(
         &sb, "curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "_dest=; _url=; _prev=\n"
-        "for _a in \"$@\"; do\n"
-        "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
-        "  case \"$_a\" in https://*) _url=$_a ;; esac\n"
-        "  _prev=$_a\n"
-        "done\n"
-        "case \"$_url\" in\n"
-        "  *api.github.com*/releases/latest) _json='{\"tag_name\": \"v1.2.3\"}' ;;\n"
-        "  *api.github.com*) _json='[{\"name\": \"v1.2.3\"}]' ;;\n"
-        /* Both asset namings upstream has used -- zig-<arch>-linux on 0.15+,
-         * zig-linux-<arch> on 0.14 and older -- newest first, which is the
-         * order the "no version pinned" path relies on. */
-        "  *ziglang.org*index.json) _json='{\n"
-        "  \"0.15.1\": {\n"
-        "    \"x86_64-linux\": { \"tarball\": \"https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz\" },\n"
-        "    \"aarch64-linux\": { \"tarball\": \"https://ziglang.org/download/0.15.1/zig-aarch64-linux-0.15.1.tar.xz\" }\n"
-        "  },\n"
-        "  \"0.14.1\": {\n"
-        "    \"x86_64-linux\": { \"tarball\": \"https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz\" }\n"
-        "  }\n"
-        "}' ;;\n"
-        "  *) _json= ;;\n"
-        "esac\n"
-        "if [ -n \"$_dest\" ]; then printf 'payload\\n' >\"$_dest\"\n"
-        "elif [ -n \"$_json\" ]; then printf '%s\\n' \"$_json\"\n"
-        "fi\n"
-        "exit 0\n");
+        osr_sb_cat(
+            &sb,
+            "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dest=; _url=; _prev=\n"
+            "for _a in \"$@\"; do\n"
+            "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
+            "  case \"$_a\" in https://*) _url=$_a ;; esac\n"
+            "  _prev=$_a\n"
+            "done\n"
+            "case \"$_url\" in\n"
+            "  *api.github.com*/releases/latest) _json='{\"tag_name\": \"v1.2.3\"}' ;;\n"
+            "  *api.github.com*) _json='[{\"name\": \"v1.2.3\"}]' ;;\n"
+            /* Both asset namings upstream has used -- zig-<arch>-linux on
+             * 0.15+, zig-linux-<arch> on 0.14 and older -- newest first, which
+             * is the order the "no version pinned" path relies on. */
+            "  *ziglang.org*index.json) _json='{\n"
+            "  \"0.15.1\": {\n",
+            "    \"x86_64-linux\": { \"tarball\": \"https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz\" },\n"
+            "    \"aarch64-linux\": { \"tarball\": \"https://ziglang.org/download/0.15.1/zig-aarch64-linux-0.15.1.tar.xz\" }\n"
+            "  },\n"
+            "  \"0.14.1\": {\n"
+            "    \"x86_64-linux\": { \"tarball\": \"https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz\" }\n"
+            "  }\n"
+            "}' ;;\n"
+            "  *) _json= ;;\n"
+            "esac\n"
+            "if [ -n \"$_dest\" ]; then printf 'payload\\n' >\"$_dest\"\n",
+            "elif [ -n \"$_json\" ]; then printf '%s\\n' \"$_json\"\n"
+            "fi\n"
+            "exit 0\n",
+            (const char *)NULL));
 
     /* --- tar / unzip: log, then plant what the builder will look for ---- */
     osr_sb_stub_body(
         &sb, "tar",
-        "printf 'tar %s\\n' \"$*\" >>\"$LOG\"\n"
-        "_dir=; _prev=\n"
-        "for _a in \"$@\"; do [ \"$_prev\" = \"-C\" ] && _dir=$_a; _prev=$_a; done\n"
-        "[ -n \"$_dir\" ] || exit 0\n"
-        /* Only ever inside the sandbox: a builder unpacking into a real
+        osr_sb_cat(
+            &sb,
+            "printf 'tar %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dir=; _prev=\n"
+            "for _a in \"$@\"; do [ \"$_prev\" = \"-C\" ] && _dir=$_a; _prev=$_a; done\n"
+            "[ -n \"$_dir\" ] || exit 0\n"
+            /* Only ever inside the sandbox: a builder unpacking into a real
          * prefix must not have that prefix created by a test. */
-        "case \"$_dir\" in \"$TMPROOT\"*) ;; *) exit 0 ;; esac\n"
-        "\"$REALMKDIR\" -p \"$_dir/inner\"\n"
-        "for _b in $PLANT; do\n"
-        "  printf '#!/bin/sh\\n' >\"$_dir/inner/$_b\"; chmod +x \"$_dir/inner/$_b\"\n"
-        "done\n"
-        "for _p in $PLANTPATHS; do\n"
-        "  case \"$_p\" in *=*) _rel=${_p%%=*}; _txt=${_p#*=} ;; *) _rel=$_p; _txt= ;; esac\n"
-        /* Only make a parent when there IS one: `${x%/*}` on a slash-less
-         * path yields the path itself, which would create a DIRECTORY where
-         * the file is supposed to go. */
-        "  case \"$_rel\" in */*) \"$REALMKDIR\" -p \"$_dir/${_rel%/*}\" ;; esac\n"
-        "  if [ -n \"$_txt\" ]; then printf '%s\\n' \"$_txt\" >\"$_dir/$_rel\"\n"
-        "  else\n"
-        "    printf '#!/bin/sh\\nprintf \"%%s %%s%%s\\\\n\" \"$0\" \"$*\" "
-        "\"${PKG_CONFIG_PATH:+ PKG_CONFIG_PATH=$PKG_CONFIG_PATH}\" >>\"$LOG\"\\n' "
-        ">\"$_dir/$_rel\"\n"
-        "    chmod +x \"$_dir/$_rel\"\n"
-        "  fi\n"
-        "done\n"
-        "exit 0\n");
+            "case \"$_dir\" in \"$TMPROOT\"*) ;; *) exit 0 ;; esac\n"
+            "\"$REALMKDIR\" -p \"$_dir/inner\"\n"
+            "for _b in $PLANT; do\n"
+            "  printf '#!/bin/sh\\n' >\"$_dir/inner/$_b\"; chmod +x \"$_dir/inner/$_b\"\n"
+            "done\n"
+            "for _p in $PLANTPATHS; do\n"
+            "  case \"$_p\" in *=*) _rel=${_p%%=*}; _txt=${_p#*=} ;; *) _rel=$_p; _txt= ;; esac\n",
+            /* Only make a parent when there IS one: stripping `/<tail>` off a
+         * slash-less path yields the path itself, which would create a
+         * DIRECTORY where the file is supposed to go. */
+            "  case \"$_rel\" in */*) \"$REALMKDIR\" -p \"$_dir/${_rel%/*}\" ;; esac\n"
+            "  if [ -n \"$_txt\" ]; then printf '%s\\n' \"$_txt\" >\"$_dir/$_rel\"\n"
+            "  else\n"
+            "    printf '#!/bin/sh\\nprintf \"%%s %%s%%s\\\\n\" \"$0\" \"$*\" "
+            "\"${PKG_CONFIG_PATH:+ PKG_CONFIG_PATH=$PKG_CONFIG_PATH}\" >>\"$LOG\"\\n' "
+            ">\"$_dir/$_rel\"\n"
+            "    chmod +x \"$_dir/$_rel\"\n"
+            "  fi\n"
+            "done\n"
+            "exit 0\n",
+            (const char *)NULL));
     osr_sb_stub_body(
         &sb, "unzip",
         "printf 'unzip %s\\n' \"$*\" >>\"$LOG\"\n"

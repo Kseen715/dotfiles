@@ -1,10 +1,9 @@
 /* modules/dkms.c -- DKMS + kernel headers for every installed kernel flavor.
- * ONE copy, POSIX (was .../modules/dkms.sh). Headers must match the *running*
- * kernel, so this is validated on hardware, not in CI (§9). Arch-only (kernel
- * package names are pacman's); no-op elsewhere.
+ * Headers must match the *running* kernel, so this is validated on hardware,
+ * not in CI (§9). Arch-only (kernel package names are pacman's); no-op
+ * elsewhere.
  *
- * Was modules/dkms.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

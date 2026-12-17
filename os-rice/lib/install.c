@@ -1,11 +1,5 @@
-/* lib/install.c -- the C behind install.sh: everything the runner does
- * that is text rather than orchestration.
- *
- * install.sh cannot become a C program yet, and pretending otherwise would
- * be the wrong slice: its middle is a sequence of calls into shell libraries
- * (osr_detect, osr_resolve_user, osr_apply_theme, pkg_install) and its module
- * loop SOURCES each module, which is shell by definition. What it also does,
- * and what lives here now, is decide and print:
+/* lib/install.c -- the installer: `osr install run`, which install.sh execs,
+ * and the subcommands that decide and print:
  *
  *   usage                     the help text
  *   list-rices|list-modules   the two directory listings
@@ -16,21 +10,20 @@
  *   report base               distro/pkg/kernel/user, from the exported facts
  *   report hw                 the cpu/ram/hwaccel lines, same source
  *   final <mode> <mods> <verb> <rice>   the closing [DONE] line
+ *   run <argv...>             the whole installer
  *
- * The report and final lines are printed as lib/log.sh's info()/success()
- * would print them (common.h's log_line), not handed back to the shell,
- * so the palette and the `%-8s` tag stay in exactly one implementation.
+ * The report and final lines go through common.h's log_line, so the palette
+ * and the `%-8s` tag stay in exactly one implementation.
  *
  * What the runner must do with an option loop and a manifest is stated in
- * test/unit_c/install_test.c. One place where it deliberately improves on the
- * sh original is documented at cmd_parse_args.
+ * test/unit_c/install_test.c.
  *
  * ONE RUNNER, on both systems. Three of its steps have no counterpart off
  * POSIX and say so where they are: the sudo warm-up (which is really "ask for
- * the one privilege prompt this run needs, up front" -- the same intent, a
+ * the one privilege prompt this run needs, up front": the same intent, a
  * different mechanism, see privilege_warmup), the DMI re-probe (DMI is a
- * Linux-side reading of SMBIOS), and the `.sh` coexistence path (a shell
- * module is a POSIX thing).
+ * Linux-side reading of SMBIOS), and the `.sh` module path (a shell module is
+ * a POSIX thing).
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -64,21 +57,11 @@
  * the two listings
  * ------------------------------------------------------------------ */
 
-/* osr_root -- $OSR_ROOT, which install.sh resolves from its own $0 and
- * exports before anything else happens. */
+/* osr_root -- $OSR_ROOT, exported by the `osr` front end. */
 static const char *osr_root(void) { return env_str("OSR_ROOT", "."); }
 
-/* list_dir -- the shared shape of list_rices/list_modules:
- *
- *     for f in the entries of "$OSR_ROOT"/<dir>; do
- *         [ -f <marker> ] || continue
- *         printf '  %s\n' <name>
- *     done
- *
- * osr_list_dir is what the shell's glob was: sorted, dotfiles skipped, and
- * empty rather than an error when the directory is not there -- which is what
- * GLOB_NOCHECK plus the marker test amounted to.
- */
+/* list_dir -- print "  <name>" for each entry of $OSR_ROOT/<dir> that holds
+ * <marker>. A missing directory lists nothing rather than failing. */
 static void list_dir(const char *dir, const char *marker,
                      const char *strip_suffix) {
     Str path, names, out;
@@ -191,29 +174,18 @@ static void usage_to(FILE *fp) {
 }
 
 /* cmd_usage -- the help on stdout: `--help` is an answer. The two paths that
- * end in "you did not say what to install" send it to stderr instead, which is
- * what install.sh's `usage >&2` did. */
+ * end in "you did not say what to install" send it to stderr instead. */
 static void cmd_usage(void) { usage_to(stdout); }
 
 /* ---------------------------------------------------------------------
  * the option loop
  * ------------------------------------------------------------------ */
 
-/* cmd_parse_args -- install.sh's `while [ $# -gt 0 ]` loop, printing the
- * variables it set for the shell to eval. Options that ended the run there
- * (--list, --help, an unknown flag) come back as OSR_ACTION, because those
- * paths call into shell libraries (list_themes) or must exit the shell.
- *
- * ONE DELIBERATE DIFFERENCE from the sh original: an option missing its
- * operand was `${2:?--user needs a name}`, whose diagnostic is the SHELL's
- * ("install.sh: 85: 2: --user needs a name", exit 2) and differs between
- * dash and bash anyway. It now comes back as OSR_ACTION=missing-arg and
- * install.sh reports it through error(), like every other bad-input case:
- * "[ERROR] --user needs a name", exit 1.
- */
-/* Args -- what the option loop decided. `action` is set only for the paths that
- * end the run right there (a listing, the help, a bad option); everything else
- * leaves it empty and the run continues with the rest of the fields. */
+/* Args -- what the option loop decided. `action` is set only for the paths
+ * that end the run right there (a listing, the help, a bad option);
+ * everything else leaves it empty and the run continues with the rest of the
+ * fields. An option missing its operand is the action "missing-arg", reported
+ * like every other bad input: "[ERROR] --user needs a name", exit 1. */
 typedef struct {
     const char *user;
     const char *theme;
@@ -274,9 +246,8 @@ static void parse_args(Args *a, int argc, char **argv) {
             action = "error";
             action_arg = arg;
         } else {
-            /* OSR_POS="$OSR_POS $1" -- the leading space is part of it, and
-             * the field splitting of the result is what makes "only one
-             * rice may be given" detectable later. */
+            /* The leading space is part of OSR_POS; splitting it into
+             * words later is what detects "only one rice may be given". */
             str_addc(&pos, ' ');
             str_addz(&pos, arg);
         }
@@ -317,18 +288,10 @@ static int cmd_parse_args(int argc, char **argv) {
  * the manifest
  * ------------------------------------------------------------------ */
 
-/* cmd_manifest -- the rice.list reader:
- *
- *     _line=${_line%%#*}                        strip comments
- *     _line=$(printf %s "$_line" | sed <trim [[:space:]] both ends>)
- *     [ -n "$_line" ] || continue
- *     require:*  -> OSR_REQUIRES
- *     theme:* / themes:*  -> ignored here (lib/theme.sh reads them)
- *     *          -> OSR_MODULES
- *
- * The `|| [ -n "$_line" ]` on the read loop means a final line with no
- * newline still counts; so does it here.
- */
+/* read_manifest -- the rice.list reader: `#` starts a comment, each line is
+ * trimmed, `require:` lines go to requires_ and every other non-empty line is
+ * a module. A final line with no newline still counts. 0 when the file cannot
+ * be opened. */
 static int read_manifest(Str *modules, Str *requires_, const char *path) {
     FILE *fp;
     Str line;
@@ -354,17 +317,14 @@ static int read_manifest(Str *modules, Str *requires_, const char *path) {
         }
 
         if (line.len == 0) {
-            /* a blank line: nothing to strip, nothing to dispatch */
             str_reset(&line);
             continue;
         }
-        /* ${_line%%#*} */
         for (end = 0; end < line.len && line.p[end] != '#'; end++) {
             /* scan */
         }
         line.len = end;
         line.p[end] = '\0';
-        /* trim */
         while (start < line.len && is_space(line.p[start])) start++;
         end = line.len;
         while (end > start && is_space(line.p[end - 1])) end--;
@@ -406,8 +366,8 @@ static int cmd_manifest(const char *path) {
     return 0;
 }
 
-/* cmd_count -- `for _m in $LIST; do n=$((n+1)); done`: the module count that
- * becomes OSR_STEP_TOTAL, i.e. field splitting on IFS whitespace. */
+/* count_words -- how many whitespace-separated words: the module count that
+ * becomes OSR_STEP_TOTAL. */
 static long count_words(const char *list) {
     const char *p = list;
     long n = 0;
@@ -433,9 +393,9 @@ static void info_line(Str *out, const char *msg) {
     log_line(out, "OSR_CYAN", "[INFO]", NULL, msg);
 }
 
-/* opt -- `${VAR:+ prefix$VAR suffix}`: append only when the variable is set
- * and non-empty, which is how every one of these lines drops the facets
- * that were not detected (§7). */
+/* opt -- append lead, the variable and tail only when the variable is set and
+ * non-empty, which is how every one of these lines drops the facets that were
+ * not detected (§7). */
 static void opt(Str *s, const char *lead, const char *var, const char *tail) {
     const char *v = env_str(var, NULL);
     if (v == NULL) return;
@@ -473,7 +433,7 @@ static void report_base(Str *out) {
 
     str_reset(&l);
     str_addz(&l, "kernel=");
-    kernel_release(&l); /* sh: $(uname -r) */
+    kernel_release(&l);
     info_line(out, str_text(&l));
 
     str_setz(&l, "user=", env_str("OSR_USER", ""),
@@ -605,26 +565,16 @@ static int cmd_final(const char *module_mode, const char *modules,
 /* ---------------------------------------------------------------------
  * the runner
  *
- * install.sh's body. It stayed shell for one reason -- it SOURCED each module,
- * and only a shell can source a shell script into itself. No module is a shell
- * script any more (§11a), so the orchestration comes here and install.sh
- * becomes what `osr` already is: a line that execs the core.
- *
- * The two tiers still coexist by contract: a `.sh` module that appears again is
- * run, by handing it to a shell.
- *
- * What it does NOT get any more is os-rice's own verbs. `pkg_install`,
- * `install_layer` and the rest were shell functions in lib's *.sh; they are C
- * functions now, and there are no .sh libs left to source. So a shell module
- * runs with the facts in its environment (every OSR_* variable the runner
- * exported) and plain sh -- which is enough for a one-off local module, and is
- * not enough to write a real one. A module that needs the verbs is written in
- * C, registered in lib/modules.c, and that is the supported way.
+ * A `.sh` file under modules/ still runs as a module, handed to a shell (§11a).
+ * It gets the facts in its environment (every OSR_* variable the runner
+ * exported) and plain sh, without os-rice's verbs (pkg_install, install_layer
+ * and the rest are C functions): enough for a one-off local module, not for a
+ * real one. A module that needs the verbs is written in C and registered in
+ * lib/modules.c.
  * ------------------------------------------------------------------ */
 
-/* list_themes -- the one listing that was never in the core: it is a query into
- * the theme manifests, not a directory scan (a theme is a dir with a
- * theme.list, and the line carries its description). */
+/* list_themes -- a query into the theme manifests, not a directory scan: a
+ * theme is a dir with a theme.list, and the line carries its description. */
 static void list_themes(void) {
     Str all;
     size_t pos = 0;
@@ -722,9 +672,8 @@ static void privilege_warmup(const char *modules) {
 
     /* The keep-alive: re-stamp the ticket every minute, and exit with the run.
      * Detached so it cannot hold the terminal, and it dies when its parent
-     * does -- kill(0) is how the shell version noticed. */
-    fflush(stdout);
-    keeper = fork();
+     * does, which kill(parent, 0) notices. */
+    keeper = osr_fork();
     if (keeper != 0) return;
     {
         pid_t parent = getppid();
@@ -783,23 +732,16 @@ static void ram_retry(void) {
         && file_exists("/sys/firmware/dmi/tables/smbios_entry_point")) {
         /* Forked: a failed install (no perms, no net) must not abort the run --
          * the RAM line just degrades to the size from /proc/meminfo. */
-        pid_t pid;
-        fflush(stdout);
-        pid = fork();
+        pid_t pid = osr_fork();
         if (pid == 0) _exit(osr_pkg_install(dmi) ? 0 : 1);
-        if (pid > 0) {
-            int st;
-            (void)waitpid(pid, &st, 0);
-        }
+        if (pid > 0) (void)osr_wait(pid);
     }
     osr_detect_export("ram");
 #endif
 }
 
-/* run_sh_module -- the coexistence path: hand a `.sh` module to a shell.
- *
- * Nothing is sourced around it (see above): the facts reach it through the
- * environment, and the verbs no longer exist as shell functions. */
+/* run_sh_module -- hand a `.sh` module to a shell. Nothing is sourced around
+ * it: the facts reach it through the environment (see the runner note). */
 static int run_sh_module(const char *path) {
 #ifdef _WIN32
     /* There is no shell to hand it to, and inventing one would mean shipping a
@@ -819,13 +761,11 @@ static int run_sh_module(const char *path) {
 #endif
 }
 
-/* run_one -- one manifest entry, whichever tier owns it. The core wins where
- * both exist, and a rice.list never says which kind it asked for.
+/* run_one -- one manifest entry, C or `.sh`. The C module wins where both
+ * exist, and a rice.list never says which kind it asked for.
  *
- * A failing module ends the run, which is what a failing run_step inside a .sh
- * module did: a half-applied mutation is not something to limp on from. It ends
- * it SILENTLY -- the module has already said why, and install.sh added nothing
- * of its own here either (`set -e` simply stopped). */
+ * A failing module ends the run: a half-applied mutation is not something to
+ * limp on from. It ends it SILENTLY: the module has already said why. */
 static void run_one(const char *mod, long *n) {
     Str msg, path;
 
@@ -853,7 +793,7 @@ static void run_one(const char *mod, long *n) {
     str_free(&path);
 }
 
-/* each_word -- `for x in $list` over an IFS-split string. */
+/* each_word -- fn on each whitespace-separated word of list. */
 static void each_word(const char *list, void (*fn)(const char *, void *),
                       void *ctx) {
     const char *p = list;
@@ -973,185 +913,228 @@ out:
 }
 #endif
 
-static int cmd_run(int argc, char **argv) {
-    Args a;
-    Str modules, requires_, rice;
-    long total, n = 0;
-    char num[32];
-
-    parse_args(&a, argc, argv);
-    if (a.verbose) osr_setenv("OSR_VERBOSE", "1");
-
-    if (strcmp(a.action, "usage") == 0) {
+/* run_action -- 1 when the action ended the run before any work. */
+static int run_action(const Args *a) {
+    if (strcmp(a->action, "usage") == 0) {
         cmd_usage();
-        return 0;
+        return 1;
     }
-    if (strcmp(a.action, "list") == 0) {
+    if (strcmp(a->action, "list") == 0) {
         printf("Available rices:\n");
         list_dir("rices", "rice.list", NULL);
-        return 0;
+        return 1;
     }
-    if (strcmp(a.action, "list-themes") == 0) {
+    if (strcmp(a->action, "list-themes") == 0) {
         printf("Available themes:\n");
         list_themes();
-        return 0;
+        return 1;
     }
-    if (strcmp(a.action, "list-modules") == 0) {
+    if (strcmp(a->action, "list-modules") == 0) {
         printf("Available modules:\n");
         cmd_list_modules();
-        return 0;
+        return 1;
     }
-    if (strcmp(a.action, "error") == 0)
-        osr_die("unknown option: %s", a.action_arg);
-    if (strcmp(a.action, "missing-arg") == 0) osr_die("%s", a.action_arg);
+    if (strcmp(a->action, "error") == 0)
+        osr_die("unknown option: %s", a->action_arg);
+    if (strcmp(a->action, "missing-arg") == 0) osr_die("%s", a->action_arg);
+    return 0;
+}
 
-    /* --- detection + identity ------------------------------------------- */
-    osr_detect_export("all");
-    osr_resolve_user(a.user);
+/* run_theme_only -- the hotkey path (§6a). Everything cmd_run does after it,
+ * the hardware report, the sudo warm-up, the DMI probe that may INSTALL
+ * dmidecode, exists to make package decisions. A theme apply makes none, and
+ * it runs from a key press with no terminal attached, so it must not touch a
+ * package manager, prompt for a password, or take a second. */
+static void run_theme_only(const Args *a) {
+    Str msg;
 
-    /* --- theme-only: the hotkey path (§6a) -------------------------------
-     * Everything below this block - the hardware report, the sudo warm-up, the
-     * DMI probe that may INSTALL dmidecode - exists to make package decisions.
-     * A theme apply makes none, and it runs from a key press with no terminal
-     * attached, so it must not touch a package manager, prompt for a password,
-     * or take a second. It returns here rather than threading an `if` through
-     * the rest of the function. */
-    if (a.theme_only[0] != '\0') {
-        (void)osr_apply_theme(a.theme);
-        if (a.no_reload[0] == '\0') osr_reload_all();
-        {
-            Str msg;
-            str_init(&msg);
-            str_addzz(&msg, "theme '", env_str("OSR_THEME", ""), "' applied",
-                      (const char *)NULL);
-            osr_success_line(str_text(&msg));
-            str_free(&msg);
-        }
-        str_free(&a.pos);
-        return 0;
-    }
+    (void)osr_apply_theme(a->theme);
+    if (a->no_reload[0] == '\0') osr_reload_all();
 
-    /* The detected facts, one line each, only the facets that were detected
-     * (§7). VERSION_ID is absent on rolling releases and drops out of the line
-     * there. */
+    str_init(&msg);
+    str_addzz(&msg, "theme '", env_str("OSR_THEME", ""), "' applied",
+              (const char *)NULL);
+    osr_success_line(str_text(&msg));
+    str_free(&msg);
+}
+
+/* report_facts -- the detected facts, one line each, only the facets that
+ * were detected (§7). VERSION_ID is absent on rolling releases and drops out
+ * of the line there. On POSIX the sudo ticket is warmed before the DMI probe,
+ * because that probe needs root and asking twice is what §7 exists to
+ * prevent. Windows cannot answer yet: see the second privilege_warmup call,
+ * after the manifest resolves. */
+static void report_facts(void) {
     (void)cmd_report("base");
-    /* POSIX: warm the sudo ticket now, because the DMI probe below needs root
-     * and asking twice is what section 7 exists to prevent. Windows cannot
-     * answer yet -- see the second call, after the manifest resolves. */
     privilege_warmup(NULL);
     ram_retry();
     (void)cmd_report("hw");
+}
 
-    /* --- resolve what to run: a rice manifest, or explicit --module names --
-     */
-    str_initv(&modules, &requires_, &rice, (Str *)NULL);
-    if (a.module_mode[0] != '\0') {
-        int themable = 0;
-        Str want;
+/* module_theme -- the theme of a --module run. An explicit --theme is
+ * honoured whatever the module set: naming a theme is not a question. Neither
+ * is a theme this box has already been painted with: that is the answer the
+ * picker would be asking for, so a machine with a theme applied installs a
+ * module in that theme instead of stopping to ask again. A recorded theme that
+ * no longer exists in themes/ falls back to asking rather than aborting the
+ * run, which is why this is a directory test and not osr_theme_exists (that
+ * one is fatal on a miss, by design, for a name the user typed). */
+static void module_theme(const Args *a, int themable) {
+    Str want;
 
-        str_addz(&modules, str_text(&a.pos));
-        if (count_words(str_text(&modules)) == 0) {
-            usage_to(stderr);
-            osr_die("no module specified");
-        }
-        each_word(str_text(&modules), check_module_name, NULL);
-
-        /* A standalone module still gets theme-owned 90-* layers, but only
-         * where a theme has anywhere to land: `osr module benchmark` installs
-         * stress-ng and reads no theme file at any point, so putting the picker
-         * in front of it asked a question whose answer was then discarded. */
-        each_word(str_text(&modules), any_themable, &themable);
-
-        /* An explicit --theme is honoured whatever the module set: naming a
-         * theme is not a question. Neither is a theme this box has already been
-         * painted with -- that is the answer the picker would be asking for, so
-         * a machine with a theme applied installs a module in that theme
-         * instead of stopping to ask again. A recorded theme that no longer
-         * exists in themes/ falls back to asking rather than aborting the run,
-         * which is why this is a directory test and not osr_theme_exists (that
-         * one is fatal on a miss, by design, for a name the user typed). */
-        str_init(&want);
-        str_addz(&want, a.theme);
-        if (want.len == 0) {
-            Str dir;
-            osr_state_get(&want, "theme");
-            str_init(&dir);
-            str_addzz(&dir, osr_root(), "/themes/", str_text(&want),
-                      (const char *)NULL);
-            if (want.len == 0 || !dir_exists(str_text(&dir))) str_reset(&want);
-            str_free(&dir);
-        }
-        if (a.theme[0] != '\0' || themable)
-            osr_resolve_theme(str_text(&want));
-        else
-            osr_unset_theme();
-        str_free(&want);
-    } else {
-        Str list, want;
-
-        each_word(str_text(&a.pos), one_rice, &rice);
-        if (rice.len == 0) {
-            usage_to(stderr);
-            osr_die("no rice specified");
-        }
-        str_init(&list);
-        str_addzz(&list, osr_root(), "/rices/", str_text(&rice),
+    str_init(&want);
+    str_addz(&want, a->theme);
+    if (want.len == 0) {
+        Str dir;
+        osr_state_get(&want, "theme");
+        str_init(&dir);
+        str_addzz(&dir, osr_root(), "/themes/", str_text(&want),
                   (const char *)NULL);
-        osr_setenv("OSR_RICE_DIR", str_text(&list));
-        str_addz(&list, "/rice.list");
-        if (!file_exists(str_text(&list)))
-            osr_die("rice not found: %s (try --list)", str_text(&rice));
-        osr_setenv("OSR_RICE", str_text(&rice));
-        if (!read_manifest(&modules, &requires_, str_text(&list)))
-            osr_die("rice not found: %s (try --list)", str_text(&rice));
-        str_free(&list);
-
-        /* The theme that owns this run's 90-* layers: --theme wins, else the
-         * manifest's `theme:`, else the default. Overriding it is supported on
-         * purpose - a rice is a package set, and any theme paints any of them.
-         */
-        str_init(&want);
-        str_addz(&want, a.theme);
-        if (want.len == 0) osr_rice_default_theme(&want, str_text(&rice));
-        if (want.len == 0) str_addz(&want, env_str("OSR_DEFAULT_THEME", "xin"));
-        osr_resolve_theme(str_text(&want));
-        str_free(&want);
-
-        /* Preconditions (§10 Tier 1): fail clean before any mutation if the
-         * host cannot run this rice. Runs on switch too - you cannot switch
-         * into a rice the hardware cannot support. */
-        if (requires_.len > 0) {
-            /* Split in place into a NULL-terminated vector, sized from the
-             * manifest itself so a rice with any number of predicates is
-             * checked in full -- a truncated list would pass a host that the
-             * dropped predicate rules out. */
-            const char **want_list;
-            size_t count = 0;
-            Str copy;
-            char *p;
-
-            str_init(&copy);
-            str_addz(&copy, str_text(&requires_));
-            want_list = (const char **)malloc(
-                (count_words(str_text(&requires_)) + 1) * sizeof *want_list);
-            if (want_list == NULL) osr_die_oom();
-            p = copy.p;
-            while (*p != '\0') {
-                while (*p != '\0' && is_space(*p)) *p++ = '\0';
-                if (*p == '\0') break;
-                want_list[count++] = p;
-                while (*p != '\0' && !is_space(*p)) p++;
-            }
-            want_list[count] = NULL;
-            if (count > 0) osr_preflight(want_list);
-            free((void *)want_list);
-            str_free(&copy);
-        }
+        if (want.len == 0 || !dir_exists(str_text(&dir))) str_reset(&want);
+        str_free(&dir);
     }
+    if (a->theme[0] != '\0' || themable)
+        osr_resolve_theme(str_text(&want));
+    else
+        osr_unset_theme();
+    str_free(&want);
+}
+
+static void resolve_modules(const Args *a, Str *modules) {
+    int themable = 0;
+
+    str_addz(modules, str_text(&a->pos));
+    if (count_words(str_text(modules)) == 0) {
+        usage_to(stderr);
+        osr_die("no module specified");
+    }
+    each_word(str_text(modules), check_module_name, NULL);
+
+    /* A standalone module still gets theme-owned 90-* layers, but only where a
+     * theme has anywhere to land: `osr module benchmark` installs stress-ng
+     * and reads no theme file at any point, so a picker in front of it would
+     * ask a question whose answer is then discarded. */
+    each_word(str_text(modules), any_themable, &themable);
+    module_theme(a, themable);
+}
+
+/* check_requires -- the preconditions (§10 Tier 1): fail clean before any
+ * mutation if the host cannot run this rice. Runs on switch too: you cannot
+ * switch into a rice the hardware cannot support. The vector is sized from
+ * the manifest itself so a rice with any number of predicates is checked in
+ * full: a truncated list would pass a host the dropped predicate rules out. */
+static void check_requires(const char *requires_) {
+    const char **want_list;
+    size_t count = 0;
+    Str copy;
+    char *p;
+
+    str_init(&copy);
+    str_addz(&copy, requires_);
+    want_list =
+        (const char **)malloc((count_words(requires_) + 1) * sizeof *want_list);
+    if (want_list == NULL) osr_die_oom();
+    p = copy.p;
+    while (*p != '\0') {
+        while (*p != '\0' && is_space(*p)) *p++ = '\0';
+        if (*p == '\0') break;
+        want_list[count++] = p;
+        while (*p != '\0' && !is_space(*p)) p++;
+    }
+    want_list[count] = NULL;
+    if (count > 0) osr_preflight(want_list);
+    free((void *)want_list);
+    str_free(&copy);
+}
+
+static void resolve_rice(const Args *a, Str *modules, Str *requires_,
+                         Str *rice) {
+    Str list, want;
+
+    each_word(str_text(&a->pos), one_rice, rice);
+    if (rice->len == 0) {
+        usage_to(stderr);
+        osr_die("no rice specified");
+    }
+    str_init(&list);
+    str_addzz(&list, osr_root(), "/rices/", str_text(rice), (const char *)NULL);
+    osr_setenv("OSR_RICE_DIR", str_text(&list));
+    str_addz(&list, "/rice.list");
+    if (!file_exists(str_text(&list)))
+        osr_die("rice not found: %s (try --list)", str_text(rice));
+    osr_setenv("OSR_RICE", str_text(rice));
+    if (!read_manifest(modules, requires_, str_text(&list)))
+        osr_die("rice not found: %s (try --list)", str_text(rice));
+    str_free(&list);
+
+    /* The theme that owns this run's 90-* layers: --theme wins, else the
+     * manifest's `theme:`, else the default. Overriding it is supported on
+     * purpose: a rice is a package set, and any theme paints any of them. */
+    str_init(&want);
+    str_addz(&want, a->theme);
+    if (want.len == 0) osr_rice_default_theme(&want, str_text(rice));
+    if (want.len == 0) str_addz(&want, env_str("OSR_DEFAULT_THEME", "xin"));
+    osr_resolve_theme(str_text(&want));
+    str_free(&want);
+
+    if (requires_->len > 0) check_requires(str_text(requires_));
+}
+
+static void run_modules(const char *modules) {
+    long n = 0;
+    char num[32];
+
+    sprintf(num, "%ld", count_words(modules));
+    osr_setenv("OSR_STEP_TOTAL", num);
+    osr_setenv("OSR_STEP_N", "0");
+    each_word(modules, run_word, &n);
+}
+
+/* finish_rice -- after a rice run only. The `config:` dirs come from the
+ * THEME's manifest, not the rice's: they are appearance (GTK colors,
+ * xsettingsd, fontconfig) and must travel with the theme onto whichever rice
+ * it is applied to. */
+static void finish_rice(const char *rice) {
+    char stamp[32];
+
+    (void)osr_apply_theme_configs();
+    (void)osr_apply_wallpaper();
+
+    /* `rice` is what makes a later `osr theme` cheap AND correct: it narrows
+     * the layer set to this manifest's modules, so a theme switch never writes
+     * configs for programs this rice never installed. */
+    (void)osr_state_set("rice", rice);
+    (void)osr_state_set("theme", env_str("OSR_THEME", ""));
+    sprintf(stamp, "%ld", (long)time(NULL));
+    (void)osr_state_set("applied", stamp);
+}
+
+static int cmd_run(int argc, char **argv) {
+    Args a;
+    Str modules, requires_, rice;
+
+    parse_args(&a, argc, argv);
+    if (a.verbose) osr_setenv("OSR_VERBOSE", "1");
+    if (run_action(&a)) return 0;
+
+    osr_detect_export("all");
+    osr_resolve_user(a.user);
+    if (a.theme_only[0] != '\0') {
+        run_theme_only(&a);
+        str_free(&a.pos);
+        return 0;
+    }
+    report_facts();
+
+    str_initv(&modules, &requires_, &rice, (Str *)NULL);
+    if (a.module_mode[0] != '\0')
+        resolve_modules(&a, &modules);
+    else
+        resolve_rice(&a, &modules, &requires_, &rice);
 
     /* Windows: now that the module list is known, ask the map whether any of
      * it needs Administrator, and if so take the one UAC prompt before any
-     * work starts. On POSIX the ticket above already covers it. */
+     * work starts. On POSIX the sudo ticket from report_facts covers it. */
     privilege_warmup(str_text(&modules));
 
     /* `osr` on PATH, before the modules run: a module (or a config layer one
@@ -1160,36 +1143,11 @@ static int cmd_run(int argc, char **argv) {
     install_self_shim();
 #endif
 
-    total = count_words(str_text(&modules));
-    sprintf(num, "%ld", total);
-    osr_setenv("OSR_STEP_TOTAL", num);
-    osr_setenv("OSR_STEP_N", "0");
-
-    each_word(str_text(&modules), run_word, &n);
-
-    /* --- theme-owned whole-dir configs + wallpaper (rice mode only) --------
-     * The `config:` dirs come from the THEME's manifest, not the rice's: they
-     * are appearance (GTK colors, xsettingsd, fontconfig) and must travel with
-     * the theme onto whichever rice it is applied to. */
-    if (a.module_mode[0] == '\0') {
-        (void)osr_apply_theme_configs();
-        (void)osr_apply_wallpaper();
-        /* Record what is now applied. `rice` is what makes a later `osr theme`
-         * cheap AND correct: it narrows the layer set to this manifest's
-         * modules, so a theme switch never writes configs for programs this
-         * rice never installed. */
-        (void)osr_state_set("rice", str_text(&rice));
-        (void)osr_state_set("theme", env_str("OSR_THEME", ""));
-        {
-            char stamp[32];
-            sprintf(stamp, "%ld", (long)time(NULL));
-            (void)osr_state_set("applied", stamp);
-        }
-    }
+    run_modules(str_text(&modules));
+    if (a.module_mode[0] == '\0') finish_rice(str_text(&rice));
 
     final_line(a.module_mode, str_text(&modules),
                env_str("OSR_MODE", "install"), str_text(&rice));
-
     str_freev(&modules, &requires_, &rice, &a.pos, (Str *)NULL);
     return 0;
 }

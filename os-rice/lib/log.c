@@ -1,29 +1,27 @@
-/* lib/log.c -- the C behind lib/log.sh: info / debug / warn / success /
- * error, the five lines this installer says anything with.
+/* lib/log.c -- `osr log`: info / debug / warn / success / error, the five
+ * lines this installer says anything with.
  *
- * All five are the same shape, lib/log.sh's one printf:
+ * All five are the same shape, lib/common.h's log_line:
  *
  *     printf '%b%-8s%b%s\n' "$OSR_CYAN" "[INFO]" "$OSR_NC" "$*"
  *
  * so the tag is padded to 8 columns, the palette goes through `%b` (the
- * variables lib/ui.sh exports hold the LITERAL text '\033[0;36m'), and the
- * message goes through `%s` -- never expanded, because log text is data.
- * With no palette in the environment every color reads as "" and the output
- * degrades to plain text exactly as the sh version did when ui.sh had not
- * been sourced. See lib/common.h's log_line.
+ * palette variables hold the LITERAL text '\033[0;36m'), and the message
+ * goes through `%s`, never expanded, because log text is data. With no
+ * palette in the environment every color reads as "" and the output degrades
+ * to plain text.
  *
  * Which stream, and the one behavior that is not just printing:
  *
  *   info     stdout   cyan
- *   debug    stderr   dim     -- printed only when $OSR_DEBUG is non-empty
+ *   debug    stderr   dim     printed only when $OSR_DEBUG is non-empty
  *   warn     stderr   yellow
  *   success  stdout   green
- *   error    stderr   red     -- exit status 1; the SHELL still owns the
- *                                actual `exit 1`, see lib/log.sh's shim,
- *                                because only it can end the run
+ *   error    stderr   red     exit status 1; ending the run is left to the
+ *                             calling script
  *
- * `step` is info with install.sh's "[03/12] " counter in front of the
- * message, which the sh side spelled `info "$(step_prefix)module: $_mod"`.
+ * `step` is info with the runner's "[03/12] " counter in front of the
+ * message.
  *
  * C89 + POSIX.
  */
@@ -45,26 +43,27 @@ static void emit(FILE *stream, const char *color_env, const char *tag,
     str_free(&out);
 }
 
-/* step_prefix -- install.sh's "[03/12] ", from the exported counters. An
- * unknown total (0) means no prefix at all, same as ui.sh's step_prefix.
- * Returns NULL when there is nothing to prefix. */
+/* step_prefix -- the runner's "[03/12] ", from the exported counters. An
+ * unknown total (0) means no prefix at all. Returns NULL when there is
+ * nothing to prefix, or when it does not fit buf. */
 static const char *step_prefix(char *buf, size_t buf_sz) {
+    char tmp[48]; /* fits two 20-character longs */
     long total = env_long("OSR_STEP_TOTAL", 0);
     long n = env_long("OSR_STEP_N", 0);
     if (total <= 0) return NULL;
-    sprintf(buf, "[%02ld/%02ld] ", n, total);
-    (void)buf_sz;
-    return buf;
+    sprintf(tmp, "[%02ld/%02ld] ", n, total);
+    return osr_copy_bounded(buf, (unsigned long)buf_sz, tmp) ? buf : NULL;
 }
 
 /* osr_step_prefix -- the same "[03/12] ", for a caller composing its own line
- * (the theme apply's per-layer debug). "" when no total is known. */
+ * (the theme apply's per-layer debug). "" when no total is known or buf is
+ * too small. */
 const char *osr_step_prefix(char *buf, size_t buf_sz) {
     const char *p = step_prefix(buf, buf_sz);
     return p != NULL ? p : "";
 }
 
-/* osr_log_step -- an [INFO] line carrying install.sh's "[03/12] " counter, for
+/* osr_log_step -- an [INFO] line carrying the runner's "[03/12] " counter, for
  * a caller inside this process. The counters come from the environment, so a
  * forked module's own lines line up with the runner's. */
 void osr_log_step(const char *msg) {

@@ -25,10 +25,10 @@
 #include <unistd.h>
 
 /* BENCH_EXIT_DEPS -- "the tools are not here". A distinct status rather than a
- * plain failure, because the front-end script acts on it: it installs the
- * module and runs us again. Installing packages needs the sh tier's module
- * machinery (and its privilege escalation), so the split is that this binary
- * knows WHAT is required and the script knows HOW to get it -- one source of
+ * plain failure, because the `osr` launcher acts on it: it installs the
+ * module and runs us again. Installing packages needs the module machinery
+ * (and its privilege escalation), so the split is that this command knows
+ * WHAT is required and the launcher knows HOW to get it -- one source of
  * truth for the dependency list, no package management in here. */
 #define BENCH_EXIT_DEPS 3
 
@@ -200,7 +200,7 @@ static int json_get_num(const char *buf, size_t len, const char *key,
 static void delta_row(Str *out, const char *label, int have_now, double now,
                       const char *base_buf, size_t base_len, const char *key,
                       const char *unit) {
-    char buf[128];
+    char buf[BENCH_NUM_MAX];
     double was;
     size_t n;
 
@@ -286,9 +286,10 @@ static int cmd_cpu(int argc, char **argv) {
         } else if (strcmp(argv[i], "--compare") == 0 && i + 1 < argc) {
             compare = argv[++i];
         } else if (strcmp(argv[i], "--install-deps") == 0) {
-            /* Handled by the front-end script before we are reached: installing
-             * packages is install.sh's job, not this binary's. Accepted here so
-             * that calling build/osr directly is not a confusing error. */
+            /* Handled by the `osr` launcher before we are reached: installing
+             * packages is the module runner's job, not this command's.
+             * Accepted here so that calling build/osr directly is not a
+             * confusing error. */
             continue;
         } else {
             fprintf(stderr, "osr benchmark cpu: unknown option '%s'\n",

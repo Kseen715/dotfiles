@@ -5,12 +5,11 @@
  *
  * i3 starts no agent by itself; the i3 config execs the binary path below.
  * polkit-gnome is the classic single-binary choice (mate-polkit and
- * lxqt-policykit are drop-in alternatives, see i3-sugg §3.1).
- * The agent lives at a different path per distro; report the resolved one so a
- * wrong `exec` line in the i3 config is obvious instead of mysterious.
+ * lxqt-policykit are drop-in alternatives, see i3-sugg §3.1). The agent lives
+ * at a different path per distro; reporting the resolved one makes a wrong
+ * `exec` line in the i3 config obvious instead of mysterious.
  *
- * Was modules/polkit-agent.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

@@ -5,11 +5,9 @@
 #include "render.h"
 #include "module.h"
 
-/* apply_rules -- every rule over the whole buffer, in order. lib/config.sh ran
- * `sed -f <script>`, which applies rule 1 to a line, then rule 2 to the
- * result, and so on; doing the same over the whole text is equivalent (no
- * pattern here spans a newline) and keeps the one property that matters: a
- * value containing a `{{key}}` is still rewritten by a later rule. */
+/* apply_rules -- every rule over the whole buffer, each over the previous
+ * rule's output, so a value containing a `{{key}}` is still rewritten by a
+ * later rule. */
 static void apply_rules(Str *out, const char *text, size_t len,
                         const Rules *rules) {
     Str cur;
@@ -46,21 +44,13 @@ static void apply_rules(Str *out, const char *text, size_t len,
     str_free(&cur);
 }
 
-/* unfilled -- the `{{key}}` names the theme did not define, exactly as the sh
- * version found them:
- *
- *     grep -v WALLPAPER_PATH <rendered> | sed -n <capture the {{name}}> | sort
- * -u
- *
- * Three quirks to reproduce, all from that pipeline: the WALLPAPER_PATH filter
- * drops the whole LINE (so another placeholder sharing that line is missed
- * too), sed's leading `.*` is greedy so only the LAST placeholder on a line is
- * reported, and the result is sorted and deduplicated with a trailing space.
- */
 static int name_cmp(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
+/* unfilled -- the `{{key}}` names the theme did not define, sorted, unique,
+ * each followed by a space. Only the LAST unfilled placeholder on a line is
+ * reported. */
 static void unfilled(Str *out, const char *text, size_t len) {
     size_t pos = 0;
     Line line;
@@ -88,13 +78,11 @@ static void unfilled(Str *out, const char *text, size_t len) {
                 size_t n = (size_t)(q - name);
                 /* {{WALLPAPER_PATH}} is not missing, it is DEFERRED: the
                  * wallpaper layer fills it in a second pass, once there is an
-                 * installed path to fill it with (SS6). So it is skipped --
-                 * but only IT. The shell original skipped the whole line it
-                 * appeared on (`grep -v`), which meant a genuinely missing
-                 * role sharing that line was never reported, and the warning
-                 * that exists to make such a gap obvious stayed silent. */
+                 * installed path to fill it with (§6). Only that placeholder
+                 * is skipped, not its line: another key missing on the same
+                 * line is still reported. */
                 if (!(n == 14 && memcmp(name, "WALLPAPER_PATH", 14) == 0)) {
-                    last_start = name; /* greedy `.*`: keep the last */
+                    last_start = name;
                     last_len = n;
                 }
             }
@@ -115,7 +103,7 @@ static void unfilled(Str *out, const char *text, size_t len) {
         str_free(&l);
     }
 
-    if (count > 1) qsort(names, count, sizeof(char *), name_cmp); /* sort -u */
+    if (count > 1) qsort(names, count, sizeof(char *), name_cmp);
     for (i = 0; i < count; i++) {
         if (i == 0 || strcmp(names[i], names[i - 1]) != 0) {
             str_addzz(out, names[i], " ", (const char *)NULL);
@@ -186,7 +174,6 @@ int osr_theme_source(Str *out, const char *app, const char *name,
     const char *theme = osr_mod_theme();
 
     *is_temp = 0;
-    /* The theme's own file wins: it is already this theme's version. */
     if (*theme_dir != '\0') {
         str_init(&path);
         str_addzz(&path, theme_dir, "/config/", app, "/", name,
@@ -199,7 +186,6 @@ int osr_theme_source(Str *out, const char *app, const char *name,
         str_free(&path);
     }
 
-    /* Otherwise the app's one template, painted with this theme's palette. */
     str_init(&path);
     str_addzz(&path, osr_mod_dotfiles(), "/", app, "/", name, ".tmpl",
               (const char *)NULL);

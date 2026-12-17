@@ -1,10 +1,10 @@
 /* lib/bench/util.c -- the sysfs and formatting helpers both bench units need.
  *
  * cpu.c and power.c each want to read a one-line sysfs attribute as a number,
- * compose a path without a fixed buffer, and read a monotonic clock. They had a
- * private copy of each; this is the single one. Small enough that the
- * duplication was tempting, and duplicated helpers are exactly how two files
- * end up disagreeing about what a malformed sysfs value means.
+ * compose a path without a fixed buffer, and read a monotonic clock. This is
+ * the one copy of each: small enough that duplication is tempting, and
+ * duplicated helpers are exactly how two files end up disagreeing about what
+ * a malformed sysfs value means.
  *
  * C89 + POSIX.
  */

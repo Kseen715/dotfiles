@@ -2,9 +2,7 @@
  *
  * A theme is a palette, not a directory of app configs: an app ships ONE
  * `<file>.tmpl` carrying `{{key}}` placeholders, and every theme fills them in
- * (§6b). lib/config.sh does it by generating a sed script from the theme and
- * running `sed -f`; this is the same substitution set applied directly, for
- * modules written in C.
+ * (§6b).
  *
  * C89 + POSIX.
  */
@@ -25,10 +23,10 @@ typedef struct {
     size_t cap;
 } Rules;
 
-/* osr_theme_rules -- every substitution a theme defines, in the order the sh
- * version's sed script listed them (which matters: a rule can rewrite what an
- * earlier one produced). drop_final_newline, when not NULL, reports the
- * manifest quirk `osr theme sed` has to reproduce. */
+/* osr_theme_rules -- every substitution a theme defines, in order (which
+ * matters: a rule can rewrite what an earlier one produced).
+ * drop_final_newline, when not NULL, reports the manifest quirk
+ * `osr theme sed` has to reproduce. */
 void osr_theme_rules(Rules *out, const char *theme, int *drop_final_newline);
 void osr_theme_rules_free(Rules *r);
 

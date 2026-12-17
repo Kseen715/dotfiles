@@ -7,11 +7,10 @@
  * silently undo whatever the machine's owner opened (§2 - never override user
  * state). The firewall is enabled, but that is the only mutation on a rerun.
  *
- * Note: this closes mDNS (5353/udp) and KDE Connect (1714-1764) by default. The
- * commented lines below are the two most people want back.
+ * Note: this closes mDNS (5353/udp) and KDE Connect (1714-1764) by default.
+ * The commented lines below are the two most people want back.
  *
- * Was modules/ufw.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

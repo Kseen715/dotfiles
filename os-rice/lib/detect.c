@@ -18,12 +18,11 @@
  * Linux box answers out of /etc/os-release, /proc and /sys, a Windows one out
  * of the registry and a few system calls.
  *
- * The POSIX probes are the sh ones, command for command: lscpu, lspci -mm,
- * dmidecode -t 17 (with the unprivileged sudo -n retry), /proc/meminfo,
- * /sys/class/drm, /sys/class/accel, systemd-detect-virt. Same order, same
- * fallbacks, same "silent and command-guarded so a minimal box never errors"
- * rule -- and the same override knobs (OSR_MEMINFO, OSR_DRM, OSR_ACCEL), which
- * is what makes any of it testable.
+ * The POSIX probes are lscpu, lspci -mm, dmidecode -t 17 (with the
+ * unprivileged sudo -n retry), /proc/meminfo, /sys/class/drm,
+ * /sys/class/accel and systemd-detect-virt, each silent and command-guarded so
+ * a minimal box never errors. The override knobs (OSR_MEMINFO, OSR_DRM,
+ * OSR_ACCEL) are what make any of it testable.
  *
  * What every probe must answer, and what each fallback is for, is stated in
  * test/unit_c/detect_test.c.
@@ -138,8 +137,7 @@ static void emit_npu(Sink put, void *ctx, const Facts *f) {
     emit_num(put, ctx, "OSR_NPU_COUNT", f->npu_count);
 }
 
-/* emit_release -- the ten os-release/arch facets, which `all` alone publishes.
- */
+/* emit_release -- the ten os-release/arch facets; only `all` publishes them. */
 static void emit_release(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_DISTRO", str_text(&f->distro));
     put(ctx, "OSR_PKG", str_text(&f->pkg));
@@ -155,11 +153,10 @@ static void emit_release(Sink put, void *ctx, const Facts *f) {
 
 #ifndef _WIN32
 
-/* --- little helpers --------------------------------------------------------
- */
+/* --- little helpers ------------------------------------------------------ */
 
-/* run_capture -- a command's stdout, stderr discarded, as the sh probes ran
- * them (`lscpu 2>/dev/null`). NULL when it cannot be started. */
+/* run_capture -- a command's stdout, stderr discarded (`lscpu 2>/dev/null`).
+ * NULL when it cannot be started. */
 static char *run_capture(const char *cmd) {
     Str line;
     FILE *fp;
@@ -178,7 +175,7 @@ static char *run_capture(const char *cmd) {
     return out.p;
 }
 
-/* trim_field -- the `gsub(/^[ \t]+/,"",$2)` every lscpu awk did. */
+/* trim_field -- a `key: value` field's value, blanks trimmed off both ends. */
 static void trim_field(Str *out, const char *s) {
     const char *end;
     while (*s == ' ' || *s == '\t') s++;
@@ -209,7 +206,7 @@ static int field_after(Str *out, const char *text, const char *label) {
     return 0;
 }
 
-/* uniq_add -- _osr_uniq_add: append to a space-separated list iff absent. */
+/* uniq_add -- append to a space-separated list iff absent. */
 static void uniq_add(Str *list, const char *item) {
     const char *p = str_text(list);
     size_t ilen = strlen(item);
@@ -228,7 +225,7 @@ static int contains(const char *hay, const char *needle) {
     return hay != NULL && strstr(hay, needle) != NULL;
 }
 
-/* norm_gpu -- _osr_norm_gpu: a vendor/model string to a canonical tag. */
+/* norm_gpu -- a vendor/model string to a canonical tag. */
 static const char *norm_gpu(const char *text) {
     if (contains(text, "NVIDIA") || contains(text, "nVidia")
         || contains(text, "GeForce") || contains(text, "Quadro")
@@ -263,9 +260,9 @@ static const char *norm_gpu(const char *text) {
     return "Unknown";
 }
 
-/* quoted_field -- `cut -d'"' -f<n>` over an lspci -mm line: fields are
- * numbered from 1 with the delimiter splitting, so the quoted strings land on
- * the even ones (4 = vendor, 6 = device). */
+/* quoted_field -- field n of an lspci -mm line split on '"'. Fields are
+ * numbered from 1, so the quoted strings land on the even ones (4 = vendor,
+ * 6 = device). */
 static void quoted_field(Str *out, const char *line, int n) {
     int f = 1;
     const char *start = line;
@@ -283,11 +280,10 @@ static void quoted_field(Str *out, const char *line, int n) {
     }
 }
 
-/* --- the facts -------------------------------------------------------------
- */
+/* --- the facts ----------------------------------------------------------- */
 
-/* os_release_value -- what `. /etc/os-release && printf %s "${KEY:-}"` gives:
- * the file is SOURCED, so quotes come off and a later assignment wins. */
+/* os_release_value -- KEY's value as a shell sourcing /etc/os-release sees
+ * it: quotes come off and a later assignment wins. */
 static void os_release_value(Str *out, const char *key) {
     char *buf;
     size_t len;
@@ -307,8 +303,7 @@ static void os_release_value(Str *out, const char *key) {
         str_reset(out);
         if (remaining >= 2 && (*p == '"' || *p == '\'')
             && p[remaining - 1] == *p) {
-            str_add(out, p + 1,
-                    remaining - 2); /* the shell strips the quotes */
+            str_add(out, p + 1, remaining - 2);
         } else {
             str_add(out, p, remaining);
         }
@@ -319,7 +314,7 @@ static void os_release_value(Str *out, const char *key) {
 static void detect_release(Facts *f) {
     struct stat st;
     const char *path = env_str("OSR_OS_RELEASE", "/etc/os-release");
-    if (stat(path, &st) != 0 || access(path, R_OK) != 0) return; /* [ -r ] */
+    if (stat(path, &st) != 0 || access(path, R_OK) != 0) return;
     os_release_value(&f->distro, "ID");
     os_release_value(&f->id_like, "ID_LIKE");
     os_release_value(&f->codename, "VERSION_CODENAME");
@@ -337,12 +332,10 @@ static void detect_arch(Facts *f) {
     else if (strcmp(str_text(&f->arch), "armv7l") == 0)
         str_addz(&f->arch_deb, "armhf");
     else
-        str_addz(&f->arch_deb,
-                 str_text(&f->arch)); /* unknown -> pass through */
+        str_addz(&f->arch_deb, str_text(&f->arch));
 }
 
-/* word_in_list -- the `case " $OSR_DISTRO $OSR_ID_LIKE " in *" debian "*)`
- * test. */
+/* word_in_list -- is word one of the words in the distro id or ID_LIKE? */
 static int word_in_list(const Facts *f, const char *word) {
     Str hay;
     int found;
@@ -411,8 +404,7 @@ static void detect_init(Facts *f) {
     else
         str_addz(&f->init, "sysvinit");
 
-    /* System config base dir -- varies by distro FAMILY, not per-package (G7).
-     */
+    /* The system config dir varies by distro FAMILY, not per package (G7). */
     if (strcmp(str_text(&f->init), "openrc") == 0)
         str_addz(&f->etc_default, "/etc/conf.d");
     else if (dir_exists("/etc/sysconfig"))
@@ -751,8 +743,8 @@ static void cpu_soc_name(Facts *f) {
 
 /* cpu_clock -- "CPU max MHz: 1800.0000" -> " @ 1.80GHz", appended only when
  * the model name does not already carry a clock. Intel and most AMD brand
- * strings do ("... CPU @ 3.90GHz"); an ARM core name never does, which is why
- * the Pi printed no speed at all. Integer math on the MHz whole part, so
+ * strings do ("... CPU @ 3.90GHz"); an ARM core name never does, so without
+ * this a Pi shows no speed at all. Integer math on the MHz whole part, so
  * 1800 -> 1.80 and 3893 -> 3.89. On a heterogeneous chip lscpu reports one
  * max, the fastest cluster's -- the honest reading of "how fast is this". */
 static void cpu_clock(Facts *f, const char *lscpu) {
@@ -827,7 +819,7 @@ static void detect_cpu(Facts *f) {
     if (f->cpu_cores == 0) f->cpu_cores = f->cpu_threads;
 }
 
-/* dmi17 -- _osr_dmi17: type-17 DMI records, or nothing. An unprivileged
+/* dmi17 -- type-17 DMI records, or nothing. An unprivileged
  * dmidecode still prints its banner while failing, so emptiness is not a
  * usable signal: demand a real record, or the sudo retry would never fire. */
 static char *dmi17(const char *cmd_prefix) {
@@ -1060,7 +1052,8 @@ static void detect_ram(Facts *f) {
     if (f->ram_type.len == 0 || f->ram_speed.len == 0) ram_soc(f);
 }
 
-/* sysfs_vendor_ids -- the "$dir"/<glob>/device/vendor files, in glob order. */
+/* each_vendor_id -- fn on the first line of each <dir>/<pattern> file, in
+ * glob order. */
 static void each_vendor_id(const char *dir, const char *pattern,
                            void (*fn)(const char *id, void *ctx), void *ctx) {
     Str p;
@@ -1150,7 +1143,8 @@ static void npu_from_sysfs(const char *id, void *ctx) {
     f->npu_count++;
 }
 
-/* lspci_lines -- `lspci -mm | grep -E "<classes>"`, or NULL. */
+/* lspci_lines -- `lspci -mm`, or NULL without lspci. Callers pick the class
+ * lines they want. */
 static char *lspci_lines(void) {
     if (!osr_path_lookup("lspci", NULL)) return NULL;
     return run_capture("lspci -mm");
@@ -1310,8 +1304,6 @@ static void detect_virt(Facts *f) {
         && osr_path_lookup("lscpu", NULL)) {
         char *cpu = run_capture("lscpu");
         if (cpu != NULL) {
-            /* the sh grep was case-insensitive over four patterns, then a case
-             * over the matching text */
             if (contains(cpu, "VMware")) {
                 str_reset(&f->virt);
                 str_addz(&f->virt, "vmware");
@@ -1330,22 +1322,19 @@ static void detect_virt(Facts *f) {
     }
 }
 
-/* --- output ----------------------------------------------------------------
- */
-
 /* --- publishing the facts --------------------------------------------------
  *
  * A fact reaches its consumer one of two ways, and both must name the same set:
- * printed as a shell assignment for `eval` (what lib/detect.sh does), or set in
- * this process's environment for the runner and every child it forks. So the
- * emitters take a SINK and the two spellings are one list, not two -- a fact
- * added to one is added to both, which is the drift this shape exists to
- * prevent. Sink itself is declared above the split, since both bodies publish
- * through it.
+ * printed as a shell assignment for `eval`, or set in this process's
+ * environment for the runner and every child it forks. So the emitters take a
+ * SINK and the two spellings are one list, not two: a fact added to one is
+ * added to both, which is the drift this shape exists to prevent. Sink itself
+ * is declared above the split, since both bodies publish through it.
  */
+
 /* detect_all -- every probe, in the order `osr detect all` runs them, published
- * through `put`. Returns 0 when no package manager was found, which is the one
- * line osr_detect printed. */
+ * through `put`. Returns 0 when no package manager was found, the one case the
+ * caller warns about. */
 static int detect_all(Sink put, void *ctx, Facts *f) {
     detect_release(f);
     detect_arch(f);
@@ -1395,9 +1384,9 @@ void osr_detect_export(const char *what) {
     }
 }
 
-/* cmd_gpu_chip -- osr_gpu_chip: the chip codename of the first <vendor> GPU,
- * "" when unknown (no lspci, or a device lspci could not name). Reads
- * OSR_GPU_DEVICES from the environment, where osr_detect exported it. */
+/* osr_gpu_chip -- the chip codename of the first <vendor> GPU, "" when unknown
+ * (no lspci, or a device lspci could not name). Reads OSR_GPU_DEVICES from the
+ * environment, where osr_detect_export put it. */
 int osr_gpu_chip(Str *out, const char *vendor) {
     const char *devices = env_str("OSR_GPU_DEVICES", "");
     size_t len = strlen(devices);
@@ -1419,7 +1408,7 @@ int osr_gpu_chip(Str *out, const char *vendor) {
 static int cmd_gpu_chip(const char *vendor) {
     Str out;
     str_init(&out);
-    /* awk's `print` -- and nothing at all when no row matched. */
+    /* A line only for a match: no row, no output at all. */
     if (osr_gpu_chip(&out, vendor)) str_addc(&out, '\n');
     out_flush(&out);
     str_free(&out);
@@ -1452,8 +1441,6 @@ int osr_detect_main(int argc, char **argv) {
         int found = detect_all(sh_sink, &out, &f);
         out_flush(&out);
         str_free(&out);
-        /* `[ -n "$OSR_PKG" ] || warn ...` -- the one line osr_detect printed.
-         */
         if (!found)
             osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
                       str_text(&f.distro));

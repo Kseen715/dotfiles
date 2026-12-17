@@ -1,8 +1,7 @@
-/* modules/inxi.c -- inxi system information tool. ONE copy, POSIX,
- * distro-agnostic (was linux-debian/modules/inxi.sh). Native on every target.
+/* modules/inxi.c -- inxi system information tool. Native on every target, no
+ * config.
  *
- * Was modules/inxi.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 

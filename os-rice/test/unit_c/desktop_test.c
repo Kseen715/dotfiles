@@ -133,45 +133,48 @@ int main(void) {
     osr_sb_env(&sb, "SYSROOT", at("sys"));
     osr_sb_stub_body(
         &sb, "sudo",
-        "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
-        /* Only a ROOT escalation is redirected. `sudo -u <user>` writes into
-         * the sandbox home, which is a real directory the module is supposed
-         * to create -- rebasing those would move the user's whole config into
-         * the fake system root. */
-        "_root=1\n"
-        "if [ \"$1\" = \"-u\" ]; then _root=0; shift 2; fi\n"
-        "_verb=$1\n"
-        "if [ \"$_root\" = 0 ]; then exec \"$@\"; fi\n"
-        "case \"$_verb\" in\n"
-        "  mkdir|install|cp|ln|tee) ;;\n"
-        "  *) exec \"$@\" ;;\n"
-        "esac\n"
-        "shift\n"
-        /* Drop the flags, keep the operands: `install -m 0755 src dst` and
+        osr_sb_cat(
+            &sb,
+            "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
+            /* Only a ROOT escalation is redirected. `sudo -u <user>` writes
+             * into the sandbox home, which is a real directory the module is
+             * supposed to create -- rebasing those would move the user's whole
+             * config into the fake system root. */
+            "_root=1\n"
+            "if [ \"$1\" = \"-u\" ]; then _root=0; shift 2; fi\n"
+            "_verb=$1\n"
+            "if [ \"$_root\" = 0 ]; then exec \"$@\"; fi\n"
+            "case \"$_verb\" in\n"
+            "  mkdir|install|cp|ln|tee) ;;\n"
+            "  *) exec \"$@\" ;;\n"
+            "esac\n"
+            "shift\n"
+            /* Drop the flags, keep the operands: `install -m 0755 src dst` and
          * `ln -sf target link` both reduce to their two paths. */
-        "_ops=\n"
-        "while [ $# -gt 0 ]; do\n"
-        "  case \"$1\" in\n"
-        "    -m|-o|-g) shift 2; continue ;;\n"
-        "    -*) shift; continue ;;\n"
-        "  esac\n"
-        "  _ops=\"$_ops $1\"; shift\n"
-        "done\n"
-        "set -- $_ops\n"
-        "_dst=; for _a in \"$@\"; do _dst=$_a; done\n"
-        "case \"$_dst\" in /*) ;; *) exit 0 ;; esac\n"
-        "case \"$_verb\" in\n"
-        "  mkdir) mkdir -p \"$SYSROOT$_dst\"; exit 0 ;;\n"
-        "  tee)   mkdir -p \"$SYSROOT$(dirname \"$_dst\")\"; cat >\"$SYSROOT$_dst\"; exit 0 ;;\n"
-        "esac\n"
-        "_src=; _n=$#; _i=1\n"
-        "for _a in \"$@\"; do [ \"$_i\" -eq $((_n - 1)) ] && _src=$_a; _i=$((_i + 1)); done\n"
-        "mkdir -p \"$SYSROOT$(dirname \"$_dst\")\"\n"
-        "case \"$_verb\" in\n"
-        "  ln) ln -sf \"$_src\" \"$SYSROOT$_dst\" 2>/dev/null ;;\n"
-        "  *)  cp -f \"$_src\" \"$SYSROOT$_dst\" 2>/dev/null ;;\n"
-        "esac\n"
-        "exit 0\n");
+            "_ops=\n"
+            "while [ $# -gt 0 ]; do\n"
+            "  case \"$1\" in\n"
+            "    -m|-o|-g) shift 2; continue ;;\n"
+            "    -*) shift; continue ;;\n"
+            "  esac\n"
+            "  _ops=\"$_ops $1\"; shift\n"
+            "done\n"
+            "set -- $_ops\n"
+            "_dst=; for _a in \"$@\"; do _dst=$_a; done\n",
+            "case \"$_dst\" in /*) ;; *) exit 0 ;; esac\n"
+            "case \"$_verb\" in\n"
+            "  mkdir) mkdir -p \"$SYSROOT$_dst\"; exit 0 ;;\n"
+            "  tee)   mkdir -p \"$SYSROOT$(dirname \"$_dst\")\"; cat >\"$SYSROOT$_dst\"; exit 0 ;;\n"
+            "esac\n"
+            "_src=; _n=$#; _i=1\n"
+            "for _a in \"$@\"; do [ \"$_i\" -eq $((_n - 1)) ] && _src=$_a; _i=$((_i + 1)); done\n"
+            "mkdir -p \"$SYSROOT$(dirname \"$_dst\")\"\n"
+            "case \"$_verb\" in\n"
+            "  ln) ln -sf \"$_src\" \"$SYSROOT$_dst\" 2>/dev/null ;;\n",
+            "  *)  cp -f \"$_src\" \"$SYSROOT$_dst\" 2>/dev/null ;;\n"
+            "esac\n"
+            "exit 0\n",
+            (const char *)NULL));
 
     /* ================================================================
      * 1. i3 -- a whole X11 desktop

@@ -12,7 +12,7 @@ i3 = i3-wm
 multilib = lib32-glibc lib32-gcc-libs
 
 # chafa is native and current on Arch (rolling, 1.18.x) - no method row. Build
-# deps only, for the provide_chafa repair path in modules/yazi.sh; Arch ships
+# deps only, for the provide_chafa repair path in modules/yazi.c; Arch ships
 # headers in the main package, so these are the runtime names.
 chafa-build-deps = glib2 freetype2 libjpeg-turbo libwebp libtiff pkgconf
 
@@ -34,7 +34,7 @@ mda-lv2 = aur:mda-lv2-git
 libdeep-filter-ladspa = aur:libdeep_filter_ladspa-bin
 waydroid-image-gapps = aur:waydroid-image-gapps
 
-# Legacy NVIDIA driver branches (modules/gpu-drivers.sh). Each NVIDIA generation
+# Legacy NVIDIA driver branches (modules/gpu-drivers.c). Each NVIDIA generation
 # is frozen on the last branch that supported it, and every one of those lives in
 # the AUR: 570xx = Maxwell/Pascal/Volta, 470xx = Kepler, 390xx = Fermi,
 # 340xx = Tesla. Turing+ uses the repo nvidia-open-dkms and needs no row here.
@@ -92,7 +92,7 @@ autotiling = aur:autotiling
 
 # --- i3 desktop, second pass (name mapping only, Void is the validated target)
 # Arch calls the distro VS Code build `code` (the MS-branded one is the AUR
-# `visual-studio-code-bin`; modules/vscode-insiders.sh is the Insiders channel).
+# `visual-studio-code-bin`; modules/vscode-insiders.c is the Insiders channel).
 vscode = code
 keyd = aur:keyd
 kbdd = aur:kbdd
@@ -110,7 +110,7 @@ kernel-tools = linux-tools
 lib32-libnm = lib32-libnm
 
 # zramen is Void-only (a runit service). Arch is systemd, which takes the
-# zram-generator path in modules/swap.sh instead, so nothing is lost.
+# zram-generator path in modules/swap.c instead, so nothing is lost.
 zramen =
 
 # KDE Plasma (modules/plasma.c). Arch's plasma-meta already carries the Wayland

@@ -302,7 +302,6 @@ static int make_symlink(const char *target, const char *path) {
 #endif
 }
 
-/* write_all -- one member's bytes, from a callback that feeds them. */
 static int copy_stream(FILE *in, FILE *out, int64_t bytes) {
     char buf[16384];
     while (bytes > 0) {
@@ -436,23 +435,124 @@ static void pax_lookup(const char *rec, size_t n, const char *key, char *out,
     }
 }
 
+/* tar_meta -- a GNU long-name/long-link member or a pax header, read into
+ * the name and link the next ordinary member takes. 1 when h was one of
+ * those, 0 for an ordinary member, -1 on a short read. */
+static int tar_meta(const TarHdr *h, FILE *f, int64_t size, Str *next_name,
+                    Str *next_link, Str *pax) {
+    char v[OSR_PATH_MAX];
+
+    if (h->typeflag == 'L' || h->typeflag == 'K') {
+        Str *dst = (h->typeflag == 'L') ? next_name : next_link;
+        return tar_body_str(f, size, dst) ? 1 : -1;
+    }
+    if (h->typeflag != 'x' && h->typeflag != 'X' && h->typeflag != 'g')
+        return 0;
+    if (!tar_body_str(f, size, pax)) return -1;
+    if (h->typeflag == 'g') return 1;
+
+    v[0] = '\0';
+    pax_lookup(str_text(pax), pax->len, "path", v, sizeof(v));
+    if (v[0] != '\0') {
+        str_reset(next_name);
+        str_addz(next_name, v);
+    }
+    v[0] = '\0';
+    pax_lookup(str_text(pax), pax->len, "linkpath", v, sizeof(v));
+    if (v[0] != '\0') {
+        str_reset(next_link);
+        str_addz(next_link, v);
+    }
+    return 1;
+}
+
+/* tar_names -- the member's name and link target into OSR_PATH_MAX buffers,
+ * then the pending long names cleared. A long-name member's payload wins;
+ * else ustar splits a name over 100 bytes into prefix + name. A name that
+ * does not fit comes back empty. */
+static void tar_names(const TarHdr *h, Str *next_name, Str *next_link,
+                      char *name, char *link) {
+    if (next_name->len > 0) {
+        if (!osr_copy_bounded(name, OSR_PATH_MAX, str_text(next_name)))
+            name[0] = '\0';
+    } else {
+        char base[101];
+        memcpy(base, h->name, 100);
+        base[100] = '\0';
+        if (h->prefix[0] != '\0' && memcmp(h->magic, "ustar", 5) == 0) {
+            char pre[156];
+            memcpy(pre, h->prefix, 155);
+            pre[155] = '\0';
+            if (!osr_path_join(name, OSR_PATH_MAX, pre, base)) name[0] = '\0';
+        } else if (!osr_copy_bounded(name, OSR_PATH_MAX, base)) {
+            name[0] = '\0';
+        }
+    }
+    if (next_link->len > 0) {
+        if (!osr_copy_bounded(link, OSR_PATH_MAX, str_text(next_link)))
+            link[0] = '\0';
+    } else {
+        memcpy(link, h->linkname, 100);
+        link[100] = '\0';
+    }
+    str_reset(next_name);
+    str_reset(next_link);
+}
+
+/* tar_file -- a regular member's body into dest, then the block padding
+ * after it skipped. 0 ends the walk. */
+static int tar_file(FILE *f, const TarHdr *h, int64_t size, const char *name,
+                    const char *dest) {
+    FILE *out;
+
+    if (!make_parents(dest)) return 0;
+    out = open_member(dest);
+    if (out == NULL) return 0;
+    if (!copy_stream(f, out, size)) {
+        fclose(out);
+        osr_warnf("archive: truncated tar member %s", name);
+        return 0;
+    }
+    fclose(out);
+    apply_mode(dest, (long)tar_octal(h->mode, sizeof(h->mode)));
+    apply_mtime(dest, (long)tar_octal(h->mtime, sizeof(h->mtime)));
+    if (size % TAR_BLK != 0 && !tar_skip(f, TAR_BLK - (size % TAR_BLK)))
+        return 0;
+    return 1;
+}
+
+/* tar_member -- one ordinary member written out at dest. 0 ends the walk. */
+static int tar_member(FILE *f, const TarHdr *h, int64_t size, const char *name,
+                      const char *link, const char *dest) {
+    switch (h->typeflag) {
+    case '5':
+        make_dir_member(dest, (long)tar_octal(h->mode, sizeof(h->mode)));
+        break;
+    case '1': /* a hard link is made as a symlink */
+    case '2': make_symlink(link, dest); break;
+    case '3':
+    case '4':
+    case '6':
+        /* Device and FIFO members. A dotfiles install has no business
+         * creating either, and creating one needs privilege anyway. */
+        osr_warnf("archive: skipping special file %s", name);
+        break;
+    default: return tar_file(f, h, size, name, dest);
+    }
+    return tar_skip(f, tar_padded(size));
+}
+
 static int extract_tar(const OsrExtract *o, FILE *f) {
     TarHdr h;
     Str next_name, next_link, pax;
-    char name[OSR_PATH_MAX];
-    char link[OSR_PATH_MAX];
-    char dest[OSR_PATH_MAX];
-    int empty = 0;
-    int ok = 1;
+    char name[OSR_PATH_MAX], link[OSR_PATH_MAX], dest[OSR_PATH_MAX];
+    int empty = 0, ok = 1;
 
-    str_init(&next_name);
-    str_init(&next_link);
-    str_init(&pax);
-    name[0] = link[0] = '\0';
+    str_initv(&next_name, &next_link, &pax, (Str *)NULL);
 
-    while (fread(&h, 1, TAR_BLK, f) == TAR_BLK) {
+    while (ok && fread(&h, 1, TAR_BLK, f) == TAR_BLK) {
         int64_t size;
-        long mode, mtime;
+        int meta;
 
         if (h.name[0] == '\0' && h.chksum[0] == '\0') {
             /* Two zero blocks end the archive; one alone is padding. */
@@ -467,126 +567,19 @@ static int extract_tar(const OsrExtract *o, FILE *f) {
         }
 
         size = tar_octal(h.size, sizeof(h.size));
-        mode = (long)tar_octal(h.mode, sizeof(h.mode));
-        mtime = (long)tar_octal(h.mtime, sizeof(h.mtime));
-
-        if (h.typeflag == 'L' || h.typeflag == 'K') {
-            Str *dst = (h.typeflag == 'L') ? &next_name : &next_link;
-            if (!tar_body_str(f, size, dst)) {
-                ok = 0;
-                break;
-            }
+        meta = tar_meta(&h, f, size, &next_name, &next_link, &pax);
+        if (meta != 0) {
+            ok = meta > 0;
             continue;
         }
-        if (h.typeflag == 'x' || h.typeflag == 'X' || h.typeflag == 'g') {
-            char v[OSR_PATH_MAX];
-            if (!tar_body_str(f, size, &pax)) {
-                ok = 0;
-                break;
-            }
-            if (h.typeflag == 'g') continue;
-            v[0] = '\0';
-            pax_lookup(str_text(&pax), pax.len, "path", v, sizeof(v));
-            if (v[0] != '\0') {
-                str_reset(&next_name);
-                str_addz(&next_name, v);
-            }
-            v[0] = '\0';
-            pax_lookup(str_text(&pax), pax.len, "linkpath", v, sizeof(v));
-            if (v[0] != '\0') {
-                str_reset(&next_link);
-                str_addz(&next_link, v);
-            }
-            continue;
-        }
-
-        /* The name: a long-name member's payload if one came, else prefix +
-         * name, which ustar splits when the whole is over 100 bytes. */
-        if (next_name.len > 0) {
-            if (!osr_copy_bounded(name, sizeof(name), str_text(&next_name)))
-                name[0] = '\0';
-        } else {
-            char base[101];
-            memcpy(base, h.name, 100);
-            base[100] = '\0';
-            if (h.prefix[0] != '\0' && memcmp(h.magic, "ustar", 5) == 0) {
-                char pre[156];
-                memcpy(pre, h.prefix, 155);
-                pre[155] = '\0';
-                if (!osr_path_join(name, sizeof(name), pre, base))
-                    name[0] = '\0';
-            } else if (!osr_copy_bounded(name, sizeof(name), base)) {
-                name[0] = '\0';
-            }
-        }
-        if (next_link.len > 0) {
-            if (!osr_copy_bounded(link, sizeof(link), str_text(&next_link)))
-                link[0] = '\0';
-        } else {
-            memcpy(link, h.linkname, 100);
-            link[100] = '\0';
-        }
-        str_reset(&next_name);
-        str_reset(&next_link);
-
-        if (name[0] == '\0' || !safe_dest(o, name, dest, sizeof(dest))) {
-            if (!tar_skip(f, tar_padded(size))) {
-                ok = 0;
-                break;
-            }
-            continue;
-        }
-
-        switch (h.typeflag) {
-        case '5': make_dir_member(dest, mode); break;
-        case '1': /* hard link: made as a copy of nothing -- see below */
-        case '2': make_symlink(link, dest); break;
-        case '3':
-        case '4':
-        case '6':
-            /* Device and FIFO members. A dotfiles install has no business
-             * creating either, and creating one needs privilege anyway. */
-            osr_warnf("archive: skipping special file %s", name);
-            break;
-        default: {
-            FILE *out;
-            if (!make_parents(dest)) {
-                ok = 0;
-                break;
-            }
-            out = open_member(dest);
-            if (out == NULL) {
-                ok = 0;
-                break;
-            }
-            if (!copy_stream(f, out, size)) {
-                fclose(out);
-                osr_warnf("archive: truncated tar member %s", name);
-                ok = 0;
-                break;
-            }
-            fclose(out);
-            apply_mode(dest, mode);
-            apply_mtime(dest, mtime);
-            /* The body is padded to a block boundary. */
-            if (size % TAR_BLK != 0 && !tar_skip(f, TAR_BLK - (size % TAR_BLK)))
-                ok = 0;
-            break;
-        }
-        }
-        if (!ok) break;
-        if (h.typeflag == '5' || h.typeflag == '1' || h.typeflag == '2'
-            || h.typeflag == '3' || h.typeflag == '4' || h.typeflag == '6') {
-            if (!tar_skip(f, tar_padded(size))) {
-                ok = 0;
-                break;
-            }
-        }
+        tar_names(&h, &next_name, &next_link, name, link);
+        if (name[0] == '\0' || !safe_dest(o, name, dest, sizeof(dest)))
+            ok = tar_skip(f, tar_padded(size));
+        else
+            ok = tar_member(f, &h, size, name, link, dest);
     }
 
-    str_free(&next_name);
-    str_free(&next_link);
-    str_free(&pax);
+    str_freev(&next_name, &next_link, &pax, (Str *)NULL);
     return ok;
 }
 
@@ -1033,9 +1026,9 @@ static int extract_7z(const OsrExtract *o, const char *path) {
     }
     look.bufSize = DEC_IN;
     look.realStream = &fs.vt;
-    LookToRead2_INIT(&look)
+    LookToRead2_INIT(&look);
 
-        crc_tables_once();
+    crc_tables_once();
     SzArEx_Init(&db);
     if (SzArEx_Open(&db, &look.vt, &g_Alloc, &g_Alloc) != SZ_OK) {
         osr_warnf("archive: %s is not a readable 7z", path);
@@ -1334,9 +1327,7 @@ static int extract_vendored(const OsrExtract *o, int fmt, int depth) {
 
 #endif /* OSR_HAVE_ARCHIVE */
 
-/* system_tool -- the tool that would have run before this file existed, and
- * still runs when it is there. Same argv the call sites built by hand, so a
- * box with tar behaves byte for byte as it did.
+/* system_tool -- the system's own extractor, preferred whenever it is there.
  *
  * `tar` reads every compression layer itself, so it is tried for the
  * compressed formats too; a tar that cannot (the ancient ones cannot do xz)
@@ -1362,8 +1353,7 @@ static int system_tool(const OsrExtract *o, int fmt) {
         /* Nothing matched the magic bytes, which does not mean nothing can
          * read it: .Z, .lz and .lzo are all formats tar knows and this file
          * does not sniff. Hand it to the system tool named by the extension
-         * and let it report its own failure, rather than refusing something
-         * that worked before this file existed. */
+         * and let it report its own failure. */
         dot = strrchr(o->archive, '.');
         if (dot != NULL && strcmp(dot, ".zip") == 0)
             tool = osr_have_cmd("unzip") ? "unzip" : NULL;
@@ -1373,8 +1363,8 @@ static int system_tool(const OsrExtract *o, int fmt) {
                        : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
         break;
     default:
-        /* 7z, RAR and ar: the vendored readers are the only ones this tree
-         * ever had, so there is no system path to prefer. */
+        /* 7z, RAR and ar: no system tool is assumed for these, so the
+         * vendored readers are the only path. */
         tool = NULL;
         break;
     }

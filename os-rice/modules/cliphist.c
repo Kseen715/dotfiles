@@ -1,14 +1,13 @@
 /* modules/cliphist.c -- cliphist clipboard history + wofi image preview helper.
- * ONE copy, POSIX. ripgrep backs the search; the wofi image thumbnailer is a
- * small upstream script fetched to /usr/local/bin. go is a build prerequisite
- * for cliphist-wofi-img -- installed on demand (§4: order is the dependency
- * graph, but this module self-heals if go is absent).
+ * ripgrep backs the search; the wofi image thumbnailer is a small upstream
+ * script fetched to /usr/local/bin. go is a build prerequisite for
+ * cliphist-wofi-img -- installed on demand (§4: order is the dependency graph,
+ * but this module self-heals if go is absent).
  *
  * GNOME/Wayland: autostarts the cliphist store daemon via ~/.config/autostart
  * and registers a Super+V (Win+V) custom shortcut to open wofi clip history.
  *
- * Was modules/cliphist.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -61,7 +60,7 @@ int osrm_cliphist(void) {
     /* ---- cliphist-wofi-img helper ----------------------------------------
      * A go build and a download, so not on a theme pass: nothing about this
      * helper is themed, osr_run_step_user is not one of the verbs theme-only
-     * neutralises, and on a box without go it failed the whole layer. */
+     * neutralises, and on a box without go it would fail the whole layer. */
     if (!osr_theme_only()) {
         if (!osr_have_cmd("go")) (void)osr_pkg_install(go_pkg);
         argv[0] = (char *)"go";
@@ -98,7 +97,6 @@ int osrm_cliphist(void) {
     ok = osr_mkdir_p(str_text(&dst)) && ok;
 
     /* ---- GNOME: autostart daemon + Super+V shortcut ----------------------
-     * Keybinding helpers live in lib/gnome.c (shared with wofi's Super+R).
      * Super+V is stock GNOME's message-tray/calendar toggle, and a Shell
      * binding wins over a custom one, so it has to be freed before ours is
      * registered. */

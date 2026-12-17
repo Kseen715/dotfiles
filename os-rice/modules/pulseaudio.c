@@ -1,13 +1,13 @@
 /* modules/pulseaudio.c -- PulseAudio + JACK audio stack, replacing PipeWire.
- * ONE copy, POSIX. Mirror image of modules/pipewire.sh: the two are mutually
- * exclusive, listing one removes the other. Arch package names, pacman-only.
- * ponytail: the pipewire *core* is deliberately kept - xdg-desktop-portal-wlr
- * (screen sharing) depends on it, so `pacman -R pipewire` would fail or break
- * the Wayland session. Only the PulseAudio/JACK/ALSA replacement shims and the
+ * The mirror image of modules/pipewire.c: the two are mutually exclusive, and
+ * listing one removes the other. Arch package names, pacman-only.
+ *
+ * The pipewire *core* is deliberately kept: xdg-desktop-portal-wlr (screen
+ * sharing) depends on it, so `pacman -R pipewire` would fail or break the
+ * Wayland session. Only the PulseAudio/JACK/ALSA replacement shims and the
  * session manager go, which is what actually hands audio back to PulseAudio.
  *
- * Was modules/pulseaudio.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

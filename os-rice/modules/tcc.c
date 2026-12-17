@@ -10,8 +10,7 @@
  * neither the static libs it links against nor musl's headers, so `tcc hello.c`
  * fails at link time with the bare name alone (apk.map).
  *
- * Linux-only, so this file is all POSIX branch: there is no #ifdef _WIN32 half
- * the way modules/fastfetch.c has one. C89.
+ * Linux-only, so this file has no #ifdef _WIN32 half. C89.
  */
 #include "../lib/module.h"
 

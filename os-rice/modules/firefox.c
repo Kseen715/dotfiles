@@ -20,8 +20,7 @@
  * back/forward page states are kept alive in memory. See dotfiles
  * config/firefox/user.js.
  *
- * Was modules/firefox.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -49,7 +48,7 @@ int osrm_firefox(void) {
      *   ~/snap, ~/.var/app          a sandboxed build keeps its profile inside
      *                               the sandbox and leaves every classic root
      *                               empty. Ubuntu's `firefox` deb is a snap
-     * stub.
+     *                               stub.
      */
     static const char *const alts[] = {
         "/.config/mozilla/firefox", "/snap/firefox/common/.mozilla/firefox",

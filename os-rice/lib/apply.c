@@ -94,7 +94,7 @@ static int line_has_call(const Line *line, const char *needle) {
     return 0;
 }
 
-/* cmp_str -- byte order, for the sorted listing below. */
+/* cmp_str -- byte order, so a sorted listing is the same on every system. */
 static int cmp_str(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
@@ -177,8 +177,7 @@ void osr_apply_verbs(Str *out) {
 }
 
 /* is_theme_module -- does this module name one of the markers anywhere? A
- * plain substring search over the whole file, which is what `grep -qE` with an
- * alternation of three literals amounts to. */
+ * plain substring search over the whole file. */
 static int is_theme_module(const char *path) {
     char *buf;
     size_t len = 0;
@@ -193,18 +192,9 @@ static int is_theme_module(const char *path) {
     return hit;
 }
 
-/* cmp_name -- byte order, the collation a shell glob expands in under the C
- * locale the installer runs with. */
-static int cmp_name(const void *a, const void *b) {
-    return strcmp(*(const char *const *)a, *(const char *const *)b);
-}
-
-/* module_is_themable -- does this module carry a theme layer, whichever tier it
- * lives in? A .sh module answers the way lib/apply.sh asked -- the markers in
- * its own text, a grep that cannot go stale. A module that has moved to C has
- * no .sh to grep, so it answers from its registry row instead (lib/modules.c),
- * and test/unit/module_themable.sh is what keeps those two criteria agreeing.
- */
+/* module_is_themable -- does this module carry a theme layer, C or `.sh`? A
+ * .sh module answers from the markers in its own text, a search that cannot go
+ * stale; a C module answers from its registry row (lib/modules.c). */
 static int module_is_themable(const char *name) {
     Str path;
     int ok;
@@ -218,21 +208,7 @@ static int module_is_themable(const char *name) {
     return ok;
 }
 
-/* module_path -- os-rice/modules/<name>.sh */
-static void module_path(Str *out, const char *name) {
-    str_addzz(out, osr_mod_root(), "/modules/", name, ".sh",
-              (const char *)NULL);
-}
-
-/* --- the apply itself ------------------------------------------------------
- *
- * lib/apply.sh's osr_apply_theme, in process. It lived in a lib rather than
- * inline in install.sh so it could be driven against a throwaway HOME, and that
- * is not a testing nicety: the runner resolves OSR_HOME from passwd, so a test
- * that sets OSR_HOME and then runs the runner writes to the REAL home of
- * whoever runs the suite. This entry point is what lets a test exercise the
- * path without that being possible.
- */
+/* --- the apply itself ---------------------------------------------------- */
 
 /* run_layer -- one module's theme pass, with its output on the run log.
  *
@@ -250,11 +226,8 @@ static void module_path(Str *out, const char *name) {
 static int run_layer(const char *name) {
 #ifndef _WIN32
     pid_t pid;
-    int status;
 
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return 0;
     if (pid == 0) {
         /* stdout to the log, stderr left on the terminal. A layer's normal
@@ -272,8 +245,7 @@ static int run_layer(const char *name) {
         }
         _exit(osr_module_run(name, 1) ? 0 : 1);
     }
-    if (waitpid(pid, &status, 0) < 0) return 0;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    return osr_wait(pid) == 0;
 #else
     return osr_module_run(name, 1);
 #endif
@@ -377,9 +349,8 @@ static int out_has(const Str *out, const char *name) {
 /* add_installed -- the modules this machine has actually had installed, from
  * the `modules` half of ~/.config/osr/state.yaml (lib/state.c). The manifest
  * says what the rice shipped; this says what is really here, and a theme has
- * to repaint both.
- * Appended after the manifest so manifest order still decides the order layers
- * land in, with anything installed since trailing it. */
+ * to repaint both. Appended after the manifest so manifest order still decides
+ * the order layers land in, with anything installed since trailing it. */
 static void add_installed(Str *out) {
     Str installed;
     size_t pos = 0;
@@ -419,8 +390,8 @@ void osr_theme_modules(Str *out, const char *rice) {
         size_t pos = 0;
         Line line;
 
-        /* The manifest's directive lines, comments and blanks already gone --
-         * the same `osr theme lines` the shell tier piped into `read`. */
+        /* The manifest's directive lines, comments and blanks already
+         * gone. */
         str_init(&lines);
         osr_theme_read_lines(&lines, str_text(&list));
         free(buf);
@@ -452,10 +423,10 @@ void osr_theme_modules(Str *out, const char *rice) {
 
         str_init(&dir);
         str_addzz(&dir, osr_mod_root(), "/modules", (const char *)NULL);
-        /* Every *.sh under modules/, through osr_list_dir, which is what the
-         * shell's glob was and what both systems can answer. The ".sh" comes
-         * back on immediately: the names go into the same sorted sweep as the
-         * C tier's below, and that sweep strips three characters off each. */
+        /* Every *.sh under modules/, through osr_list_dir, which both systems
+         * can answer. The ".sh" comes back on immediately: the names go into
+         * the same sorted sweep as the C modules' below, and that sweep strips
+         * three characters off each. */
         str_init(&sh);
         osr_list_dir(&sh, str_text(&dir), NULL, ".sh");
         while (next_line(str_text(&sh), sh.len, &at, &f)) {
@@ -471,9 +442,8 @@ void osr_theme_modules(Str *out, const char *rice) {
             n++;
         }
         str_free(&sh);
-        /* The C tier's names go into the same sorted sweep: modules' *.sh were
-         * the whole world when lib/apply.sh wrote this, and a module that has
-         * moved to C still paints. */
+        /* The C modules go into the same sorted sweep, with the same ".sh"
+         * tail. */
         {
             Str reg;
             size_t pos = 0;
@@ -489,15 +459,15 @@ void osr_theme_modules(Str *out, const char *rice) {
                 names[n] = (char *)malloc(l.len + 4);
                 if (names[n] == NULL) break;
                 memcpy(names[n], l.start, l.len);
-                memcpy(names[n] + l.len, ".sh", 4); /* the same ".sh" tail */
+                memcpy(names[n] + l.len, ".sh", 4);
                 n++;
             }
             str_free(&reg);
         }
         /* Two sorted listings concatenated are not one sorted listing, and
          * the module order decides the order layers land in -- so the merged
-         * set is sorted again, the way the glob the shell expanded was. */
-        if (names != NULL) qsort(names, n, sizeof *names, cmp_name);
+         * set is sorted again. */
+        if (names != NULL) qsort(names, n, sizeof *names, cmp_str);
 
         for (i = 0; i < n; i++) {
             Str name;

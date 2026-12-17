@@ -1,5 +1,4 @@
-/* lib/reload.h -- make a swapped layer visible without a logout, the C port of
- * lib/reload.sh.
+/* lib/reload.h -- make a swapped layer visible without a logout.
  *
  * Installing the files is half a theme switch; the running programs still hold
  * the old ones. Every reloader here is best-effort and independent:
@@ -27,7 +26,7 @@ int osr_reload_notify(void);  /* the notification daemons, either session */
 int osr_reload_gtk(void);     /* GTK/Qt theme names for apps already running */
 
 /* osr_reload_all -- every reloader that applies to this session, then one line
- * naming what was reloaded. Always returns 0. */
+ * naming what was reloaded. Always returns 1. */
 int osr_reload_all(void);
 
 #endif /* OSR_RELOAD_H */

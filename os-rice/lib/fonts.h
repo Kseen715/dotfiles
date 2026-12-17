@@ -1,4 +1,4 @@
-/* lib/fonts.h -- Nerd Font installation, the C port of lib/fonts.sh.
+/* lib/fonts.h -- Nerd Font installation.
  *
  * Icons and glyphs are a shared cosmetic asset several modules need (foot,
  * starship, wezterm, oh-my-posh), so the logic lives in one unit rather than

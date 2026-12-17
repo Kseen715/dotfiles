@@ -11,12 +11,11 @@
  *
  *   Str          a grow-on-append byte buffer, so a command can compose its
  *                whole output and write it once
- *   expand_b     printf's `%b` conversion -- the sh originals print colors
- *                and status lines with it, so a port that skips it differs
- *                on any string carrying a backslash
+ *   expand_b     printf's `%b` conversion: the palette variables hold their
+ *                escapes as literal text ('\033[0;36m')
  *   env_*        getenv with sh's "unset and empty are the same" reading,
  *                which is how `${VAR:-}` and `[ -z "$VAR" ]` behave
- *   log_line     lib/log.sh's one output shape:
+ *   log_line     every log line's shape:
  *                printf '%b%-8s%b%s\n' <color> <tag> <reset> <message>
  *   palette      the `[ -t 1 ] && [ -z "$NO_COLOR" ]` decision, plus the six
  *                escape strings it hands out
@@ -54,26 +53,26 @@ void str_addc(Str *s, char c);
 void str_addl(Str *s, long n);
 /* str_setz -- reset and append every argument, NULL-terminated:
  *   str_setz(&path, home, "/.config/", name, (const char *)NULL);
- * The whole tree composes paths and command words this way, and spelling it
- * out as a reset plus one append per piece turned a single value into five
- * lines that a reader has to re-assemble in their head. The NULL is required;
- * a missing one walks off the argument list. */
+ * The whole tree composes paths and command words this way, one value per
+ * statement. The NULL is required; a missing one walks off the argument list.
+ */
 void str_setz(Str *s, const char *first, ...);
 /* str_addzz -- the same, without the reset. */
 void str_addzz(Str *s, const char *first, ...);
+/* str_addlines -- append each string of a NULL-terminated array: the form for
+ * text longer than the 509 bytes C89 promises a single literal. */
+void str_addlines(Str *s, const char *const lines[]);
 /* str_reset -- empty the buffer, keeping the allocation. */
 void str_reset(Str *s);
 void str_free(Str *s);
 /* str_initv / str_freev -- init or free several buffers at once,
- * NULL-terminated: str_initv(&src, &dst, (Str *)NULL); A function that composes
- * four paths opened with four lines that said nothing and closed with four
- * more; this is the same statement, once. */
+ * NULL-terminated: str_initv(&src, &dst, (Str *)NULL); */
 void str_initv(Str *first, ...);
 void str_freev(Str *first, ...);
 /* str_text -- the bytes, never NULL (an untouched Str reads as ""). */
 const char *str_text(const Str *s);
-/* str_trim_trailing -- drop trailing bytes of the given class, which is what
- * a `$(...)` did to newlines. */
+/* str_trim_trailing -- drop trailing bytes equal to c, as `$(...)` drops
+ * trailing newlines. */
 void str_trim_trailing(Str *s, char c);
 /* str_add_squeezed -- append `len` bytes with every run of whitespace collapsed
  * to one space and the ends trimmed.
@@ -118,19 +117,19 @@ int env_is_set(const char *name);
  * (empty, non-numeric, trailing junk) reads as dflt. */
 long env_long(const char *name, long dflt);
 
-/* color -- a palette variable (OSR_RED, OSR_NC, ...) as lib/ui.sh exports
+/* color -- a palette variable (OSR_RED, OSR_NC, ...) as the environment holds
  * it: the LITERAL text '\033[0;31m', still to be run through expand_b. */
 const char *color(const char *name);
 
 int fd_is_open(int fd);
 /* query_fd -- which descriptor answers "is stdout a terminal?". Normally
- * fd 1; a helper called inside a `$(...)` has a capture pipe there, so the
- * shims dup the shell's real stdout to fd 3 and we prefer that when open. */
+ * fd 1; a helper called inside a `$(...)` has a capture pipe there, so a
+ * caller can dup the shell's real stdout to fd 3, which wins when open. */
 int query_fd(void);
 
 /* osr_color_mode -- how, if at all, this descriptor can be colored.
  *
- * Three answers rather than the shell's two, because "can it take color" and
+ * Three answers rather than two, because "can it take color" and
  * "can it take an ESCAPE SEQUENCE" are not the same question off POSIX. ANSI
  * is `[ -t 1 ] && [ -z "$NO_COLOR" ]` and everything the palette assumes;
  * CLASSIC is a Windows console old enough to interpret no escape at all,
@@ -152,32 +151,30 @@ void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
                       const char *prefix, const char *msg);
 
 /* osr_term_cols_raw -- the terminal's own width, 0 when nothing can say. The
- * kernel/console half of term_cols; the $COLUMNS override and ui.sh's floors
- * are applied by term_cols around it. */
+ * kernel/console half of term_cols; the $COLUMNS override and the floor are
+ * applied by term_cols around it. */
 long osr_term_cols_raw(void);
 
-/* OSR_PALETTE_VARS -- the six names, in the order lib/ui.sh assigned them. */
+/* osr_palette_names -- the six palette variable names. */
 #define OSR_PALETTE_COUNT 6
 extern const char *const osr_palette_names[OSR_PALETTE_COUNT];
 /* osr_palette_values -- the six LITERAL escape strings when color applies,
- * six empty strings when it does not: ui.sh's
- * `[ -t 1 ] && [ -z "${NO_COLOR:-}" ]`, asked of fd. */
+ * six empty strings when it does not: `[ -t 1 ] && [ -z "${NO_COLOR:-}" ]`,
+ * asked of fd. */
 const char *const *osr_palette_values(int fd);
 
-/* term_cols -- ui.sh's `tput cols` -> $COLUMNS -> 80 chain, without the
- * fork; widths under 20 fall back to 80, as in sh. */
+/* term_cols -- $COLUMNS, else the terminal's own width, else 80, without
+ * forking tput; widths under 20 fall back to 80. */
 long term_cols(void);
 
 /* ---------------------------------------------------------------------
- * lib/log.sh's line shape
+ * the log line shape
  * ------------------------------------------------------------------ */
 
 /* OSR_TAG_WIDTH -- every line this installer prints reserves this many
  * columns for its bracketed tag, so the messages all start in the same
- * column. It is lib/log.sh's `%-8s`, now shared with the run_step tags
- * ([ok]/[!!]/[--]) and the spinner frame, which used to print a single
- * space after the tag and so began their text three columns to the left
- * of every [INFO] line around them. */
+ * column: the log tags' `%-8s`, the step tags ([ok]/[!!]/[--]) and the
+ * spinner frame alike. */
 #define OSR_TAG_WIDTH 8
 
 /* tag_pad -- append the spaces that carry a tag of `tag_len` visible
@@ -188,15 +185,14 @@ void tag_pad(Str *out, size_t tag_len);
 
 /* log_line -- printf '%b%-8s%b%s\n' "$color" "$tag" "$OSR_NC" "$msg",
  * appended to out. color_env names the palette variable ("OSR_CYAN"), tag
- * is the bracketed label ("[INFO]"), prefix is install.sh's "[03/12] "
+ * is the bracketed label ("[INFO]"), prefix is the runner's "[03/12] "
  * step counter or NULL. The message is a plain `%s`: no expansion, ever -
  * log text is data.
  */
 void log_line(Str *out, const char *color_env, const char *tag,
               const char *prefix, const char *msg);
 /* osr_info / osr_warn / osr_error_line -- one whole log line, printed now.
- * osr_error_line does NOT exit: only the shell can end a run (lib/log.sh's
- * error() keeps the `exit`). */
+ * osr_error_line does NOT exit; osr_die is the fatal form. */
 void osr_info(const char *msg);
 void osr_warn(const char *msg);
 
@@ -215,7 +211,7 @@ void osr_error_line(const char *msg);
  * verbs); the plain-string forms above are what the commands themselves use
  * when they already hold a finished string.
  *
- * osr_die prints and exits 1 -- lib/log.sh's error(), the one fatal path.
+ * osr_die prints and exits 1: the one fatal path.
  * The formatted text is passed on as data: a log message is never itself
  * used as a format string. */
 void osr_infof(const char *fmt, ...);
@@ -224,7 +220,7 @@ void osr_warnf(const char *fmt, ...);
 void osr_successf(const char *fmt, ...);
 void osr_die(const char *fmt, ...);
 
-/* osr_stepf -- osr_infof carrying install.sh's "[03/12] " step counter.
+/* osr_stepf -- osr_infof carrying the runner's "[03/12] " step counter.
  * total == 0 prints no counter at all, which is what a standalone
  * `osr module <name>` gets. */
 void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...);
@@ -276,6 +272,9 @@ int osr_read_ulong(const char *path, unsigned long *out);
 /* is_space -- POSIX [[:space:]] in the C locale. */
 int is_space(char c);
 
+/* ends_with -- does s end in suffix? Case-sensitive. */
+int ends_with(const char *s, const char *suffix);
+
 /* OSR_PATH_MAX -- how long a path this tree is willing to compose. Not the
  * platform's own limit: it is the size of the fixed buffers a module or a
  * builder declares, chosen to hold any real config path with room to spare,
@@ -326,8 +325,18 @@ int osr_files_equal(const char *a, const char *b);
  * on $PATH? The resolved path is appended to out when out is not NULL. */
 int osr_path_lookup(const char *name, Str *out);
 /* osr_run_quiet -- run argv with stdout and stderr on /dev/null, returning its
- * exit status: every `>/dev/null 2>&1` probe the sh libs made. */
+ * exit status, for a probe whose output is noise. */
 int osr_run_quiet(char *const argv[]);
+
+#ifndef _WIN32
+#include <sys/types.h>
+/* osr_fork -- fork() with stdout and stderr flushed first, so the child does
+ * not write the parent's buffered output a second time. */
+pid_t osr_fork(void);
+/* osr_wait -- wait for pid to end: its exit status, 1 when a signal ended it,
+ * -1 when it could not be waited for. */
+int osr_wait(pid_t pid);
+#endif
 
 /* ---------------------------------------------------------------------
  * the process, the filesystem, the terminal
@@ -335,9 +344,8 @@ int osr_run_quiet(char *const argv[]);
 
 /* osr_setenv / osr_unsetenv -- this process's environment, which is what
  * every child it spawns inherits. That inheritance is the point: the runner
- * detects the facts once and every module sees them, which is what `export`
- * bought the shell tier. There is no setenv() in the Microsoft C runtime, so
- * this is not a macro over one. */
+ * detects the facts once and every module sees them. There is no setenv() in
+ * the Microsoft C runtime, so this is not a macro over one. */
 void osr_setenv(const char *name, const char *value);
 void osr_unsetenv(const char *name);
 
@@ -355,15 +363,13 @@ const char *osr_tmpdir(void);
  * It exists because a caller cannot simply pipe the text to the child instead:
  * nothing reads the pipe until the child is running, so a payload larger than
  * one pipe buffer wedges the writer against a child it has not spawned yet.
- * That is why both users of this -- the migration appender and the oh-my-zsh
- * installer -- wrote the payload to a file first, and why the file is dropped
- * from the filesystem the moment it is open: unlink(2) on POSIX, the CRT's
- * delete-on-close on Windows. The name is gone either way; the descriptor is
- * the only handle left, and closing it is what reclaims the bytes.
+ * The file is dropped from the filesystem the moment it is open: unlink(2) on
+ * POSIX, the CRT's delete-on-close on Windows. The name is gone either way;
+ * the descriptor is the only handle left, and closing it is what reclaims the
+ * bytes.
  *
- * Here rather than in either caller because the descriptor is one of the
- * questions only a kernel answers, and this file is where those live: there is
- * no open()/write()/lseek() on the Windows side to write it with twice. */
+ * Here because the descriptor is one of the questions only a kernel answers,
+ * and this file is where those live. */
 int osr_scratch_fd(const char *tag, const char *text, size_t len);
 
 /* osr_scratch_close -- give back what osr_scratch_fd handed out. Its own name
@@ -377,14 +383,13 @@ void osr_scratch_close(int fd);
  * With `marker`, the SUBDIRECTORIES of dir containing a file of that name --
  * which is what makes "a theme is a directory carrying a theme.list" a
  * definition rather than a convention. With `strip_suffix`, the FILES whose
- * name ends with it, that suffix removed. With NEITHER, every entry, which is
- * what a `glob` of the directory answered. A name beginning with a dot is never
- * listed, in any of the three, because glob's `*` did not match one either.
+ * name ends with it, that suffix removed. With NEITHER, every entry. A name
+ * beginning with a dot is never listed, in any of the three, just as a shell
+ * glob's `*` skips one.
  *
  * Names are sorted and appended one per line, for next_line to walk. Sorted
  * because a person reads this and a listing whose order changes between two
- * machines is one they cannot diff -- the same reason the glob() it replaces
- * sorted, and that glob is also why this exists: the Windows C runtime has
+ * machines is one they cannot diff. Not glob(): the Windows C runtime has
  * none. */
 void osr_list_dir(Str *out, const char *dir, const char *marker,
                   const char *strip_suffix);

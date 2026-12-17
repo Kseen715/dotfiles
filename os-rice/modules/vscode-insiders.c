@@ -1,9 +1,5 @@
-/* modules/vscode-insiders.c -- VS Code Insiders (AUR) + coding fonts. ONE copy,
- * POSIX (was .../apps/vscode-insiders.sh). Maps vscode-insiders ->
- * aur:visual-studio-code-insiders-bin.
- *
- * Was modules/vscode-insiders.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+/* modules/vscode-insiders.c -- VS Code Insiders (AUR) + coding fonts. POSIX,
+ * C89. Maps vscode-insiders -> aur:visual-studio-code-insiders-bin.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

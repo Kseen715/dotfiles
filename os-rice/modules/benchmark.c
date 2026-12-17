@@ -21,8 +21,7 @@
  * throughput-only; it must never fail the module, because the throughput
  * numbers are useful on their own and are the reason most people run this.
  *
- * Was modules/benchmark.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -34,7 +33,7 @@
 
 /* The /etc/modules-load.d drop-in, verbatim -- see persist_sensor_modules. */
 static const char *const MODULES_LOAD_CONF =
-    "# Written by os-rice (modules/benchmark.sh).\n"
+    "# Written by os-rice (modules/benchmark.c).\n"
     "# The powercap RAPL driver: without it /sys/class/powercap is empty\n"
     "# and osr benchmark cpu has no power source to read.\n"
     "intel_rapl_msr\n";
@@ -143,8 +142,7 @@ static int have_hwmon(void) {
     return found;
 }
 
-/* powercap_populated -- `[ -d /sys/class/powercap ] && [ -n "$(ls -A ...)" ]`.
- */
+/* powercap_populated -- does /sys/class/powercap hold any entry? */
 static int powercap_populated(void) {
     glob_t g;
     int found = 0;
@@ -186,7 +184,7 @@ int osrm_benchmark(void) {
             "throughput still measures normally - see: osr benchmark sensors");
     }
 
-    /* try_step, not a bare pkg_install: an unwrapped install streams the
+    /* A try step, not a bare install: an unwrapped install streams the
      * package manager's whole transcript -- several hundred lines -- straight
      * into the run, burying the two lines that are actually about the
      * benchmark. Both of these are cross-check conveniences, not requirements.

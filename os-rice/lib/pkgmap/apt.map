@@ -46,7 +46,7 @@ starship@jammy    = script:https://starship.rs/install.sh --yes
 starship@noble    = script:https://starship.rs/install.sh --yes
 
 # chafa: yazi needs >= 1.16.0 (it passes --probe, added in that release) or the
-# image preview renders nothing at all - see CHAFA_MIN in lib/build.sh. Same
+# image preview renders nothing at all - see CHAFA_MIN in lib/build.c. Same
 # native-first table as above, and here EVERY apt release except resolute is too
 # old, so the rows are the rule rather than the exception:
 #
@@ -73,7 +73,7 @@ ueberzugpp-build-deps = libvips-dev libsixel-dev libssl-dev libtbb-dev libxcb1-d
 
 # fzf: the zsh ↑ history picker passes --gutter, added in fzf 0.66.0, and an
 # older fzf exits with `unknown option` instead of opening - see FZF_MIN in
-# lib/build.sh. Packaged versions per release (repology):
+# lib/build.c. Packaged versions per release (repology):
 #
 #   bullseye 0.24.3   bookworm 0.38.0   trixie   0.60.3
 #   jammy    0.29.0   noble    0.44.1   resolute 0.67.0  <- the only native row
@@ -112,12 +112,12 @@ gtk4-dev = libgtk-4-dev
 libadwaita-dev = libadwaita-1-dev
 
 # Yandex Browser is in no Debian/Ubuntu archive; the vendor runs its own apt repo
-# (modules/yandex-browser.sh), which the builder adds before installing.
+# (modules/yandex-browser.c), which the builder adds before installing.
 yandex-browser = source:provide_yandex_browser
 
 
 # zram-generator: Arch/Fedora/Void name it after the generator, Debian/Ubuntu
-# prefix it with systemd- (modules/swap.sh).
+# prefix it with systemd- (modules/swap.c).
 zram-generator = systemd-zram-generator
 
 # --- i3/X11 desktop (rices/i3-rosemary) ---------------------------------
@@ -172,7 +172,7 @@ libva-utils = vainfo
 kvantum = qt5-style-kvantum qt6-style-kvantum
 # Debian/Ubuntu package no Nerd Fonts symbols font, and there is no equivalent
 # (fonts-symbola is Unicode emoji, not the Powerline/devicon private-use range).
-# Empty RHS = skip: modules/theming.sh downloads a full Nerd Font anyway, which
+# Empty RHS = skip: modules/theming.c downloads a full Nerd Font anyway, which
 # carries the same patched glyphs.
 nerd-fonts-symbols =
 
@@ -193,10 +193,10 @@ cpupower = linux-cpupower
 lm_sensors = lm-sensors
 gvfs-afc = gvfs-backends
 # vscode has no Debian-archive package (Microsoft ships its own apt repo), so
-# there is deliberately no row: pkg_install would fail loudly rather than
+# there is deliberately no row: osr_pkg_install would fail loudly rather than
 # install something that only looks like VS Code.
 
-# --- evolution (modules/evolution.sh) -----------------------------------------
+# --- evolution (modules/evolution.c) -----------------------------------------
 # The evolution/evolution-data-server/evolution-ews trio keeps its upstream names
 # in Debian main (bullseye through trixie, jammy through resolute), so only the
 # two support packages need rows.
@@ -228,7 +228,7 @@ gpaste = source:provide_gpaste
 gpaste-build-deps = meson ninja-build pkg-config gettext libgcr-4-dev libglib2.0-dev libgtk-4-dev libadwaita-1-dev libpango1.0-dev libgirepository-2.0-dev gobject-introspection libx11-dev libxi-dev
 
 # turbostat/perf. Debian splits these: linux-cpupower carries turbostat,
-# linux-perf the profiler. Neither is required by osr (see modules/benchmark.sh).
+# linux-perf the profiler. Neither is required by osr (see modules/benchmark.c).
 kernel-tools = linux-cpupower linux-perf
 
 # --- i3 desktop, third pass: what actually blocked the rice on apt ------------
@@ -236,10 +236,10 @@ kernel-tools = linux-cpupower linux-perf
 #   deb.debian.org/debian/dists/{bullseye,bookworm,trixie}/*/binary-amd64
 #   archive.ubuntu.com/ubuntu/dists/{jammy,noble}/*/binary-amd64
 # not from memory, the same discipline xbps.map documents for Void. Without
-# these the manifest does not merely lose a feature: _via_native batches the
+# these the manifest does not merely lose a feature: lib/pkg.c batches the
 # whole step into ONE apt-get, so a single unknown name fails the module.
 
-# X session core (modules/xorg.sh, modules/input.sh). Debian names the server
+# X session core (modules/xorg.c, modules/input.c). Debian names the server
 # and the input driver after the source packages, and ships xkb data as xkb-data.
 xorg-server = xserver-xorg
 mesa-dri = libgl1-mesa-dri
@@ -254,7 +254,7 @@ libnotify = libnotify-bin
 polkit = polkitd
 polkit@bullseye = policykit-1
 
-# Network, discovery, shares (modules/networkmanager.sh, avahi.sh, gvfs.sh).
+# Network, discovery, shares (modules/networkmanager.c, avahi.c, gvfs.c).
 networkmanager = network-manager
 libnm = libnm0
 openssh = openssh-client openssh-server
@@ -262,7 +262,7 @@ avahi = avahi-daemon avahi-utils
 nss-mdns = libnss-mdns
 nfs-utils = nfs-common
 
-# Bluetooth + audio (modules/blueman.sh, modules/audio.sh). The codec libraries
+# Bluetooth + audio (modules/blueman.c, modules/audio.c). The codec libraries
 # are what make a headset sound like more than SBC, and Debian soname-suffixes
 # all three. sof-firmware lives in non-free-firmware as firmware-sof-signed -
 # without it a modern Intel laptop has no sound at all and no log line saying so.
@@ -277,7 +277,7 @@ libldac = libldacbt-enc2 libldacbt-abr2
 # pipewire-media-session); there is nothing to install, so skip rather than fail.
 wireplumber@bullseye =
 
-# Secrets + thumbnailers (modules/keyring.sh, modules/thumbnails.sh).
+# Secrets + thumbnailers (modules/keyring.c, modules/thumbnails.c).
 # libsecret-tools carries secret-tool, which the CLI half of the stack uses.
 libsecret = libsecret-1-0 libsecret-tools
 # The pixbuf LOADER is the point of these two, not the codec library: without the
@@ -301,7 +301,7 @@ libjxl =
 libopenraw =
 raw-thumbnailer =
 
-# Apps whose Debian name differs (modules/telegram.sh, modules/viewers.sh).
+# Apps whose Debian name differs (modules/telegram.c, modules/viewers.c).
 webkit2gtk-4.1 = libwebkit2gtk-4.1-0
 webkit2gtk-4.1@bullseye = libwebkit2gtk-4.0-37
 # Debian dropped the mupdf backend (licence); poppler is the packaged one and
@@ -313,7 +313,7 @@ zathura-pdf-mupdf = zathura-pdf-poppler
 nsxiv@bullseye =
 nsxiv@jammy =
 
-# Input methods (modules/fcitx5.sh). Debian splits fcitx5-gtk/fcitx5-qt into one
+# Input methods (modules/fcitx5.c). Debian splits fcitx5-gtk/fcitx5-qt into one
 # binary package per toolkit version, and calls the config GUI fcitx5-config-qt.
 fcitx5-gtk = fcitx5-frontend-gtk3 fcitx5-frontend-gtk4
 fcitx5-qt = fcitx5-frontend-qt5 fcitx5-frontend-qt6
@@ -321,7 +321,7 @@ fcitx5-qt@jammy = fcitx5-frontend-qt5
 fcitx5-configtool = fcitx5-config-qt
 
 # Firefox: Debian ships the ESR under its own name and no `firefox` at all.
-# Ubuntu's `firefox` IS a package - a snap stub - and modules/firefox.sh follows
+# Ubuntu's `firefox` IS a package - a snap stub - and modules/firefox.c follows
 # the snap's profile root rather than fighting it, so Ubuntu needs no row here.
 firefox@bullseye = firefox-esr
 firefox@bookworm = firefox-esr
@@ -366,7 +366,7 @@ pamixer@jammy =
 qt6ct@bullseye =
 qt6ct@jammy =
 # xautolock was removed in trixie; the idle timer there is xidlehook (cargo:),
-# which modules/i3lock.sh prefers anyway when a Rust toolchain is present.
+# which modules/i3lock.c prefers anyway when a Rust toolchain is present.
 xautolock@trixie =
 
 # xidlehook: the idle daemon that honours --not-when-audio / --not-when-fullscreen
@@ -376,15 +376,15 @@ xautolock@trixie =
 xidlehook = cargo:xidlehook
 xidlehook-build-deps = libxcb1-dev libxcb-screensaver0-dev libpulse-dev pkg-config
 
-# exo-open is what Thunar's "Open Terminal Here" shells out to (modules/thunar.sh).
+# exo-open is what Thunar's "Open Terminal Here" shells out to (modules/thunar.c).
 # Debian splits the library from the tools; only the tools half is wanted here.
 exo = exo-utils
 
 # zramen is Void-only (a runit service). Debian/Ubuntu init is systemd, which
-# takes the zram-generator path in modules/swap.sh instead, so nothing is lost.
+# takes the zram-generator path in modules/swap.c instead, so nothing is lost.
 zramen =
 
-# --- GPU drivers (modules/gpu-drivers.sh) -------------------------------
+# --- GPU drivers (modules/gpu-drivers.c) -------------------------------
 # Arch splits the GL/Vulkan stack per vendor (vulkan-radeon, vulkan-intel,
 # vulkan-swrast, ...); Debian ships every Mesa Vulkan driver in one package, so
 # all four vendor rows collapse onto mesa-vulkan-drivers. NVIDIA's proprietary

@@ -1,14 +1,13 @@
-/* lib/testrun.c -- the C behind what used to be test/run.sh: the fast,
- * no-container test suite.
+/* lib/testrun.c -- `osr test-run`: the fast, no-container test suite.
  *
  *   <lint>            test/lint.sh, run first, failure is not fatal
  *   C unit tests:     ./build/nob test -- every test under test/unit_c/,
  *                     built and run by the build system that owns them
- *   Unit tests:       every unit test under test/unit/, each named as it runs
+ *   Unit tests (shell):
+ *                     every .sh under test/unit/, each named as it runs
  *   ALL GREEN         or SOME FAILED, and the exit status to match
  *
- * Takes the test directory as its one argument, because the shim that used
- * to call it already resolved that from $0 -- and because it makes the whole
+ * Takes the test directory as its one argument, because that makes the whole
  * runner testable against a tree of fixture tests, which is what
  * test/unit_c/testrun_test.c does.
  *
@@ -41,8 +40,8 @@ static void emit(Str *s) {
     str_init(s);
 }
 
-/* colored -- printf '%b%s%b\n' "$color" text "$OSR_NC", ui.sh's shape for
- * every line this runner prints itself. */
+/* colored -- text in a palette color, then the reset: every line this runner
+ * prints itself. */
 static void colored(const char *color_env, const char *text) {
     Str out;
     str_init(&out);
@@ -58,47 +57,40 @@ static void colored(const char *color_env, const char *text) {
  * middle whose own diagnostics could reach the output. */
 static int run_prog(const char *prog, const char *arg, const char *dir) {
     pid_t pid;
-    int status;
+    int rc;
 
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return 1;
     if (pid == 0) {
         if (dir != NULL && chdir(dir) != 0) _exit(127);
         execl(prog, prog, arg, (char *)NULL);
         _exit(127);
     }
-    if (waitpid(pid, &status, 0) < 0) return 1;
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return 1;
+    rc = osr_wait(pid);
+    return rc < 0 ? 1 : rc;
 }
 
 /* run_sh -- `sh <path>`, returning its exit status. Not system(): that would
  * put an extra shell in the middle whose own diagnostics could reach the
  * output, and this program's job is to be transparent about what the test
- * printed. A test that cannot be started counts as a failure, which is what
- * `sh "$t"` did too.
+ * printed. A test that cannot be started counts as a failure.
  */
 static int run_sh(const char *path) {
     pid_t pid;
-    int status;
+    int rc;
 
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return 1;
     if (pid == 0) {
         execlp("sh", "sh", path, (char *)NULL);
         _exit(127);
     }
-    if (waitpid(pid, &status, 0) < 0) return 1;
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return 1;
+    rc = osr_wait(pid);
+    return rc < 0 ? 1 : rc;
 }
 
-/* base_name -- what `basename "$t"` printed: everything after the last '/'.
- * The paths come from our own glob, so no trailing-slash case to handle. */
+/* base_name -- everything after the last '/'. The paths come from our own
+ * glob, so no trailing-slash case to handle. */
 static const char *base_name(const char *path) {
     const char *slash = strrchr(path, '/');
     return slash != NULL ? slash + 1 : path;
@@ -118,7 +110,6 @@ int osr_testrun_main(int argc, char **argv) {
     }
     here = argv[1];
 
-    /* [ -n "$OSR_GREEN" ] && OSR_TEST_COLOR=1 || OSR_TEST_COLOR='' */
     if (setenv("OSR_TEST_COLOR", env_is_set("OSR_GREEN") ? "1" : "", 1) != 0)
         return 1;
 
@@ -133,7 +124,7 @@ int osr_testrun_main(int argc, char **argv) {
      * the tree. `here` is <root>/test, so the root is its parent.
      *
      * Silent when there is no build system to ask, header included. The
-     * runner is pointed at a tree of fixture tests by its own parity test,
+     * runner is pointed at a tree of fixture tests by its own test,
      * and a tree with no nob.c has no C tests to run -- announcing an empty
      * section there would be noise, and treating it as a failure would make
      * "can this runner run a directory of tests" depend on the directory
@@ -164,12 +155,11 @@ int osr_testrun_main(int argc, char **argv) {
     str_init(&path);
     str_addz(&path, here);
     str_addz(&path, "/unit/*.sh");
-    /* The shell tier is OPTIONAL now, and empty: every test is a C behaviour
-     * test under test/unit_c/, run by the step above. So no matches is not a
-     * failure -- but it is not silent either, because "a green run of nothing"
-     * is the one way a test suite lies. Without GLOB_NOCHECK an unmatched
-     * pattern simply yields no paths, and the section prints nothing at all;
-     * a `.sh` test dropped back in is picked up again with no other change. */
+    /* Shell unit tests are optional and there may be none: every test can be
+     * a C test under test/unit_c/, run by the step above. So no match is not
+     * a failure: without GLOB_NOCHECK an unmatched pattern yields no paths and
+     * the section prints nothing at all, and a `.sh` test dropped in is picked
+     * up with no other change. */
     if (glob(str_text(&path), 0, NULL, &g) == 0) {
         if (g.gl_pathc > 0) {
             fputc('\n', stdout);

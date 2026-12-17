@@ -2,17 +2,15 @@
  * another program's stdin, and resolve what a redirect points at.
  *
  * ONE UNIT, TWO I/O HALVES. POSIX shells out to curl or wget, picking whichever
- * the box has and installing one when it has neither -- which is what
- * lib/net.sh did, and the reason the argv it builds matters more than the
- * bytes it moves. Windows calls WinINet, because there is no curl to assume
- * and the system HTTP stack is already there, already knows the machine's
- * proxy, and needs no package.
+ * the box has and installing one when it has neither; what matters there is
+ * the argv it builds, not the bytes it moves. Windows calls WinINet, because
+ * there is no curl to assume and the system HTTP stack is already there,
+ * already knows the machine's proxy, and needs no package.
  *
  * THE TWO PARSERS ARE SHARED and sit above the split: pulling a filename out
  * of a URL and a Location out of a header block are string problems, not I/O
  * problems, and they are asserted on whichever host runs the suite
- * (test/unit_c/net_parse_test.c). They were the only part of the old lib/net.c
- * that compiled off Windows, which is a good sign about where the seam is.
+ * (test/unit_c/net_parse_test.c).
  *
  * OSR_NET_* is the status vocabulary both halves answer in, so a caller
  * distinguishes "no network" from "that URL 404s" without asking which
@@ -68,8 +66,8 @@ static int ci_starts_with(const char *s, const char *prefix) {
     return 1;
 }
 
-/* find_last_header_value -- last occurrence wins, same rule lib/net.sh's
- * `tail -n 1` applies to a redirect chain's repeated header blocks.
+/* find_last_header_value -- last occurrence wins: a redirect chain repeats the
+ * header block, and the last one describes the final response.
  */
 static const char *find_last_header_value(const char *header_block,
                                           const char *prefix,
@@ -166,12 +164,11 @@ void osr_parse_location(const char *header_block, char *out,
  *
  * Neither has any I/O of its own: both are string work over whatever
  * osr_fetch_buffer returned, so which transport fetched it does not reach
- * here. github_latest is what every builder resolves its version with.
+ * here. osr_github_latest is what every builder resolves its version with.
  * ---------------------------------------------------------------------- */
 
 /* osr_json_string_field -- the first "<key>": "<value>" in a JSON blob, which
- * is all github_latest's sed pattern ever extracted, and all a vendor release
- * feed's version needs either. */
+ * is all a vendor release feed's version needs. */
 int osr_json_string_field(Str *out, const char *json, const char *key) {
     Str pat;
     const char *p;
@@ -233,8 +230,7 @@ static int github_tag_via_redirect(Str *out, const char *repo) {
 }
 
 /* github_tag -- the body both entry points share. quiet drops the "could not
- * resolve" warning, which is what a caller with a fallback wants: lib/build.sh
- * spelled that `github_latest ... 2>/dev/null || _tag=""`. */
+ * resolve" warning, which is what a caller with a fallback wants. */
 static int github_tag(Str *out, const char *repo, int quiet) {
     Str url, json;
 
@@ -296,13 +292,11 @@ int osr_github_latest_quiet(Str *out, const char *repo) {
 #define PROGRESS_MIN_DEFAULT 1048576L /* 1 MiB */
 
 /* POLL_SLICE_NS -- how often the download loop LOOKS, as opposed to how often
- * it PRINTS. The two were one number, and that conflated a reader's comfort
- * (a line every few seconds, not a wall of them) with a transfer's latency:
- * the loop slept the whole print interval before its first waitpid, so every
- * download that finished inside it -- which is every small one, and every
- * stubbed one in the test suite -- still sat here for the remainder of three
- * seconds with nothing left to do. Looking ten times a second costs nothing
- * and bounds that tail at a tenth of a second. */
+ * it PRINTS. A reader wants a line every few seconds, not a wall of them, but
+ * a download that finishes inside the print interval (every small one, and
+ * every stubbed one in the test suite) should not wait out the rest of it.
+ * Looking ten times a second costs nothing and bounds that tail at a tenth of
+ * a second. */
 #define POLL_SLICE_NS       100000000L /* 0.1s */
 #define POLL_SLICES_PER_SEC 10
 
@@ -313,8 +307,8 @@ static const char *external_backend(void) {
     if (osr_have_cmd("curl")) return "curl";
     if (osr_have_cmd("wget")) return "wget";
     if (osr_have_cmd("busybox")) {
-        /* `busybox wget --help` is how net.sh asks whether this busybox was
-         * built with the applet at all. */
+        /* `busybox wget --help` fails when this busybox was built without the
+         * applet. */
         Str out;
         int ok;
         char *probe[4];
@@ -335,11 +329,10 @@ static const char *external_backend(void) {
  *
  * Two ways in. $OSR_TLS=bearssl asks for it (osr_tls_needed), which is how
  * the path is exercised on a box that has curl. Otherwise it is the fallback
- * for a box that has NO downloader at all -- a minimal container, an
- * installer running before any package is in -- which used to be a hard
- * "no downloader found" error. Either way it needs the client to have been
- * built in (nob's NOB_TLS=1) and it speaks HTTPS only; plain http:// still
- * needs a program.
+ * for a box that has NO downloader at all: a minimal container, an installer
+ * running before any package is in. Either way it needs the client to have
+ * been built in (nob's NOB_TLS=1) and it speaks HTTPS only; plain http://
+ * still needs a program.
  *
  * $OSR_TLS=system is the way OUT of both, and it has to be read here rather
  * than left to osr_tls_needed(): the fallback below does not ask whether the
@@ -365,7 +358,7 @@ const char *osr_fetch_ensure(void) {
 
     if (*d != '\0') return d;
     /* A side-effect install: its output must not pollute a fetch stream, so
-     * lib/pkg.c's installer writes where sh sent it -- stderr. */
+     * lib/pkg.c's installer writes to stderr. */
     curl[0] = "curl";
     curl[1] = NULL;
     osr_pkg_install(curl);
@@ -425,9 +418,7 @@ pid_t osr_fetch_child(const char *backend, const char *url, int write_fd) {
     char *argv[5];
 
     fetch_argv(backend, url, argv);
-    fflush(stdout);
-    fflush(stderr);
-    pid = fork();
+    pid = osr_fork();
     if (pid < 0) return -1;
     if (pid == 0) {
         dup2(write_fd, 1);
@@ -462,16 +453,16 @@ int osr_fetch_stdout(const char *url) {
     return osr_run(argv) == 0;
 }
 
-/* fetch_pipe -- `<fetch url> | [as_user|as_root] <argv>`: a payload that is
- * piped into a command rather than saved. The one shape an upstream installer
- * script needs (`curl ... | sh -s -- -y`), and the reason osr_fetch_child
- * exists. Returns 1 when the RIGHT-hand side exited 0, which is what `$?` after
- * a pipeline gave the shell tier. */
+/* fetch_pipe -- `<fetch url> | <argv>`, argv run as the user or as root: a
+ * payload that is piped into a command rather than saved. The one shape an
+ * upstream installer script needs (`curl ... | sh -s -- -y`), and the reason
+ * osr_fetch_child exists. Returns 1 when the RIGHT-hand side exited 0, as `$?`
+ * after a shell pipeline does. */
 static int fetch_pipe(const char *url, char *const argv[], int as_root) {
     const char *backend;
     int fds[2];
     pid_t dl;
-    int rc, status;
+    int rc;
 
     if (osr_theme_only()) return osr_theme_only_skip("osr_fetch_stdout | ...");
     backend = osr_fetch_ensure();
@@ -492,7 +483,7 @@ static int fetch_pipe(const char *url, char *const argv[], int as_root) {
     rc =
         as_root ? osr_run_root_in(argv, fds[0]) : osr_run_user_in(argv, fds[0]);
     close(fds[0]);
-    waitpid(dl, &status, 0);
+    (void)osr_wait(dl);
     return rc == 0;
 }
 
@@ -521,8 +512,7 @@ int osr_fetch_buffer(Str *out, const char *url) {
     return osr_run_capture(argv, out);
 }
 
-/* download_argv -- the backend's "write this URL to a FILE" invocation,
- * _osr_download_run in lib/net.sh. */
+/* download_argv -- the backend's "write this URL to a FILE" invocation. */
 static size_t download_argv(const char *backend, const char *url,
                             const char *dest, char *argv[6]) {
     size_t n = 0;
@@ -646,8 +636,8 @@ static long file_size(const char *path) {
 /* fit_left -- text truncated to width, tail-cropped with a "..." marker so the
  * byte counts that follow it on the line are never the part that falls off the
  * right edge (§3: ASCII, no unicode ellipsis). A width too small for even the
- * marker yields nothing, which is the honest answer on a very narrow terminal
- * -- the numbers are what matter. */
+ * marker yields nothing, which is the honest answer on a very narrow terminal:
+ * the numbers are what matter. */
 static void fit_left(Str *out, const char *text, long width) {
     size_t len = strlen(text);
 
@@ -660,8 +650,6 @@ static void fit_left(Str *out, const char *text, long width) {
     }
 }
 
-/* progress_line -- the one line a poll prints, built exactly as net.sh's
- * printf pair built it: the fitted name, then the byte counts. */
 /* poll_slice -- one look's worth of waiting. */
 static void poll_slice(void) {
     struct timespec ts;
@@ -670,6 +658,8 @@ static void poll_slice(void) {
     nanosleep(&ts, NULL);
 }
 
+/* progress_line -- the one line a poll prints: the fitted name, then the byte
+ * counts. */
 static void progress_line(Str *out, const char *name, long now, long total,
                           long pct) {
     Str num;
@@ -734,8 +724,8 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
     }
     /* Progress is printed as ordinary NEWLINE-terminated lines, polled off the
      * growing file rather than taken from the downloader: no backend agrees on
-     * a progress format, and all of them redraw with \r on one line -- which
-     * the run_step live window, being a `tail` over a logfile, renders as one
+     * a progress format, and all of them redraw with \r on one line, which
+     * the step's live window, being a `tail` over a logfile, renders as one
      * endless line. */
     slices = (poll_secs > 0 ? poll_secs : 1) * POLL_SLICES_PER_SEC;
     for (;;) {
@@ -743,11 +733,9 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
         Str line;
         pid_t done = 0;
 
-        /* One print interval, looked at a slice at a time. `kill -0
-         * "$_dl_pid"` in sh: sh's own SIGCHLD reaping is what makes that probe
-         * go false, so the C form has to reap too -- a plain kill(pid, 0)
-         * succeeds forever on an unreaped zombie and the loop would never
-         * end. */
+        /* One print interval, looked at a slice at a time. waitpid rather
+         * than kill(pid, 0): kill succeeds forever on an unreaped zombie, and
+         * the loop would never end. */
         for (waited = 0; waited < slices; waited++) {
             done = waitpid(pid, &status, WNOHANG);
             if (done == pid || done < 0) break;

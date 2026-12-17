@@ -114,9 +114,9 @@ static long min_stop(void) { return env_long("OSR_FAN_MINSTOP", 38); }
 static long interval(void) { return env_long("OSR_FAN_INTERVAL", 10); }
 
 /* --- reading sysfs --------------------------------------------------------
- * Every file here is one short line. read_text strips the trailing newline the
- * way a `$(cat ...)` would; absent is "" rather than an error, because half of
- * these attributes are optional on any given chip.
+ * Every file here is one short line. read_text strips the trailing newline and
+ * blanks; absent is "" rather than an error, because half of these attributes
+ * are optional on any given chip.
  * ------------------------------------------------------------------------- */
 
 static int read_text(const char *path, Str *out) {
@@ -411,8 +411,8 @@ static void conf_text(Str *out, const Ctl *c, const Src *s) {
     per_channel(out, "MAXPWM", c, max_pwm());
 }
 
-/* same_text -- `[ "$(cat file 2>/dev/null)" = "$(...)" ]`: trailing newlines
- * do not count, the way a command substitution drops them. */
+/* same_text -- does path already hold want? Trailing newlines do not count on
+ * either side, and an absent file equals an empty want. */
 static int same_text(const char *path, const char *want) {
     char *buf;
     size_t len, wlen = strlen(want);
@@ -437,7 +437,6 @@ typedef struct {
 static int apply_conf(void *ctx) {
     const Apply *a = (const Apply *)ctx;
     Str body, dir;
-    char *argv[4];
 
     /* /etc/modules-load.d is not guaranteed to exist (it does not on a Void
      * box), and `tee` into a missing directory fails with a bare ENOENT that
@@ -452,11 +451,7 @@ static int apply_conf(void *ctx) {
             str_addc(&dir, '/');
         else
             str_add(&dir, path, (size_t)(slash - path));
-        argv[0] = (char *)"mkdir";
-        argv[1] = (char *)"-p";
-        argv[2] = (char *)str_text(&dir);
-        argv[3] = NULL;
-        (void)osr_run_root(argv);
+        (void)osr_mkdir_p_root(str_text(&dir));
         str_free(&dir);
 
         str_init(&body);

@@ -1,11 +1,7 @@
 /* modules/waydroid.c -- Waydroid (Android in a container) + GApps image + the
- * ARM translation layer for the detected CPU. POSIX port of
- * .../modules/waydroid.sh. Needs a real kernel (binder), systemd, and network
- * -> validated on hardware, not CI (§9). Available module (not in the default
- * rice.list).
- *
- * Was modules/waydroid.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * ARM translation layer for the detected CPU. POSIX, C89. Needs a real kernel
+ * (binder), systemd, and network -> validated on hardware, not CI (§9).
+ * Available module (not in the default rice.list).
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

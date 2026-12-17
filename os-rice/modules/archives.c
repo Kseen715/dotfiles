@@ -7,8 +7,7 @@
  * xarchiver is the light GTK pick; file-roller is the GNOME one and is
  * installed too because it is what many .desktop entries name directly.
  *
- * Was modules/archives.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

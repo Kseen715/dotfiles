@@ -1,8 +1,8 @@
-/* lib/migrate.c -- C port of lib/migrate.sh. See lib/migrate.h.
+/* lib/migrate.c -- migrations of seeded layers. See lib/migrate.h.
  *
- * C89, and portable: every descriptor this file once opened for itself is now
- * osr_scratch_fd's, so there is no <unistd.h> here to keep it off the Windows
- * side of core_srcs -- MSVC ships no such header at all.
+ * C89, and portable: every descriptor comes from osr_scratch_fd, so there is
+ * no <unistd.h> here to keep it off the Windows side of core_srcs -- MSVC
+ * ships no such header at all.
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
@@ -19,17 +19,17 @@
 #include "cmds.h"
 #include "migrate.h"
 
-/* base_name -- the basename the info lines print, sh's ${file##...}. */
+/* base_name -- the file name the info lines print. */
 static const char *base_name(const char *path) {
     const char *slash = strrchr(path, '/');
     return slash != NULL ? slash + 1 : path;
 }
 
 /* file_matches -- `grep -qE <ere> <file> 2>/dev/null`. grep itself rather than
- * an in-process matcher: these patterns are written as EREs in the module
- * scripts, and a second engine with its own idea of what [[:space:]] or an
- * unescaped brace means would diverge from the shell tier on exactly the edge
- * cases that decide whether a box gets migrated. */
+ * an in-process matcher: these patterns are written as grep EREs, and a second
+ * engine with its own idea of what [[:space:]] or an unescaped brace means
+ * would read them differently on exactly the edge cases that decide whether a
+ * box gets migrated. */
 static int file_matches(const char *file, const char *ere) {
     char *argv[5];
     argv[0] = (char *)"grep";
@@ -40,9 +40,9 @@ static int file_matches(const char *file, const char *ere) {
     return osr_run_quiet(argv) == 0;
 }
 
-/* backup_once -- one .pre-migrate copy per file, first touch only. Mirrors
- * backup_copy's once-only .bak: a second migration in the same run must not
- * overwrite the copy that still shows the pre-migration state. */
+/* backup_once -- one .pre-migrate copy per file, first touch only: a second
+ * migration in the same run must not overwrite the copy that still shows the
+ * pre-migration state. */
 static void backup_once(const char *file) {
     Str bak;
     char *argv[4];
@@ -63,23 +63,20 @@ int osr_migrate_append(const char *file, const char *detect_ere,
                        const char *label, const char *text) {
     char *argv[4];
 
-    /* `[ ! -f "$file" ] || grep -qE ...` -- a missing file and an already
-     * migrated one are both a quiet no-op. */
+    /* A missing file and an already migrated one are both a quiet no-op. */
     if (!file_exists(file) || file_matches(file, detect_ere)) return 1;
 
     backup_once(file);
 
-    /* `{ printf '\n'; cat; } | as_user tee -a "$file"`. tee rather than a
-     * plain append redirect because the append has to happen as the riced
-     * user, and the shell's own > runs before the privilege change. */
+    /* `tee -a` as the riced user rather than an append from this process:
+     * the write has to happen with that user's identity, not this one's. */
     {
         Str payload;
         int fd;
 
         /* An unlinked scratch file rather than a pipe: nothing reads the pipe
          * until the child exists, so a text larger than the pipe buffer would
-         * wedge this process against a child it has not spawned yet. The
-         * leading newline is the `printf '\n'` ahead of the cat. */
+         * wedge this process against a child it has not spawned yet. */
         str_init(&payload);
         str_addzz(&payload, "\n", text, (const char *)NULL);
         fd = osr_scratch_fd("mig-app", str_text(&payload), payload.len);
@@ -98,9 +95,8 @@ int osr_migrate_append(const char *file, const char *detect_ere,
     return 1;
 }
 
-/* norm -- the body awk built with `{ body = body $0 "\n" }`: every line
- * terminated, so a file (or a region) without a trailing newline still ends in
- * one and the two sides compare on equal footing. */
+/* norm -- every line terminated, so a file (or a region) without a trailing
+ * newline still ends in one and the two sides compare on equal footing. */
 static void norm(Str *out, const char *buf, size_t len) {
     size_t pos = 0;
     Line line;
@@ -110,9 +106,8 @@ static void norm(Str *out, const char *buf, size_t len) {
     }
 }
 
-/* find_sub -- index() over embedded NULs' worth of bytes. The regions are text,
- * but the file is read as bytes and a stray NUL must not truncate the search.
- */
+/* find_sub -- strstr over a byte count. The regions are text, but the file is
+ * read as bytes and a stray NUL must not truncate the search. */
 static long find_sub(const Str *hay, const Str *needle) {
     size_t i;
     if (needle->len == 0 || needle->len > hay->len) return -1;

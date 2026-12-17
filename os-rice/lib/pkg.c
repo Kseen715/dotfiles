@@ -3,9 +3,8 @@
  *
  * The shared half is the MAP: one row format, one @facet ranking, one
  * resolution order, over lib/pkgmap/<manager>.map. Which manager that is comes
- * from OSR_PKG -- apt, dnf, pacman, apk, xbps, portage, termux, and `windows`
- * for the
- * one map whose rows name scoop/choco/winget ids instead of distro package
+ * from OSR_PKG: apt, dnf, pacman, apk, xbps, portage, termux, and `windows` for
+ * the one map whose rows name scoop/choco/winget ids instead of distro package
  * names. Nothing about a row's SHAPE differs between the two systems, which is
  * why windows.map lives in lib/pkgmap/ next to the others rather than in a
  * tree of its own, and why the lookup below is written once.
@@ -63,7 +62,7 @@
 
 /* row_rhs -- the value half of a pkgmap row, given the text just past the '=':
  * a trailing ` # comment` dropped (the space before # is required, so `a#b`
- * survives) and both ends trimmed. _pkgmap_rhs in lib/pkg.sh. */
+ * survives) and both ends trimmed. */
 static void row_rhs(Str *out, const char *p, size_t remain) {
     size_t i;
     size_t end = remain;
@@ -80,7 +79,7 @@ static void row_rhs(Str *out, const char *p, size_t remain) {
 }
 
 /* map_lookup -- one pkgmap row: `^[[:space:]]*<key>[[:space:]]*=`, then the
- * right-hand side per row_rhs. Same two files, same order, as _pkgmap_exact. */
+ * right-hand side per row_rhs. */
 static int map_lookup(Str *out, const char *map_path, const char *key) {
     char *buf;
     size_t len;
@@ -115,7 +114,7 @@ static int map_lookup(Str *out, const char *map_path, const char *key) {
     return found;
 }
 
-/* ver_cmp -- _ver_cmp in lib/pkg.sh: component-wise numeric compare, -1/0/1.
+/* ver_cmp -- component-wise numeric compare, -1/0/1.
  * Missing components count as 0 (3 == 3.0.0, and 3.21 < 3.21.3), and each
  * component keeps its leading digits only, which is what makes 15-SP5,
  * 3.24_alpha and Ubuntu's 24.04 comparable at all. */
@@ -134,9 +133,9 @@ static int ver_cmp(const char *a, const char *b) {
     return 0;
 }
 
-/* ver_match -- _ver_match: does <ver> satisfy a comparison facet (`<=3.20`,
- * `<3.22`, `>=0.66`, `>13`)? Anything not starting with an operator is not a
- * range, so a plain `name@3.20` key is never mistaken for one. */
+/* ver_match -- does <ver> satisfy a comparison facet (`<=3.20`, `<3.22`,
+ * `>=0.66`, `>13`)? Anything not starting with an operator is not a range, so
+ * a plain `name@3.20` key is never mistaken for one. */
 static int ver_match(const char *ver, const char *expr) {
     int op; /* 0 '<'   1 "<="   2 '>'   3 ">=" */
     int c;
@@ -162,8 +161,7 @@ static int ver_match(const char *ver, const char *expr) {
 
 /* map_lookup_range -- the first `name@<op><ver>` row in this file whose
  * comparison holds for <ver>. Ranges cannot be ordered by specificity the way
- * exact keys can, so file order is the tie-break, exactly as in _pkgmap_range.
- */
+ * exact keys can, so file order is the tie-break. */
 static int map_lookup_range(Str *out, const char *map_path, const char *name,
                             const char *ver) {
     char *buf;
@@ -192,8 +190,7 @@ static int map_lookup_range(Str *out, const char *map_path, const char *name,
         /* The comparison facet: the operator, then the version. Stopping at the
          * first '=' the way the row separator is normally found would cut
          * `<=3.22` down to `<`, so the operator is consumed first and only
-         * digits and dots after it (_pkgmap_range reads it with a sed for the
-         * same reason). */
+         * digits and dots after it. */
         str_init(&expr);
         str_addc(&expr, *p);
         p++;
@@ -222,8 +219,8 @@ static int map_lookup_range(Str *out, const char *map_path, const char *name,
     return found;
 }
 
-/* pkgmap_one -- the logical name resolved to real package name(s), most
- * specific facet first, in <manager>.map then any.map (§1a, _pkgmap_one):
+/* osr_pkgmap_resolve -- the logical name resolved to real package name(s),
+ * most specific facet first, in <manager>.map then any.map (§1a):
  *
  *   name@trixie    codename      exact
  *   name@3.21.3    version_id    exact
@@ -377,8 +374,8 @@ static Method spec_method(const char *rhs) {
     if (strncmp(rhs, "scoop:", 6) == 0) return M_SCOOP;
     if (strncmp(rhs, "choco:", 6) == 0) return M_CHOCO;
     if (strncmp(rhs, "winget:", 7) == 0) return M_WINGET;
-    /* The providers lib/pkg.sh names but does not implement either (G1 is
-     * still open): repo:, tarball:, brew:, flatpak:. */
+    /* Providers DESIGN.md names but nothing implements yet (G1 is still
+     * open): repo:, tarball:, brew:, flatpak:. */
     if (strchr(rhs, ':') != NULL && strncmp(rhs, "http", 4) != 0)
         return M_OTHER;
     return M_NATIVE;
@@ -392,15 +389,13 @@ static const char *spec_arg(const char *rhs) {
 
 #ifndef _WIN32
 
-/* native_installed -- the per-manager probe _native_installed used. */
 int osr_pkg_native_installed(const char *pkg) {
     const char *mgr = osr_mod_pkg();
     char *argv[6];
     int devnull_rc;
 
     if (strcmp(mgr, "apt") == 0 || strcmp(mgr, "termux") == 0) {
-        /* `pkg` is a wrapper over apt, and the database under both is dpkg's.
-         */
+        /* Termux's `pkg` wraps apt; the database under both is dpkg's. */
         argv[0] = (char *)"dpkg";
         argv[1] = (char *)"-s";
         argv[2] = (char *)pkg;
@@ -486,11 +481,9 @@ int osr_pkg_installed(const char *name) {
  * and an installer that walks over it is worse than one that skips the
  * package and says so.
  *
- * Each manager is asked the same question lib/pkg.sh's _native_held asked it,
- * with the same argv where a tool answers (apt-mark) and the same grep where a
- * config file does -- the config walks are left to grep rather than reopened
- * here because `grep -r` over /etc/yum.repos.d and /etc/portage is a directory
- * traversal this file has no other reason to own.
+ * A tool answers where the manager has one (apt-mark); otherwise the config
+ * files are searched with grep, because `grep -r` over /etc/yum.repos.d and
+ * /etc/portage is a directory traversal this file has no other reason to own.
  */
 
 /* is_word_char -- grep's word constituents: [A-Za-z0-9_]. */
@@ -499,9 +492,8 @@ static int is_word_char(char c) {
            || (c >= '0' && c <= '9') || c == '_';
 }
 
-/* word_match -- grep -w: `word` appears in text delimited by non-word chars.
- * grep's word characters are [A-Za-z0-9_], so a package name's `-` and `.`
- * are delimiters there too, exactly as they are for grep. */
+/* word_match -- grep -w: `word` appears in text delimited by non-word chars,
+ * so a package name's `-` and `.` are delimiters. */
 static int word_match(const char *text, const char *word) {
     size_t wl = strlen(word);
     const char *p = text;
@@ -526,8 +518,7 @@ static int line_match(const char *text, const char *word) {
     return 0;
 }
 
-/* uncommented -- is there any line here that is not a `#` comment? The tail of
- * portage's `grep -rhw ... | grep -qv '^[[:space:]]*#'`. */
+/* uncommented -- is there any line here that is not a `#` comment? */
 static int uncommented(const char *text) {
     size_t pos = 0;
     Line line;
@@ -596,12 +587,7 @@ static int native_held(const char *pkg) {
          * place os-rice REMOVES a package the user may have installed. Without
          * it, a held package that blocks a transaction is deleted -- exactly
          * what G2 forbids, and what that function's own comment promises it
-         * will not do.
-         *
-         * It was missing until the tests stopped asking lib/pkg.sh what the
-         * answer should be: the shell had no xbps branch either, and the sh
-         * test that claimed to cover the case redefined _native_held, so both
-         * sides agreed about a fence neither of them had. */
+         * will not do. */
         char *argv[6];
         argv[0] = (char *)"grep";
         argv[1] = (char *)"-rhE";
@@ -617,13 +603,12 @@ static int native_held(const char *pkg) {
 
 /* OSR_APT_BOOTSTRAP_LISTS -- the sources.list.d files os-rice writes ITSELF to
  * bootstrap a vendor repo no Debian/Ubuntu archive carries (today just Yandex
- * Browser's, from provide_yandex_browser in lib/build.sh). Overridable so a
+ * Browser's, from provide_yandex_browser in lib/build.c). Overridable so a
  * test can point the whole check at a sandbox. */
 #define APT_BOOTSTRAP_LISTS_DEFAULT \
     "/etc/apt/sources.list.d/yandex-browser.list"
 
-/* list_uri -- the first http(s) token on a `deb` line of an apt list file, the
- * awk one-liner in lib/pkg.sh's _apt_prune_bootstrap_lists. */
+/* list_uri -- the first http(s) token on a `deb` line of an apt list file. */
 static int list_uri(Str *out, const char *path) {
     char *buf;
     size_t len, pos = 0;
@@ -663,8 +648,8 @@ static int list_uri(Str *out, const char *path) {
  * Substring match on purpose: the vendor writes the URI with a trailing slash
  * and a deb822 .sources file puts it on a URIs: line -- both still CONTAIN
  * ours. In production the two search paths are /etc/apt/sources.list.d and
- * /etc/apt/sources.list, exactly what lib/pkg.sh named; in a sandbox they are
- * wherever the list under test lives. */
+ * /etc/apt/sources.list; in a sandbox they are wherever the list under test
+ * lives. */
 static int apt_uri_owners(Str *out, const char *uri, const char *beside) {
     Str dir, parent;
     char *argv[6];
@@ -691,9 +676,8 @@ static int apt_uri_owners(Str *out, const char *uri, const char *beside) {
      * routinely ABSENT, because the deb822 migration moved every stock entry
      * into sources.list.d/. grep then exits 2 for the missing file even though
      * it matched in the directory, so gating on the status turns the repair
-     * off on exactly the apt-3.0 boxes it exists to protect. lib/pkg.sh ran
-     * this as a pipeline into `head`, so it never saw grep's status at all;
-     * what matters is the lines, and the caller checks those. */
+     * off on exactly the apt-3.0 boxes it exists to protect. What matters is
+     * the lines, and the caller checks those. */
     (void)osr_run_capture(argv, out);
     str_freev(&parent, &dir, (Str *)NULL);
     return 1;
@@ -758,7 +742,7 @@ void osr_apt_prune_bootstrap_lists(void) {
     const char *p = lists;
 
     if (strcmp(osr_mod_pkg(), "apt") != 0) return;
-    while (*p != '\0') { /* the field split sh does on $IFS */
+    while (*p != '\0') {
         Str one;
         size_t n = 0;
         while (*p != '\0' && is_space(*p)) p++;
@@ -776,10 +760,8 @@ void osr_apt_prune_bootstrap_lists(void) {
  * the verb a module calls after changing what the index covers (enabling a
  * repository), and a guard here would make that call a silent no-op.
  *
- * The once-per-run guard belongs to the INSTALL path instead -- refresh_once
- * below -- exactly where lib/pkg.sh put it (`_OSR_REFRESHED`). The two were
- * folded together while every module ran in its own process, where the
- * difference could not show; the runner is one process now, and it can. */
+ * The once-per-run guard belongs to the INSTALL path instead: refresh_once
+ * below. */
 static int refreshed = 0;
 
 /* osr_pkg_nonfree -- see lib/module.h.
@@ -829,9 +811,7 @@ void osr_pkg_refresh(void) {
         return;
     }
     mgr = osr_mod_pkg();
-    /* An explicit refresh satisfies the lazy one too: lib/pkg.sh's callers set
-     * `_OSR_REFRESHED=1` by hand right after calling it, for the same reason.
-     */
+    /* An explicit refresh satisfies the lazy one too. */
     refreshed = 1;
     if (strcmp(mgr, "apt") == 0) {
         osr_apt_prune_bootstrap_lists();
@@ -954,14 +934,13 @@ static int via_script(const char *name, const char *spec) {
     int fds[2];
     pid_t dl;
     int rc;
-    int status;
 
     if (osr_have_cmd(name)) {
         osr_infof("%s already present (script) - skipping", name);
         return 1;
     }
 
-    /* `script:<url> [args...]`: the sh side word-split this deliberately. */
+    /* `script:<url> [args...]`: a plain whitespace split, no quoting. */
     str_init(&words);
     str_addz(&words, spec);
     p = words.p;
@@ -1004,7 +983,7 @@ static int via_script(const char *name, const char *spec) {
     }
     rc = osr_run_user_in(argv, fds[0]);
     close(fds[0]);
-    waitpid(dl, &status, 0);
+    (void)osr_wait(dl);
     free(argv);
     str_free(&words);
     if (rc != 0) {
@@ -1021,7 +1000,7 @@ static int via_script(const char *name, const char *spec) {
  * see that home.
  */
 
-/* user_test_x -- `as_user test -x <path>`. */
+/* user_test_x -- `test -x <path>` as OSR_USER. */
 static int user_test_x(const char *path) {
     char *argv[4];
     argv[0] = (char *)"test";
@@ -1055,8 +1034,9 @@ int osr_pkg_cargo(const char *name, const char *crate) {
      * native package, whose cargo lives in $PREFIX/bin (crates it installs
      * still land in ~/.cargo/bin, so only this one path moves). Fall back to
      * PATH before giving up.
-     * Fatal, not a warning: lib/pkg.sh spelled this `error`, and a missing
-     * toolchain is a manifest-order bug (§4) the run cannot install around. */
+     *
+     * Fatal, not a warning: a missing toolchain is a manifest-order bug (§4)
+     * the run cannot install around. */
     if (!user_test_x(str_text(&cargo))) {
         if (osr_have_cmd("cargo"))
             str_setz(&cargo, "cargo", (const char *)NULL);
@@ -1065,7 +1045,7 @@ int osr_pkg_cargo(const char *name, const char *crate) {
                 "cargo not found for %s - install 'rust' before any cargo: package",
                 name);
     }
-    /* binstall first (modules/rust.sh installs it): a prebuilt binary where
+    /* binstall first (modules/rust.c installs it): a prebuilt binary where
      * upstream ships one. Not every crate/arch has an asset, so a failure
      * falls through to the source build rather than ending the install. */
     if (user_test_x(str_text(&binstall))) {
@@ -1153,8 +1133,7 @@ static int via_aur(const char *name, const char *pkg) {
  * A row naming a builder that does not exist is a broken map, not a reason to
  * carry on: every `source:` row in lib/pkgmap/ resolves to a builder in
  * lib/build.c, and a typo would otherwise install nothing and report success.
- * (This is where the last call from the C tier back into sh used to be, for
- * builders that still lived in lib/build.sh. There are none.) */
+ */
 static int via_source(const char *pkg, const char *fn) {
     if (osr_have_cmd(pkg)) {
         osr_infof("%s already present (source) - skipping", pkg);
@@ -1168,10 +1147,7 @@ static int via_source(const char *pkg, const char *fn) {
     return 1;
 }
 
-/* via_native -- pass 1: every native row, batched into ONE install command.
- * Already-installed and held packages drop out here, so a rerun with nothing
- * to do runs no package manager at all (§2). */
-/* has_sub -- `grep <needle>`: is needle anywhere in these len bytes. */
+/* has_sub -- is needle anywhere in these len bytes? */
 static int has_sub(const char *hay, size_t len, const char *needle) {
     size_t n = strlen(needle);
     size_t i;
@@ -1213,8 +1189,8 @@ static void field(Str *out, const char *start, size_t len, int n) {
  * xbps itself is the authority on what conflicts, not a table here: a dry run
  * (-n) reports every conflict without touching the system, and its lines read
  *
- *   CONFLICT: unclutter-xfixes-1.6_1 with installed pkg unclutter-8_5 (matched
- * by unclutter>=0)
+ *   CONFLICT: unclutter-xfixes-1.6_1 with installed pkg unclutter-8_5
+ *     (matched by unclutter>=0)
  *
  * Only the `with installed pkg` form is actionable -- the other form ("... in
  * transaction") is two NEW packages disagreeing, where there is nothing
@@ -1251,8 +1227,7 @@ static void xbps_clear_conflicts(char *const todo[], size_t todo_n) {
         if (line.len < 9 || memcmp(line.start, "CONFLICT:", 9) != 0) continue;
         if (!has_sub(line.start, line.len, "with installed pkg")) continue;
 
-        /* CONFLICT: <new> with installed pkg <installed> (matched by <pattern>)
-         */
+        /* `CONFLICT: <new> with installed pkg <old> ...`: fields 2 and 6. */
         str_initv(&new_pkg, &old_pkg, (Str *)NULL);
         field(&new_pkg, line.start, line.len, 2);
         field(&old_pkg, line.start, line.len, 6);
@@ -1262,8 +1237,7 @@ static void xbps_clear_conflicts(char *const todo[], size_t todo_n) {
             continue;
         }
 
-        /* <name>-<version>_<revision> -> <name>; xbps-uhelper ships with xbps.
-         */
+        /* <name>-<version>_<rev> -> <name>; xbps-uhelper ships with xbps. */
         str_init(&name);
         q[0] = (char *)"xbps-uhelper";
         q[1] = (char *)"getpkgname";
@@ -1322,6 +1296,9 @@ static void xbps_clear_conflicts(char *const todo[], size_t todo_n) {
     str_free(&out);
 }
 
+/* via_native -- pass 1: every native row, batched into ONE install command.
+ * Already-installed and held packages drop out here, so a rerun with nothing
+ * to do runs no package manager at all (§2). */
 static int via_native(const char *const names[]) {
     Str todo; /* the real package names still to install */
     Str desc;
@@ -1393,7 +1370,6 @@ static int via_native(const char *const names[]) {
         str_free(&copy);
     }
 
-    /* one install command for everything left */
     argv = (char **)calloc(16 + todo.len, sizeof(char *));
     if (argv == NULL) osr_die_oom();
     if (strcmp(mgr, "apt") == 0) {
@@ -1456,9 +1432,8 @@ static int via_native(const char *const names[]) {
         str_addc(&desc, todo.p[i] == '\0' ? ' ' : todo.p[i]);
 
     rc = osr_run_root(argv);
-    /* Fatal, as lib/pkg.sh's `check_error $? "native install failed:..."` was:
-     * a module that goes on to configure a program the package manager did not
-     * install leaves a box in a state nobody asked for. */
+    /* Fatal: a module that goes on to configure a program the package manager
+     * did not install leaves a box in a state nobody asked for. */
     if (rc != 0)
         osr_die("native install failed: %s (exit %d)", str_text(&desc), rc);
     str_free(&desc);
@@ -1467,11 +1442,11 @@ static int via_native(const char *const names[]) {
     return 1;
 }
 
-/* osr_pkg_install -- pkg_install: expand, group by method, dispatch. Two
- * passes, and in this order for a reason -- the native batch is what carries
- * the downloaders and toolchains (curl, rust) that a provider row in pass 2
- * may need, so it cannot run second. Pass 2 keeps manifest order, which is the
- * only dependency graph os-rice has (§4). */
+/* osr_pkg_install -- expand, group by method, dispatch. Two passes, and in this
+ * order for a reason: the native batch is what carries the downloaders and
+ * toolchains (curl, rust) that a provider row in pass 2 may need, so it cannot
+ * run second. Pass 2 keeps manifest order, which is the only dependency graph
+ * os-rice has (§4). */
 int osr_pkg_install(const char *const names[]) {
     size_t i;
 
@@ -1546,10 +1521,8 @@ int osr_pkg_need(const char *name, const char *test_command) {
 
 /* --- the command surface --------------------------------------------------
  *
- * `osr pkg <verb>`: the same verbs lib/pkg.sh exposes as shell functions, so
- * anything that is not a C module -- a test, a shell module, install.sh -- can
- * reach this implementation without sourcing pkg.sh. Exit 0 is success, which
- * for `installed` means "yes".
+ * `osr pkg <verb>`: the verbs above as a command, for callers that are not C
+ * modules. Exit 0 is success, which for `installed` means "yes".
  */
 static int pkg_usage(void) {
     fputs("usage: osr pkg <subcommand> [args]\n\n", stderr);
@@ -1567,11 +1540,10 @@ static int pkg_usage(void) {
     return 2;
 }
 
-/* osr_pkg_remove -- lib/pkg.sh's pkg_remove: remove native packages (providers
- * own their own). Absent packages are filtered out rather than passed down:
- * every native remover errors on an unknown package, which would make a first
- * run fatal for any module that removes a stack it is replacing (§2 -- a no-op
- * must stay a no-op).
+/* osr_pkg_remove -- remove native packages (providers own their own). Absent
+ * packages are filtered out rather than passed down: every native remover
+ * errors on an unknown package, which would make a first run fatal for any
+ * module that removes a stack it is replacing (§2: a no-op must stay a no-op).
  */
 int osr_pkg_remove(const char *const names[]) {
     Str rm;
@@ -1649,7 +1621,7 @@ int osr_pkg_remove(const char *const names[]) {
     } else {
         free(argv);
         str_free(&rm);
-        return 1; /* the sh case had no branch either */
+        return 1;
     }
     {
         char *p = rm.p;
@@ -1719,18 +1691,17 @@ int osr_pkg_main(int argc, char **argv) {
  * A MISSING MANAGER IS INSTALLED, NOT ROUTED AROUND, which is what makes the
  * rule above affordable: scoop comes from get.scoop.sh per-user, choco from
  * community.chocolatey.org, winget from asheroto/winget-install. The last two
- * need Administrator, so the run elevates once, up front -- the Windows
- * equivalent of install.sh's `sudo -v` warm-up.
+ * need Administrator, so the run elevates once, up front: the Windows
+ * equivalent of the `sudo -v` warm-up in lib/install.c.
  * ------------------------------------------------------------------------- */
 
 /* refresh_one_scope -- copy every value under an Environment registry key
  * (HKLM's Machine scope or HKCU's User scope) into this process's own
- * environment. C port of common.ps1's Update-SessionEnvironment: a package
- * manager that just installed something (oh-my-posh setting POSH_THEMES_PATH,
- * say) only writes the registry -- this process would never see it without
- * reading it back out, which normally means a new shell. PATH itself is
- * skipped here and rebuilt separately below, since the running value is
- * Machine;User joined, not either alone.
+ * environment. A package manager that just installed something (oh-my-posh
+ * setting POSH_THEMES_PATH, say) only writes the registry: this process would
+ * never see it without reading it back out, which normally means a new shell.
+ * PATH itself is skipped here and rebuilt separately below, since the running
+ * value is Machine;User joined, not either alone.
  */
 static void refresh_one_scope(HKEY root, const char *subkey) {
     HKEY key;
@@ -1807,18 +1778,18 @@ static void refresh_path(void) {
     SetEnvironmentVariableA("Path", joined);
 }
 
-/* osr_pkg_refresh -- on POSIX this brings the package INDEX up to date. There
- * is no shared index here: each of the three managers keeps its own and
- * refreshes it on its own schedule. What does need refreshing after an install
- * is this process's view of the environment, so that is what the same verb
- * means on this side -- and it is called from the same place, right after an
- * install, exactly as pkg.ps1 called Update-SessionEnvironment. */
 /* osr_pkg_nonfree -- no nonfree repository to enable on Windows. */
 int osr_pkg_nonfree(const char *reason) {
     (void)reason;
     return 1;
 }
 
+/* osr_pkg_refresh -- on POSIX this brings the package INDEX up to date. There
+ * is no shared index here: each of the three managers keeps its own and
+ * refreshes it on its own schedule. What does need refreshing after an install
+ * is this process's view of the environment, so that is what the same verb
+ * means on this side, and it is called from the same place: right after an
+ * install. */
 void osr_pkg_refresh(void) {
     refresh_one_scope(
         HKEY_LOCAL_MACHINE,
@@ -1827,8 +1798,7 @@ void osr_pkg_refresh(void) {
     refresh_path();
 }
 
-/* --- the managers ----------------------------------------------------------
- */
+/* --- the managers --------------------------------------------------------- */
 
 /* mgr_exe -- the command a method's manager is invoked as, which is also the
  * name it is looked for on PATH under. NULL for a method that is not one of
@@ -1991,8 +1961,7 @@ static void split_scoop_id(const char *id, char *bucket,
     osr_copy_bounded(name, name_sz, slash + 1);
 }
 
-/* --- the module-facing verbs -----------------------------------------------
- */
+/* --- the module-facing verbs ---------------------------------------------- */
 
 /* osr_pkg_native_installed -- there is no one native database to ask. The
  * honest probe for "is this program here" on this side is whether its command
@@ -2001,20 +1970,18 @@ int osr_pkg_native_installed(const char *pkg) { return osr_have_cmd(pkg); }
 
 /* install_one -- one logical name, through the one provider its row names. */
 static int install_one(const char *name, const char *test_command) {
-    Str rhs;
+    Str rhs, cmd, desc;
     Method m;
     const char *arg;
     const char *tc =
         (test_command != NULL && *test_command != '\0') ? test_command : name;
-    char cmd[900];
-    char desc[600];
     int ok = 0;
 
     /* Idempotency, section 2: already there is success, and is the common case
      * on a rerun. */
     if (osr_have_cmd(tc)) return 1;
 
-    str_init(&rhs);
+    str_initv(&rhs, &cmd, &desc, (Str *)NULL);
     osr_pkgmap_resolve(&rhs, name);
     m = spec_method(str_text(&rhs));
     arg = spec_arg(str_text(&rhs));
@@ -2028,7 +1995,7 @@ static int install_one(const char *name, const char *test_command) {
             "no lib/pkgmap/windows.map row for '%s' (this machine: %s / %s / %s)",
             name, env_str("OSR_CODENAME", "?"), env_str("OSR_VERSION_ID", "?"),
             env_str("OSR_ARCH", "?"));
-        str_free(&rhs);
+        str_freev(&rhs, &cmd, &desc, (Str *)NULL);
         return 0;
     }
 
@@ -2079,21 +2046,22 @@ static int install_one(const char *name, const char *test_command) {
             char id[256];
             split_scoop_id(arg, bucket, sizeof(bucket), id, sizeof(id));
             if (bucket[0] != '\0') ensure_bucket(bucket);
-            sprintf(cmd, "scoop install %s", id);
+            str_setz(&cmd, "scoop install ", id, (const char *)NULL);
         } else if (m == M_CHOCO) {
-            sprintf(cmd, "choco install %s -y", arg);
+            str_setz(&cmd, "choco install ", arg, " -y", (const char *)NULL);
         } else {
             /* --id ... -e: exact id, and --source winget so a user's extra
              * source cannot answer for it. Without -e winget accepts a
              * substring match across name/id/moniker, which would reopen the
              * ambiguity this map exists to close. */
-            sprintf(cmd,
-                    "winget install --id %s -e --source winget "
-                    "--accept-source-agreements --accept-package-agreements",
-                    arg);
+            str_setz(&cmd, "winget install --id ", arg,
+                     " -e --source winget --accept-source-agreements"
+                     " --accept-package-agreements",
+                     (const char *)NULL);
         }
-        sprintf(desc, "%s via %s (%s)", name, mgr_exe(m), arg);
-        if (osr_run_step_cmd(desc, cmd) != 0) break;
+        str_setz(&desc, name, " via ", mgr_exe(m), " (", arg, ")",
+                 (const char *)NULL);
+        if (osr_run_step_cmd(str_text(&desc), str_text(&cmd)) != 0) break;
 
         osr_pkg_refresh();
         ok = 1;
@@ -2116,7 +2084,7 @@ static int install_one(const char *name, const char *test_command) {
         break;
     }
 
-    str_free(&rhs);
+    str_freev(&rhs, &cmd, &desc, (Str *)NULL);
     return ok;
 }
 
@@ -2135,8 +2103,7 @@ int osr_pkg_install(const char *const names[]) {
 
     /* No batching pass: there is no single manager to hand a list to, and the
      * three that exist are not interchangeable. One name, one row, one
-     * provider -- in manifest order, which is the dependency graph (section 4).
-     */
+     * provider, in manifest order: the dependency graph (section 4). */
     for (i = 0; names[i] != NULL; i++) {
         if (!install_one(names[i], NULL)) ok = 0;
     }
@@ -2167,17 +2134,17 @@ int osr_pkg_installed(const char *name) {
  * to remove with: a builder's output is only ever overwritten in place, which
  * is the cost the map's header names as the reason managers stay preferred. */
 int osr_pkg_remove(const char *const names[]) {
+    Str cmd, desc;
     size_t i;
     int ok = 1;
 
     if (osr_theme_only()) return osr_theme_only_skip("pkg_remove");
 
+    str_initv(&cmd, &desc, (Str *)NULL);
     for (i = 0; names[i] != NULL; i++) {
         Str rhs;
         Method m;
         const char *arg;
-        char cmd[600];
-        char desc[600];
 
         str_init(&rhs);
         osr_pkgmap_resolve(&rhs, names[i]);
@@ -2202,18 +2169,19 @@ int osr_pkg_remove(const char *const names[]) {
             char bucket[96];
             char id[256];
             split_scoop_id(arg, bucket, sizeof(bucket), id, sizeof(id));
-            sprintf(cmd, "scoop uninstall %s", id);
+            str_setz(&cmd, "scoop uninstall ", id, (const char *)NULL);
         } else if (m == M_CHOCO) {
-            sprintf(cmd, "choco uninstall %s -y", arg);
+            str_setz(&cmd, "choco uninstall ", arg, " -y", (const char *)NULL);
         } else {
-            sprintf(cmd,
-                    "winget uninstall --id %s -e --accept-source-agreements",
-                    arg);
+            str_setz(&cmd, "winget uninstall --id ", arg,
+                     " -e --accept-source-agreements", (const char *)NULL);
         }
-        sprintf(desc, "removing %s via %s", names[i], mgr_exe(m));
-        if (osr_run_step_cmd(desc, cmd) != 0) ok = 0;
+        str_setz(&desc, "removing ", names[i], " via ", mgr_exe(m),
+                 (const char *)NULL);
+        if (osr_run_step_cmd(str_text(&desc), str_text(&cmd)) != 0) ok = 0;
         str_free(&rhs);
     }
+    str_freev(&cmd, &desc, (Str *)NULL);
     return ok;
 }
 
@@ -2241,7 +2209,8 @@ int osr_pkg_remove_step(const char *desc, const char *const names[]) {
  * builder may want it as a fallback. cargo behaves the same here as anywhere;
  * what differs is only that there is no `sudo -u` in front of it. */
 int osr_pkg_cargo(const char *name, const char *crate) {
-    char cmd[600];
+    Str cmd;
+    int rc;
 
     if (osr_theme_only()) return osr_theme_only_skip("pkg_cargo");
     if (osr_have_cmd(name)) return 1;
@@ -2251,9 +2220,11 @@ int osr_pkg_cargo(const char *name, const char *crate) {
             name);
         return 0;
     }
-    sprintf(cmd, "cargo install %s --locked", crate);
-    if (osr_run_step_cmd(name, cmd) != 0) return 0;
-    return 1;
+    str_init(&cmd);
+    str_setz(&cmd, "cargo install ", crate, " --locked", (const char *)NULL);
+    rc = osr_run_step_cmd(name, str_text(&cmd));
+    str_free(&cmd);
+    return rc == 0;
 }
 
 /* No AUR here, and nothing to prune: both are one distro family's problem.
@@ -2269,7 +2240,7 @@ int osr_apt_repo_configured(const char *uri, const char *beside) {
 
 /* osr_pkg_needs_admin -- would installing these names prompt for elevation?
  * Asked once, before any work, so the UAC prompt happens up front instead of
- * partway through a run -- the same reason install.sh warms the sudo
+ * partway through a run: the same reason lib/install.c warms the sudo
  * credential at the top rather than mid-loop.
  *
  * True for a name whose manager is missing and whose installer needs
@@ -2304,8 +2275,7 @@ int osr_pkg_needs_admin(char **names, int count) {
     return 0;
 }
 
-/* --- the command surface ---------------------------------------------------
- */
+/* --- the command surface -------------------------------------------------- */
 
 static int pkg_usage(void) {
     fputs("usage: osr pkg <subcommand> [args]\n\n", stderr);

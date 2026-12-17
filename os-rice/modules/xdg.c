@@ -2,24 +2,15 @@
  * (i3-sugg §3.2 + §3.4). This is the module that decides whether "apps just
  * work" or fail in ways nobody connects back to the WM:
  *
- * no portal            Flatpak/Chromium/Electron file dialogs are blank
+ * no portal               Flatpak/Chromium/Electron file dialogs are blank
  * no XDG_CURRENT_DESKTOP  the portal cannot pick a backend at all
- * no xdg-user-dirs     browsers have no ~/Downloads to save into
- * no shared-mime-info  every file is application/octet-stream
- * no desktop-file-utils  "Open With" is empty
+ * no xdg-user-dirs        browsers have no ~/Downloads to save into
+ * no shared-mime-info     every file is application/octet-stream
+ * no desktop-file-utils   "Open With" is empty
  *
- * i3 ships no portal backend of its own, so the gtk one is pinned explicitly.
- * XDG_CURRENT_DESKTOP=i3 is exported by the xprofile layer (modules/xorg.sh).
- * Pin the backend: i3 is not a desktop the portal knows, so without this it
- * either picks nothing or picks whatever happens to be installed.
- * Managed by os-rice (modules/xdg.sh) - i3 has no portal backend, so pin gtk.
- * Create ~/Downloads, ~/Pictures, ... once. Idempotent by design; the databases
- * below are best-effort (a fresh container has nothing to index).
- * Default applications. Seeded once - which browser opens a link is the user's
- * call, and rewriting it on every rice switch would be obnoxious.
+ * XDG_CURRENT_DESKTOP=i3 is exported by the xprofile layer (modules/xorg.c).
  *
- * Was modules/xdg.sh; what it must do is stated in the C tests
- * under test/unit_c/ rather than diffed against a recording. C89.
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -34,7 +25,7 @@ int osrm_xdg(void) {
         "desktop-file-utils", "hicolor-icon-theme",     NULL
     };
     /* A bare WM has no portal implementation of its own, so the GTK one is
-     * named explicitly - without this the Settings portal has no backend and
+     * named explicitly: without this the Settings portal has no backend and
      * every app falls back to its own idea of the colour scheme. */
     static const char portals[] = "[preferred]\n"
                                   "default=gtk\n"
@@ -70,7 +61,8 @@ int osrm_xdg(void) {
         argv[2] = NULL;
         (void)osr_run_root_quiet(argv);
     }
-    /* Seeded, not owned: which app opens what is the user's to change. */
+    /* Seeded, not owned: which app opens what is the user's to change, and
+     * rewriting it on every rice switch would be obnoxious. */
     str_addzz(&src, osr_mod_dotfiles(), "/xdg/mimeapps.list",
               (const char *)NULL);
     str_setz(&dst, osr_mod_home(), "/.config/mimeapps.list",

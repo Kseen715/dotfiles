@@ -1,8 +1,6 @@
-/* osr.c -- the harness core: one binary holding what used to be
- * lib/{ui,log,state,user,detect,theme}.sh, install.sh's text and decisions,
- * and the test runner. Built as build/osr on POSIX and build/osr.exe on
- * Windows, from the same sources: nob.c compiles each lib unit and links it
- * here, and this file only dispatches on the command word.
+/* osr.c -- the harness core. Built as build/osr on POSIX and build/osr.exe
+ * on Windows, from the same sources: nob.c compiles each lib unit and links
+ * it here, and this file only dispatches on the command word.
  *
  *   osr ui …        the live step window, the palette, the step counter
  *   osr log …       the five log lines
@@ -11,33 +9,26 @@
  *   osr detect …    the distro/hardware facts, as shell assignments
  *   osr theme …     themes as objects: discovery, manifest, palette
  *   osr install …   install.sh's help, listings, option loop, manifest, report
- *   osr module …    the modules written in C
+ *   osr module …    list, query and run modules
  *   osr pkg …       package resolution, the native installer, the providers
  *   osr net …       downloads, redirect resolution, github_latest
  *   osr build …     the source: provider builders
  *   osr config …    layered config, owned blocks, composed files
- *   osr benchmark … CPU throughput/power measurement (no .sh ancestor)
- *   osr undervolt … CPU voltage offsets (no .sh ancestor: new here)
+ *   osr benchmark … CPU throughput/power measurement
+ *   osr undervolt … CPU voltage offsets
  *   osr wallpaper … set or query the current theme's wallpaper (wallpaper.sh)
  *   osr test-run …  the test suite runner
  *
- * ONE BINARY, TWO SYSTEMS. There used to be two cores: this one, and
- * install.exe -- a separate program at the repository root with its own module
- * table, its own package map, its own log lines and its own option loop. They
- * are the same program now. What differs between the systems is inside the lib
- * units (lib/pkg.c dispatches to scoop/choco/winget instead of apt/dnf,
- * lib/ui.c paints with the console API instead of ANSI), never in the shape of
- * the tool, and the command table below is guarded only where a command has
- * nothing to do on a system -- see lib/cmds.h.
+ * ONE BINARY, TWO SYSTEMS. What differs between POSIX and Windows is inside
+ * the lib units (lib/pkg.c dispatches to scoop/choco/winget instead of
+ * apt/dnf, lib/ui.c paints with the console API instead of ANSI), never in
+ * the shape of the tool, and the command table below is guarded only where a
+ * command has nothing to do on a system: see lib/cmds.h.
  *
- * The remaining .sh files are `osr`, `install.sh` and `wallpaper.sh` -- entry
- * points people, scripts, pickers and hotkeys already type -- plus osr.ps1 and
- * osr.bat, which are the same two lines for a Windows shell. `osr` is also the
- * one file that runs before a compiler is a given: its self-bootstrap block is
- * what `bootstrap.sh` used to be. Nothing in lib/ is sourced by any of them any
- * more: `startup_env` below is what lib/ui.sh's shell-level state became, and
- * it belongs here because the process that has to make those decisions once,
- * for every child it forks, is this one.
+ * The shell entry points, `osr`, `install.sh` and `wallpaper.sh` (osr.ps1 and
+ * osr.bat on Windows), are what people, scripts, pickers and hotkeys type,
+ * and they only call into this binary. `osr` is also the one file that runs
+ * before a compiler is a given, so it carries the self-bootstrap.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -56,8 +47,8 @@
 typedef struct {
     const char *name;
     int (*fn)(int argc, char **argv);
-    /* Does this command read the checkout -- themes/, rices/, modules/ *.sh,
-     * lib/pkgmap, lib/servicemap, or the dotfiles configs beside it? Those are
+    /* Does this command read the checkout -- themes/, rices/, lib/pkgmap,
+     * lib/servicemap, or the dotfiles configs beside it? Those are
      * data files, not compiled-in text, so a binary standing alone somewhere
      * (the release artifact, a copy in ~/wd) has none of them and the command
      * quietly does half its job. Marked here rather than probed, because the
@@ -81,7 +72,7 @@ static const Command commands[] = {
     { "module", osr_module_main, 1, "the modules written in C" },
     { "pkg", osr_pkg_main, 1, "resolve, install and probe packages" },
     { "net", osr_net_main, 0, "fetch a URL, resolve a GitHub tag" },
-    { "build", osr_build_main, 1, "the source: builders (lib/build.sh)" },
+    { "build", osr_build_main, 1, "the source: builders" },
     { "config", osr_config_main, 0,
       "layered config: seeds, blocks, composed files" },
     { "git", osr_git_main, 0,
@@ -140,10 +131,9 @@ static int usage(void) {
  * where the launcher is a two-line .ps1 that has no reason to know the layout.
  *
  * The layout is the one nob.c writes: every binary lands in <os-rice>/build/,
- * so the tree root is the parent of the directory holding this executable, and
+ * so the tree root is the parent of the directory holding this executable,
  * and the configs are config/ in the checkout around it. Derived rather than
- * compiled in,
- * because a clone can sit anywhere.
+ * compiled in, because a clone can sit anywhere.
  */
 static void resolve_roots(const char *argv0) {
     char exe_dir[OSR_PATH_MAX];
@@ -158,9 +148,9 @@ static void resolve_roots(const char *argv0) {
     /* Canonical before anything is derived from it. argv0 is usually relative
      * -- `./build/osr` from the checkout is how it is run by hand -- and the
      * climb below is a dirname, not a chdir: on "./build" it yields ".", whose
-     * parent is "." again, so OSR_DOTFILES came out as "./config" and every
-     * layer that copies from the dotfiles half failed with "source not found"
-     * unless the caller happened to stand in the repo root. */
+     * parent is "." again, so OSR_DOTFILES would be "./config" and every layer
+     * that copies from the dotfiles half would fail with "source not found"
+     * unless the caller stood in the repo root. */
     if (osr_absolute_dir(exe_dir, buf, sizeof(buf)))
         osr_copy_bounded(exe_dir, sizeof(exe_dir), buf);
     osr_dirname(exe_dir, root, sizeof(root));
@@ -209,10 +199,10 @@ static int tree_at(const char *root) {
  * The released binary is a single file: people download osr-<version>-<arch>
  * and run it from wherever it landed. Everything compiled into it works there,
  * and everything that is a FILE in the repository does not -- themes/, rices/,
- * lib/pkgmap, lib/servicemap, and the dotfiles configs a module copies. Before
- * this, resolve_roots() above still pointed OSR_DOTFILES at the download
- * directory's parent, so `module run zsh` installed the packages and then
- * warned its way past every layer it was supposed to write:
+ * lib/pkgmap, lib/servicemap, and the dotfiles configs a module copies. With
+ * no tree, resolve_roots() above points OSR_DOTFILES at the download
+ * directory's parent, so `module run zsh` would install the packages and then
+ * warn its way past every layer it was supposed to write:
  *
  *     [WARN] install: source not found: ./zsh/rc.d/10-omz.zsh
  *
@@ -270,18 +260,6 @@ static void provision_tree(void) {
         osr_setenv("OSR_LIB", buf);
 }
 
-/* startup_env -- the shell-level state lib/ui.sh used to establish before any
- * shim ran, established here instead, once, at the top of the process.
- *
- * All of it is inherited rather than recomputed, and that is the whole point:
- * a module runs as a forked child whose stdout is the step log, not a
- * terminal, so a palette decided per process would come out colorless in
- * every module while the runner around it was colored. ui.sh made the
- * decision once against the real terminal and exported it; so does this.
- *
- * Every value is set only when the environment does not already carry one, so
- * a caller (a test, a CI job, `NO_COLOR=1`) still wins.
- */
 /* unsnap -- undo a snap launcher's environment rewrite, so gsettings resolves
  * the SYSTEM schemas.
  *
@@ -329,14 +307,22 @@ static void unsnap(void) {
     }
 }
 
+/* startup_env -- the process-wide state, settled once at the top of the
+ * process.
+ *
+ * All of it is inherited rather than recomputed, and that is the whole point:
+ * a module runs as a forked child whose stdout is the step log, not a
+ * terminal, so a palette decided per process would come out colorless in
+ * every module while the runner around it was colored. The decision is made
+ * once against the real terminal and exported.
+ *
+ * Every value is set only when the environment does not already carry one, so
+ * a caller (a test, a CI job, `NO_COLOR=1`) still wins.
+ */
 static void startup_env(void) {
     const char *const *pal;
     int i;
 
-    /* The palette. query_fd() is ui.sh's `exec 3>&1` trick: inside a
-     * `$(...)` fd 1 is the capture pipe, so the real terminal is on fd 3 when
-     * one was handed over. With no fd 3 it is plain fd 1, which is the
-     * ordinary case now that no shell wraps this. */
     unsnap();
 
     pal = osr_palette_values(query_fd());
@@ -346,8 +332,7 @@ static void startup_env(void) {
         }
     }
 
-    /* The per-run logfile a step's silent output is captured into. ui.sh
-     * spelled it ${TMPDIR:-/tmp}/os-rice-$$.log. */
+    /* The per-run logfile a step's silent output is captured into. */
     if (!env_is_set("OSR_LOG")) {
         Str log;
         str_init(&log);
@@ -384,9 +369,6 @@ int main(int argc, char **argv) {
     for (i = 0; i < COMMAND_COUNT; i++) {
         if (strcmp(argv[1], commands[i].name) == 0) {
             if (commands[i].needs_tree) provision_tree();
-            /* Each command sees the vector from its own word onward, so its
-             * argv[0] is the command name -- the shape every one of them
-             * already had when it was a separate program. */
             return commands[i].fn(argc - 1, argv + 1);
         }
     }
