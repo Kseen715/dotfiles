@@ -12,9 +12,9 @@
 
 int osrm_vscode_insiders(void) {
     static const char *const pkgs[] = { "vscode-insiders", NULL };
-    static const char *const fonts[] = {
-        "ttf-cascadia-code-nerd", "ttf-cascadia-mono-nerd", "ttf-iosevkaterm-nerd", NULL
-    };
+    static const char *const fonts[] = { "ttf-cascadia-code-nerd",
+                                         "ttf-cascadia-mono-nerd",
+                                         "ttf-iosevkaterm-nerd", NULL };
     int ok;
 
     ok = osr_pkg_install_step("Installing VS Code Insiders (AUR)", pkgs);

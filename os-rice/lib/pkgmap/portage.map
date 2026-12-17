@@ -1,4 +1,4 @@
-# portage.map — logical name -> real Gentoo package atom(s).
+# portage.map - logical name -> real Gentoo package atom(s).
 # Only rows where the name actually differs (§1); bare names (zsh, git, curl,
 # lsd, foot, fastfetch, unzip) resolve to unique atoms and pass through unchanged.
 #

@@ -27,10 +27,16 @@ static void append_arg(char *dst, unsigned long dst_sz, const char *arg) {
     unsigned long need = (unsigned long)strlen(arg) + 4;
 
     if (len + need >= dst_sz) return;
-    if (len > 0) { dst[len] = ' '; len++; dst[len] = '\0'; }
+    if (len > 0) {
+        dst[len] = ' ';
+        len++;
+        dst[len] = '\0';
+    }
 
-    if (strchr(arg, ' ') != NULL) sprintf(dst + len, "\"%s\"", arg);
-    else strcpy(dst + len, arg);
+    if (strchr(arg, ' ') != NULL)
+        sprintf(dst + len, "\"%s\"", arg);
+    else
+        strcpy(dst + len, arg);
 }
 
 void osr_elevate_init(int argc, char **argv) {
@@ -43,8 +49,9 @@ void osr_elevate_init(int argc, char **argv) {
     /* This port's $SUDO_USER -- see elevate.h. Only added when the caller
      * did not already pass one, so an elevated child re-invoking itself
      * cannot stack duplicates. */
-    if (strstr(g_args, "--user-home") == NULL &&
-        GetEnvironmentVariableA("USERPROFILE", home, (DWORD)sizeof(home)) > 0) {
+    if (strstr(g_args, "--user-home") == NULL
+        && GetEnvironmentVariableA("USERPROFILE", home, (DWORD)sizeof(home))
+               > 0) {
         append_arg(g_args, sizeof(g_args), "--user-home");
         append_arg(g_args, sizeof(g_args), home);
     }
@@ -67,9 +74,9 @@ int osr_is_admin(void) {
     admins = NULL;
     member = FALSE;
 
-    if (!AllocateAndInitializeSid(&nt_authority, 2,
-            SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
-            0, 0, 0, 0, 0, 0, &admins)) {
+    if (!AllocateAndInitializeSid(&nt_authority, 2, SECURITY_BUILTIN_DOMAIN_RID,
+                                  DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0,
+                                  &admins)) {
         return 0;
     }
 
@@ -111,7 +118,8 @@ int osr_elevate_now(const char *reason) {
     }
 
     osr_infof("%s", reason);
-    osr_infof("requesting Administrator rights -- one prompt covers this whole run,");
+    osr_infof(
+        "requesting Administrator rights -- one prompt covers this whole run,");
     osr_infof("which continues in the elevated window UAC opens.");
 
     memset(&sei, 0, sizeof(sei));
@@ -125,10 +133,12 @@ int osr_elevate_now(const char *reason) {
     if (!ShellExecuteExA(&sei)) {
         err = GetLastError();
         if (err == ERROR_CANCELLED) {
-            osr_warnf("elevation declined -- continuing without Administrator rights");
+            osr_warnf(
+                "elevation declined -- continuing without Administrator rights");
         } else {
-            osr_warnf("elevation failed (error %lu) -- continuing without Administrator rights",
-                     (unsigned long)err);
+            osr_warnf(
+                "elevation failed (error %lu) -- continuing without Administrator rights",
+                (unsigned long)err);
         }
         return 0;
     }
@@ -156,13 +166,9 @@ void osr_elevate_init(int argc, char **argv) {
     (void)argv;
 }
 
-int osr_is_admin(void) {
-    return 0;
-}
+int osr_is_admin(void) { return 0; }
 
-void osr_set_user_home(const char *home) {
-    (void)home;
-}
+void osr_set_user_home(const char *home) { (void)home; }
 
 int osr_elevate_now(const char *reason) {
     (void)reason;

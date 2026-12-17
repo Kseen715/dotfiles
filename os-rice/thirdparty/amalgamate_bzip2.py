@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amalgamate_lib as A
 
-PROLOGUE = r'''/*
+PROLOGUE = r"""/*
  * bzip2.h -- the bzip2 1.0.8 library, amalgamated into one single-header
  * library for os-rice.
  *
@@ -67,33 +67,48 @@ PROLOGUE = r'''/*
  * not leak into the next file. That is all -- there was no dialect work to
  * do. System #includes are left where upstream put them.
  */
-'''
+"""
 
-SOURCES = ['blocksort.c', 'huffman.c', 'crctable.c', 'randtable.c',
-           'compress.c', 'decompress.c', 'bzlib.c']
+SOURCES = [
+    "blocksort.c",
+    "huffman.c",
+    "crctable.c",
+    "randtable.c",
+    "compress.c",
+    "decompress.c",
+    "bzlib.c",
+]
 
-HEADERS = ['bzlib.h']
+HEADERS = ["bzlib.h"]
 
 
 def main():
     src = sys.argv[1]
     out = sys.argv[2]
-    assert os.path.isfile(os.path.join(src, 'bzlib.c')), \
-        '%s: not an unpacked bzip2 release (no bzlib.c)' % src
+    assert os.path.isfile(os.path.join(src, "bzlib.c")), (
+        "%s: not an unpacked bzip2 release (no bzlib.c)" % src
+    )
 
     text, nh, ns, renames = A.build(
         prologue=PROLOGUE,
-        macro='BZIP2',
+        macro="BZIP2",
         headers=[os.path.join(src, h) for h in HEADERS],
         sources=[os.path.join(src, s) for s in SOURCES],
         roots=[src],
-        prefix='bz_amalg',
+        prefix="bz_amalg",
     )
-    open(out, 'w', encoding='utf-8').write(text)
-    print('%s: %d headers, %d sources, %d renamed statics, %d lines'
-          % (out, nh, ns, len(set(n for v in renames.values() for n in v)),
-             text.count('\n')))
+    open(out, "w", encoding="utf-8").write(text)
+    print(
+        "%s: %d headers, %d sources, %d renamed statics, %d lines"
+        % (
+            out,
+            nh,
+            ns,
+            len(set(n for v in renames.values() for n in v)),
+            text.count("\n"),
+        )
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

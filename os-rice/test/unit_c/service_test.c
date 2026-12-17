@@ -38,9 +38,7 @@ static void fresh(void) {
 }
 
 /* on <init> -- which init the next scenarios run against. */
-static void on(const char *init) {
-    osr_sb_env(&sb, "OSR_INIT", init);
-}
+static void on(const char *init) { osr_sb_env(&sb, "OSR_INIT", init); }
 
 /* run -- `osr service <verb> <name>`, after clearing the log. */
 static int run(const char *verb, const char *name) {
@@ -50,9 +48,8 @@ static int run(const char *verb, const char *name) {
 
 /* init_tools -- one stub per init front end. */
 static void init_tools(void) {
-    static const char *tools[] = {
-        "systemctl", "rc-update", "rc-service", "update-rc.d", "service", NULL
-    };
+    static const char *tools[] = { "systemctl",   "rc-update", "rc-service",
+                                   "update-rc.d", "service",   NULL };
     int i;
     for (i = 0; tools[i] != NULL; i++) {
         HStr body;
@@ -98,8 +95,7 @@ static void resolution(void) {
 
     on("systemd");
     run("resolve", "bluetooth");
-    osr_assert_out_is(&sb, "bluetooth",
-                      "systemd: the runit rows do not apply");
+    osr_assert_out_is(&sb, "bluetooth", "systemd: the runit rows do not apply");
 
     /* The map's own filename appears in it as a comment, and so does the
      * `Format:` line. A parser that took comment text for a row would answer
@@ -124,7 +120,8 @@ static void systemd(void) {
     /* `enable --now` rather than enable-then-start: one command does both,
      * so there is no window in which the unit is enabled but not running. */
     run("enable", "bluetooth");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "systemctl is-enabled bluetooth\n"
         "sudo systemctl enable --now bluetooth\n"
         "systemctl enable --now bluetooth\n",
@@ -133,15 +130,15 @@ static void systemd(void) {
     /* Disable asks only whether it is enabled -- an already-disabled unit is
      * left alone whether or not something else started it. */
     run("disable", "bluetooth");
-    osr_assert_log_is(&sb,
-        "systemctl is-enabled bluetooth\n",
-        "systemd: an already-disabled unit is not touched");
+    osr_assert_log_is(&sb, "systemctl is-enabled bluetooth\n",
+                      "systemd: an already-disabled unit is not touched");
 
     /* Enabled but not running: skip the enable, still start it. */
     fresh();
     osr_sb_write(&sb, "state/ENABLED", "", 0644);
     osr_sb_run_core(&sb, "service", "enable", "bluetooth", (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "systemctl is-enabled bluetooth\n"
         "systemctl is-active bluetooth\n"
         "sudo systemctl enable --now bluetooth\n"
@@ -151,7 +148,8 @@ static void systemd(void) {
     fresh();
     osr_sb_write(&sb, "state/ENABLED", "", 0644);
     osr_sb_run_core(&sb, "service", "disable", "bluetooth", (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "systemctl is-enabled bluetooth\n"
         "sudo systemctl disable --now bluetooth\n"
         "systemctl disable --now bluetooth\n",
@@ -163,7 +161,8 @@ static void systemd(void) {
     osr_sb_write(&sb, "state/ENABLED", "", 0644);
     osr_sb_write(&sb, "state/ACTIVE", "", 0644);
     osr_sb_run_core(&sb, "service", "enable", "bluetooth", (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "systemctl is-enabled bluetooth\n"
         "systemctl is-active bluetooth\n",
         "systemd: enabled and running asks twice and acts not at all");
@@ -174,36 +173,36 @@ static void other_inits(void) {
     on("openrc");
     run("enable", "cups");
     osr_assert_log_is(&sb,
-        "sudo rc-update add cups default\n"
-        "rc-update add cups default\n"
-        "sudo rc-service cups start\n"
-        "rc-service cups start\n",
-        "openrc: adds to the default runlevel, then starts");
+                      "sudo rc-update add cups default\n"
+                      "rc-update add cups default\n"
+                      "sudo rc-service cups start\n"
+                      "rc-service cups start\n",
+                      "openrc: adds to the default runlevel, then starts");
 
     run("disable", "cups");
     osr_assert_log_is(&sb,
-        "sudo rc-service cups stop\n"
-        "rc-service cups stop\n"
-        "sudo rc-update del cups default\n"
-        "rc-update del cups default\n",
-        "openrc: stops before removing from the runlevel");
+                      "sudo rc-service cups stop\n"
+                      "rc-service cups stop\n"
+                      "sudo rc-update del cups default\n"
+                      "rc-update del cups default\n",
+                      "openrc: stops before removing from the runlevel");
 
     on("sysvinit");
     run("enable", "cups");
     osr_assert_log_is(&sb,
-        "sudo update-rc.d cups enable\n"
-        "update-rc.d cups enable\n"
-        "sudo service cups start\n"
-        "service cups start\n",
-        "sysvinit: update-rc.d enable, then start");
+                      "sudo update-rc.d cups enable\n"
+                      "update-rc.d cups enable\n"
+                      "sudo service cups start\n"
+                      "service cups start\n",
+                      "sysvinit: update-rc.d enable, then start");
 
     run("disable", "cups");
     osr_assert_log_is(&sb,
-        "sudo service cups stop\n"
-        "service cups stop\n"
-        "sudo update-rc.d cups disable\n"
-        "update-rc.d cups disable\n",
-        "sysvinit: stops before disabling");
+                      "sudo service cups stop\n"
+                      "service cups stop\n"
+                      "sudo update-rc.d cups disable\n"
+                      "update-rc.d cups disable\n",
+                      "sysvinit: stops before disabling");
 
     /* An init this build has never heard of must WARN and do nothing -- not
      * guess at a command, and not fail the run. A rice that reaches an
@@ -234,13 +233,14 @@ static void runit(void) {
     osr_sb_mkdir(&sb, "sv/bluetoothd");
     osr_sb_run_core(&sb, "service", "enable", "bluetooth", (const char *)NULL);
     osr_assert_log_is(&sb,
-        "sudo ln -s ROOT/sv/bluetoothd ROOT/service/bluetoothd\n",
-        "runit: one link, and nothing else");
+                      "sudo ln -s ROOT/sv/bluetoothd ROOT/service/bluetoothd\n",
+                      "runit: one link, and nothing else");
     osr_assert_link(&sb, "service/bluetoothd", "ROOT/sv/bluetoothd",
                     "runit: the link points at the shipped service");
 
     /* Nothing ships one: warn, and leave the service dir empty. Silently
-     * linking a non-existent directory would leave runit supervising nothing. */
+     * linking a non-existent directory would leave runit supervising nothing.
+     */
     fresh();
     osr_sb_run_core(&sb, "service", "enable", "bluetooth", (const char *)NULL);
     osr_assert_log_empty(&sb, "runit: no service shipped, nothing run");
@@ -272,7 +272,8 @@ static void runit(void) {
     /* Disabling something never enabled: also a no-op, not an error. */
     fresh();
     osr_sb_run_core(&sb, "service", "disable", "bluetooth", (const char *)NULL);
-    osr_assert_log_empty(&sb, "runit: disabling an unlinked service does nothing");
+    osr_assert_log_empty(&sb,
+                         "runit: disabling an unlinked service does nothing");
 }
 
 int main(void) {

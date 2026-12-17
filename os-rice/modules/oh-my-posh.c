@@ -38,7 +38,9 @@
 
 int osrm_starship(void);
 
-static int nerd_font(void *ctx) { return osr_install_nerd_font((const char *)ctx); }
+static int nerd_font(void *ctx) {
+    return osr_install_nerd_font((const char *)ctx);
+}
 
 /* posh_themes_dir -- oh-my-posh's own themes directory, asked in the three
  * places it can be, most authoritative first. Empty when none of them names a
@@ -58,17 +60,23 @@ static void posh_themes_dir(Str *out) {
         Str prefix;
         char *argv[4];
         str_init(&prefix);
-        argv[0] = (char *)"scoop"; argv[1] = (char *)"prefix";
-        argv[2] = (char *)"oh-my-posh"; argv[3] = NULL;
+        argv[0] = (char *)"scoop";
+        argv[1] = (char *)"prefix";
+        argv[2] = (char *)"oh-my-posh";
+        argv[3] = NULL;
         if (osr_run_capture(argv, &prefix)) {
             str_trim_trailing(&prefix, '\n');
             str_trim_trailing(&prefix, '\r');
             if (prefix.len > 0) {
-                str_addzz(out, str_text(&prefix), "/themes", (const char *)NULL);
+                str_addzz(out, str_text(&prefix), "/themes",
+                          (const char *)NULL);
             }
         }
         str_free(&prefix);
-        if (out->len > 0 && dir_exists(str_text(out))) { str_free(&prefix); return; }
+        if (out->len > 0 && dir_exists(str_text(out))) {
+            str_free(&prefix);
+            return;
+        }
         str_reset(out);
     }
 
@@ -96,7 +104,8 @@ int osrm_oh_my_posh(void) {
 
     ok = osr_pkg_install_step("Installing oh-my-posh", pkgs);
     ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono") && ok;
+                  (void *)"JetBrainsMono")
+         && ok;
 
     /* The engine the prompt actually runs on. */
     if (!osrm_starship()) ok = 0;
@@ -104,7 +113,8 @@ int osrm_oh_my_posh(void) {
     str_init(&themes_dir);
     posh_themes_dir(&themes_dir);
     if (themes_dir.len == 0) {
-        osr_warnf("oh-my-posh: could not resolve its themes directory; is oh-my-posh installed?");
+        osr_warnf(
+            "oh-my-posh: could not resolve its themes directory; is oh-my-posh installed?");
         str_free(&themes_dir);
         return 0;
     }
@@ -116,21 +126,27 @@ int osrm_oh_my_posh(void) {
     if (osr_theme_source(&src, "oh-my-posh", theme_file, &is_temp)) {
         ok = osr_install_file(str_text(&src), str_text(&dst)) && ok;
         if (is_temp) remove(str_text(&src));
-        osr_successf("oh-my-posh: themed as '%s' -> %s", osr_mod_theme(), str_text(&dst));
+        osr_successf("oh-my-posh: themed as '%s' -> %s", osr_mod_theme(),
+                     str_text(&dst));
     } else {
         /* osr-rice is the only prompt anyone has defined, so a theme without
          * one gets it rather than nothing. */
         Str fallback;
         str_init(&fallback);
-        str_addzz(&fallback, osr_mod_root(), "/themes/osr-rice/config/oh-my-posh/", theme_file,
-            (const char *)NULL);
+        str_addzz(&fallback, osr_mod_root(),
+                  "/themes/osr-rice/config/oh-my-posh/", theme_file,
+                  (const char *)NULL);
         if (file_exists(str_text(&fallback))) {
-            osr_warnf("oh-my-posh: theme '%s' ships no prompt; using 'osr-rice', "
-                      "the only one defined so far", osr_mod_theme());
+            osr_warnf(
+                "oh-my-posh: theme '%s' ships no prompt; using 'osr-rice', "
+                "the only one defined so far",
+                osr_mod_theme());
             ok = osr_install_file(str_text(&fallback), str_text(&dst)) && ok;
         } else {
-            osr_warnf("oh-my-posh: no prompt to install -- theme '%s' ships none and "
-                      "themes/osr-rice/config/oh-my-posh/ has none either", osr_mod_theme());
+            osr_warnf(
+                "oh-my-posh: no prompt to install -- theme '%s' ships none and "
+                "themes/osr-rice/config/oh-my-posh/ has none either",
+                osr_mod_theme());
             ok = 0;
         }
         str_free(&fallback);

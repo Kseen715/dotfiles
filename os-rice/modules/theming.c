@@ -13,8 +13,8 @@
  *          X11 and from ~/.config/environment.d for a Wayland/systemd session
  *
  * xsettingsd is the daemon that pushes theme/font/DPI to already-running GTK2/3
- * apps (live-reload with `killall -HUP xsettingsd`). Everything below except the
- * packages is rice-owned and swaps on a rice switch (§6).
+ * apps (live-reload with `killall -HUP xsettingsd`). Everything below except
+ * the packages is rice-owned and swaps on a rice switch (§6).
  *
  * Was modules/theming.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.
@@ -31,7 +31,9 @@
 #include <string.h>
 #include <unistd.h>
 
-static int nerd_font(void *ctx) { return osr_install_nerd_font((const char *)ctx); }
+static int nerd_font(void *ctx) {
+    return osr_install_nerd_font((const char *)ctx);
+}
 
 /* gset -- `as_user gsettings set org.gnome.desktop.interface <key> <value>`,
  * then read the key back and say so when it did not take.
@@ -49,27 +51,38 @@ static void gset(const char *key, const char *value) {
     const char *text;
     size_t len;
 
-    argv[0] = (char *)osr_gsettings(); argv[1] = (char *)"set";
+    argv[0] = (char *)osr_gsettings();
+    argv[1] = (char *)"set";
     argv[2] = (char *)"org.gnome.desktop.interface";
-    argv[3] = (char *)key; argv[4] = (char *)value; argv[5] = NULL;
+    argv[3] = (char *)key;
+    argv[4] = (char *)value;
+    argv[5] = NULL;
     if (osr_run_user_quiet(argv) != 0) {
         osr_warnf("gsettings could not set %s=%s", key, value);
         return;
     }
 
     str_init(&got);
-    argv[1] = (char *)"get"; argv[4] = NULL;
-    if (osr_run_user_capture(argv, &got) != 0) { str_free(&got); return; }
+    argv[1] = (char *)"get";
+    argv[4] = NULL;
+    if (osr_run_user_capture(argv, &got) != 0) {
+        str_free(&got);
+        return;
+    }
 
     /* `gsettings get` quotes a string ('purple') and does not quote the rest;
      * trim the quotes and the newline before comparing. */
     text = str_text(&got);
     len = got.len;
     while (len > 0 && (text[len - 1] == '\n' || text[len - 1] == '\r')) len--;
-    if (len >= 2 && text[0] == '\'' && text[len - 1] == '\'') { text++; len -= 2; }
+    if (len >= 2 && text[0] == '\'' && text[len - 1] == '\'') {
+        text++;
+        len -= 2;
+    }
     if (strlen(value) != len || strncmp(text, value, len) != 0)
         osr_warnf("%s did not take - it reads %.*s, not %s "
-                  "(no dconf for this session?)", key, (int)len, text, value);
+                  "(no dconf for this session?)",
+                  key, (int)len, text, value);
     str_free(&got);
 }
 
@@ -78,9 +91,9 @@ static void gset(const char *key, const char *value) {
  * an icon or cursor set. The four roots are the ones GTK itself searches, most
  * specific first. */
 static int theme_present(const char *sub, const char *name) {
-    static const char *const roots[] = {
-        "$HOME/.local/share/", "$HOME/.", "/usr/local/share/", "/usr/share/", NULL
-    };
+    static const char *const roots[] = { "$HOME/.local/share/", "$HOME/.",
+                                         "/usr/local/share/", "/usr/share/",
+                                         NULL };
     Str path;
     size_t i;
     int there = 0;
@@ -117,26 +130,33 @@ static void want_theme(const char *sub, const char *name, const char *what) {
 
     if (!osr_theme_only()) {
         str_init(&desc);
-        str_addzz(&desc, "Installing the ", what, " ", name, (const char *)NULL);
-        pkg[0] = name; pkg[1] = NULL;
+        str_addzz(&desc, "Installing the ", what, " ", name,
+                  (const char *)NULL);
+        pkg[0] = name;
+        pkg[1] = NULL;
         (void)osr_pkg_install_step_try(str_text(&desc), pkg);
         str_free(&desc);
         if (theme_present(sub, name)) return;
     }
-    osr_warnf("%s '%s' is not installed - apps fall back to the default",
-              what, name);
+    osr_warnf("%s '%s' is not installed - apps fall back to the default", what,
+              name);
 }
 
 int osrm_theming(void) {
-    static const char *const stack[] = {
-        "xsettingsd", "lxappearance", "qt5ct", "qt6ct", "kvantum",
-        "gtk-dark-theme", "papirus-icon-theme", "adwaita-icon-theme",
-        "xcursor-themes", NULL
-    };
-    static const char *const fonts[] = {
-        "fontconfig", "noto-fonts", "noto-fonts-emoji", "noto-fonts-cjk",
-        "ttf-liberation", "ttf-dejavu", "nerd-fonts-symbols", NULL
-    };
+    static const char *const stack[] = { "xsettingsd",
+                                         "lxappearance",
+                                         "qt5ct",
+                                         "qt6ct",
+                                         "kvantum",
+                                         "gtk-dark-theme",
+                                         "papirus-icon-theme",
+                                         "adwaita-icon-theme",
+                                         "xcursor-themes",
+                                         NULL };
+    static const char *const fonts[] = { "fontconfig",         "noto-fonts",
+                                         "noto-fonts-emoji",   "noto-fonts-cjk",
+                                         "ttf-liberation",     "ttf-dejavu",
+                                         "nerd-fonts-symbols", NULL };
     /* One template per FILE SHAPE, not per theme (§6b): settings.ini is
      * rendered twice because GTK3 and GTK4 read the same keys from two paths,
      * and the Qt color scheme is rendered twice for the same reason. What used
@@ -156,15 +176,12 @@ int osrm_theming(void) {
         NULL
     };
     /* The gsettings key and the theme.list field that fills it. GTK4/libadwaita
-     * reads gsettings, not settings.ini; the names come straight from theme.list
-     * rather than being parsed back out of the file this module just wrote --
-     * one source, no round trip. */
+     * reads gsettings, not settings.ini; the names come straight from
+     * theme.list rather than being parsed back out of the file this module just
+     * wrote -- one source, no round trip. */
     static const char *const gkeys[] = {
-        "gtk-theme",    "gtk_theme",
-        "icon-theme",   "icon_theme",
-        "cursor-theme", "cursor_theme",
-        "font-name",    "ui_font",
-        NULL
+        "gtk-theme",    "gtk_theme", "icon-theme", "icon_theme", "cursor-theme",
+        "cursor_theme", "font-name", "ui_font",    NULL
     };
     Str src, dst;
     size_t i;
@@ -179,20 +196,27 @@ int osrm_theming(void) {
         ok = osr_pkg_install_step("Installing theming stack", stack);
         ok = osr_pkg_install_step("Installing fonts", fonts) && ok;
         ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                      (void *)"JetBrainsMono") && ok;
+                      (void *)"JetBrainsMono")
+             && ok;
     }
 
     /* The env var that selects qt5ct/qt6ct. The xprofile layer sets it too, but
-     * only an X11 session reads that file: GNOME/KDE on Wayland launch apps from
-     * the systemd user session, whose only env source is
-     * ~/.config/environment.d. Not theme-owned -- one constant value, so it is a
-     * plain layer, not a template. */
+     * only an X11 session reads that file: GNOME/KDE on Wayland launch apps
+     * from the systemd user session, whose only env source is
+     * ~/.config/environment.d. Not theme-owned -- one constant value, so it is
+     * a plain layer, not a template. */
     str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/environment.d/90-qt.conf", (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/environment.d/90-qt.conf", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/environment.d/90-qt.conf",
+              (const char *)NULL);
+    str_addzz(&dst, osr_mod_home(), "/.config/environment.d/90-qt.conf",
+              (const char *)NULL);
     ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
 
-    if (*osr_mod_theme() == '\0') { str_free(&src); str_free(&dst); return ok; }
+    if (*osr_mod_theme() == '\0') {
+        str_free(&src);
+        str_free(&dst);
+        return ok;
+    }
 
     /* --- GTK 2/3/4 and Qt5/6 ---------------------------------------------- */
     for (i = 0; layers[i] != NULL; i += 3) {
@@ -202,12 +226,11 @@ int osrm_theming(void) {
 
     /* The named themes behind those files, before the keys that name them. */
     {
-        static const char *const named[] = {
-            "themes", "gtk_theme",    "GTK theme",
-            "icons",  "icon_theme",   "icon theme",
-            "icons",  "cursor_theme", "cursor theme",
-            NULL
-        };
+        static const char *const named[] = { "themes",       "gtk_theme",
+                                             "GTK theme",    "icons",
+                                             "icon_theme",   "icon theme",
+                                             "icons",        "cursor_theme",
+                                             "cursor theme", NULL };
         Str name;
         str_init(&name);
         for (i = 0; named[i] != NULL; i += 3) {
@@ -238,17 +261,20 @@ int osrm_theming(void) {
         osr_theme_meta(&value, osr_mod_theme(), "polarity");
         gset("color-scheme", str_text(&value));
         /* GNOME 47+ tints its own shell chrome from a NAMED accent (there is no
-         * hex key), so the theme names the nearest one. Older GNOME ignores it. */
+         * hex key), so the theme names the nearest one. Older GNOME ignores it.
+         */
         str_reset(&value);
         osr_theme_meta(&value, osr_mod_theme(), "gnome_accent");
         if (value.len > 0) gset("accent-color", str_text(&value));
         str_free(&value);
     }
 
-    /* --- cursor theme: the root window needs telling separately ------------ */
+    /* --- cursor theme: the root window needs telling separately ------------
+     */
     str_setz(&dst, osr_mod_home(), "/.local/share/icons/default/index.theme",
-        (const char *)NULL);
-    (void)osr_install_theme_layer("icons", "default-index.theme", str_text(&dst));
+             (const char *)NULL);
+    (void)osr_install_theme_layer("icons", "default-index.theme",
+                                  str_text(&dst));
 
     /* --- ~/.Xresources: dotfiles base + rice palette (§5 by composition) ----
      * Xresources has no usable include for a per-user path, so the installed
@@ -259,7 +285,8 @@ int osrm_theming(void) {
         int is_temp = 0;
 
         str_initv(&colors, &base, &body, &tmp, (Str *)NULL);
-        str_addzz(&base, osr_mod_dotfiles(), "/xresources/Xresources", (const char *)NULL);
+        str_addzz(&base, osr_mod_dotfiles(), "/xresources/Xresources",
+                  (const char *)NULL);
         if (file_exists(str_text(&base))
             && osr_theme_source(&colors, "xresources", "colors", &is_temp)) {
             char *a, *b;
@@ -269,16 +296,20 @@ int osrm_theming(void) {
             b = slurp(str_text(&colors), &blen);
             if (a != NULL) str_add(&body, a, alen);
             if (b != NULL) str_add(&body, b, blen);
-            free(a); free(b);
+            free(a);
+            free(b);
 
-            str_addzz(&tmp, env_str("TMPDIR", "/tmp"), "/osr-xresources-", (const char *)NULL);
+            str_addzz(&tmp, env_str("TMPDIR", "/tmp"), "/osr-xresources-",
+                      (const char *)NULL);
             str_addl(&tmp, (long)getpid());
             {
                 FILE *f = fopen(str_text(&tmp), "wb");
                 if (f != NULL) {
-                    if (body.len > 0) (void)fwrite(str_text(&body), 1, body.len, f);
+                    if (body.len > 0)
+                        (void)fwrite(str_text(&body), 1, body.len, f);
                     fclose(f);
-                    str_setz(&dst, osr_mod_home(), "/.Xresources", (const char *)NULL);
+                    str_setz(&dst, osr_mod_home(), "/.Xresources",
+                             (const char *)NULL);
                     ok = osr_install_file(str_text(&tmp), str_text(&dst)) && ok;
                 }
                 (void)unlink(str_text(&tmp));
@@ -286,9 +317,12 @@ int osrm_theming(void) {
             if (is_temp) (void)unlink(str_text(&colors));
             if (env_is_set("DISPLAY") && osr_have_cmd("xrdb")) {
                 char *argv[4];
-                str_setz(&dst, osr_mod_home(), "/.Xresources", (const char *)NULL);
-                argv[0] = (char *)"xrdb"; argv[1] = (char *)"-merge";
-                argv[2] = dst.p; argv[3] = NULL;
+                str_setz(&dst, osr_mod_home(), "/.Xresources",
+                         (const char *)NULL);
+                argv[0] = (char *)"xrdb";
+                argv[1] = (char *)"-merge";
+                argv[2] = dst.p;
+                argv[3] = NULL;
                 (void)osr_run_user_quiet(argv);
             }
         }

@@ -1,5 +1,5 @@
-/* modules/mako.c -- mako notification daemon + rice-owned config. ONE copy, POSIX
- * (was .../modules/mako.sh).
+/* modules/mako.c -- mako notification daemon + rice-owned config. ONE copy,
+ * POSIX (was .../modules/mako.sh).
  *
  * Was modules/mako.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.

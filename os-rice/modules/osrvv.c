@@ -64,7 +64,10 @@ int osrm_osrvv(void) {
 
     str_initv(&src, &bin, &dst, (Str *)NULL);
     str_addzz(&src, osr_mod_dotfiles(), "/osrvv/osrvv.c", (const char *)NULL);
-    if (!osrvv_dir(&bin)) { ok = 0; goto out; }
+    if (!osrvv_dir(&bin)) {
+        ok = 0;
+        goto out;
+    }
     str_addzz(&dst, str_text(&bin), "/osrvv", (const char *)NULL);
 #ifdef _WIN32
     str_addz(&dst, ".exe");
@@ -74,7 +77,10 @@ int osrm_osrvv(void) {
     if (!file_exists(str_text(&src))) goto out;
 
     for (i = 0; i < (int)(sizeof ccs / sizeof ccs[0]); i++) {
-        if (osr_have_cmd(ccs[i])) { cc = ccs[i]; break; }
+        if (osr_have_cmd(ccs[i])) {
+            cc = ccs[i];
+            break;
+        }
     }
     if (cc == NULL) {
         osr_warnf("osrvv: no C compiler (cc/gcc/clang) - the prompt shows no "
@@ -91,8 +97,8 @@ int osrm_osrvv(void) {
         argv[4] = (char *)str_text(&dst);
         argv[5] = (char *)str_text(&src);
         argv[6] = NULL;
-        ok = osr_run_step_user("Building osrvv (toolchain versions for the prompt)",
-                               argv);
+        ok = osr_run_step_user(
+            "Building osrvv (toolchain versions for the prompt)", argv);
     }
 
 #ifdef _WIN32

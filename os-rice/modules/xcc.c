@@ -21,9 +21,7 @@
 int osrm_xcc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };
     static const OsrCcSource xcc = {
-        "xcc",
-        "https://github.com/tyfkda/xcc",
-        pkgs,
+        "xcc", "https://github.com/tyfkda/xcc", pkgs,
         "make\n"
         "printf '#!/bin/sh\\nexec \"%s/xcc\" \"$@\"\\n' \"$SRC\" > \"$PREFIX/bin/xcc\"\n"
         "chmod +x \"$PREFIX/bin/xcc\"\n",

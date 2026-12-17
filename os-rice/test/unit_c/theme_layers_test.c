@@ -50,8 +50,8 @@ static void lacks(const char *rel, const char *needle, const char *label) {
 /* themable -- `osr module themable <name>`, as a boolean. */
 static int themable(const char *name) {
     osr_sb_reset(&sb);
-    return osr_sb_run_core(&sb, "module", "themable", name,
-                           (const char *)NULL) == 0;
+    return osr_sb_run_core(&sb, "module", "themable", name, (const char *)NULL)
+           == 0;
 }
 
 int main(void) {
@@ -65,7 +65,7 @@ int main(void) {
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
 
     /* ================================================================
      * 1. Rendering a template
@@ -74,28 +74,30 @@ int main(void) {
      * substitution rules rather than tracking whatever the real themes hold.
      * ================================================================ */
     osr_sb_write(&sb, "root/themes/testtheme/theme.list",
-        "display: Test Theme\n"
-        "polarity: dark\n"
-        "gtk_theme: Test-Adwaita\n"
-        "\n"
-        "color: background  #101010\n"
-        "color: foreground  #f0f0f0\n"
-        "color: accent      #00ff00\n", 0644);
+                 "display: Test Theme\n"
+                 "polarity: dark\n"
+                 "gtk_theme: Test-Adwaita\n"
+                 "\n"
+                 "color: background  #101010\n"
+                 "color: foreground  #f0f0f0\n"
+                 "color: accent      #00ff00\n",
+                 0644);
     /* btop's theme layer is `btop/btop.theme.tmpl` rendered to
      * ~/.config/btop/themes/rice.theme, under a fixed name so btop.conf can
      * point at it without knowing which theme is current. */
     osr_sb_write(&sb, "dotfiles/btop/btop.theme.tmpl",
-        "name = {{THEME}} ({{display}})\n"
-        "polarity = {{polarity}}\n"
-        "gtk = {{gtk_theme}}\n"
-        "background = {{background}}\n"
-        "foreground = {{foreground}}\n"
-        "accent = {{accent}}\n"
-        "accent_bare = {{accent_rgb}}\n", 0644);
+                 "name = {{THEME}} ({{display}})\n"
+                 "polarity = {{polarity}}\n"
+                 "gtk = {{gtk_theme}}\n"
+                 "background = {{background}}\n"
+                 "foreground = {{foreground}}\n"
+                 "accent = {{accent}}\n"
+                 "accent_bare = {{accent_rgb}}\n",
+                 0644);
     osr_sb_write(&sb, "dotfiles/btop/btop.theme",
-        "theme[main_fg]=\"#dddddd\"\n", 0644);
-    osr_sb_write(&sb, "dotfiles/btop/btop.conf",
-        "color_theme = \"rice\"\n", 0644);
+                 "theme[main_fg]=\"#dddddd\"\n", 0644);
+    osr_sb_write(&sb, "dotfiles/btop/btop.conf", "color_theme = \"rice\"\n",
+                 0644);
 
     hs_path(&p, hs_text(&sb.root), "root");
     osr_sb_env(&sb, "OSR_ROOT", hs_text(&p));
@@ -107,62 +109,66 @@ int main(void) {
 
     run_module("btop");
     holds("home/.config/btop/themes/rice.theme", "background = #101010",
-        "template: a colour role substitutes");
+          "template: a colour role substitutes");
     holds("home/.config/btop/themes/rice.theme", "accent = #00ff00",
-        "template: every colour role substitutes, not just the first");
+          "template: every colour role substitutes, not just the first");
     holds("home/.config/btop/themes/rice.theme", "polarity = dark",
-        "template: a metadata field substitutes too");
-    holds("home/.config/btop/themes/rice.theme", "gtk = Test-Adwaita",
+          "template: a metadata field substitutes too");
+    holds(
+        "home/.config/btop/themes/rice.theme", "gtk = Test-Adwaita",
         "template: a non-colour field substitutes -- a theme is not only hexes");
-    holds("home/.config/btop/themes/rice.theme", "name = testtheme (Test Theme)",
+    holds(
+        "home/.config/btop/themes/rice.theme", "name = testtheme (Test Theme)",
         "template: {{THEME}} is the theme's own directory name, alongside its "
         "display field");
     holds("home/.config/btop/themes/rice.theme", "accent_bare = 00ff00",
-        "template: every colour also has an _rgb spelling with no leading "
-        "hash -- foot and others write bare RRGGBB");
-    lacks("home/.config/btop/themes/rice.theme", "{{",
+          "template: every colour also has an _rgb spelling with no leading "
+          "hash -- foot and others write bare RRGGBB");
+    lacks(
+        "home/.config/btop/themes/rice.theme", "{{",
         "template: nothing is left unsubstituted when the theme covers it all");
-    osr_assert_true(
-        strstr(osr_sb_capture_err(&sb), "no value") == NULL,
-        "template: a fully covered template renders silently");
+    osr_assert_true(strstr(osr_sb_capture_err(&sb), "no value") == NULL,
+                    "template: a fully covered template renders silently");
 
     /* SS9: a placeholder the theme has no value for. */
     osr_sb_write(&sb, "dotfiles/btop/btop.theme.tmpl",
-        "missing = {{nosuchrole}}\nbackground = {{background}}\n", 0644);
+                 "missing = {{nosuchrole}}\nbackground = {{background}}\n",
+                 0644);
     osr_sb_rm(&sb, "home");
     run_module("btop");
     holds("home/.config/btop/themes/rice.theme", "background = #101010",
-        "a missing role: the rest of the file still renders");
+          "a missing role: the rest of the file still renders");
     holds("home/.config/btop/themes/rice.theme", "{{nosuchrole}}",
-        "a missing role: the placeholder is left VISIBLE, so the gap is "
-        "obvious and local rather than a silently wrong colour");
+          "a missing role: the placeholder is left VISIBLE, so the gap is "
+          "obvious and local rather than a silently wrong colour");
     osr_assert_err(&sb, "nosuchrole",
-        "a missing role: and it is named in a warning");
+                   "a missing role: and it is named in a warning");
 
     /* ================================================================
      * 2. The escape hatch -- a literal file in the theme wins
      * ================================================================ */
     osr_sb_write(&sb, "dotfiles/btop/btop.theme.tmpl",
-        "background = {{background}}\n", 0644);
+                 "background = {{background}}\n", 0644);
     osr_sb_write(&sb, "root/themes/testtheme/config/btop/btop.theme",
-        "# RICE-THEME-MARKER\ntheme[main_fg]=\"#123456\"\n", 0644);
+                 "# RICE-THEME-MARKER\ntheme[main_fg]=\"#123456\"\n", 0644);
     osr_sb_rm(&sb, "home");
     run_module("btop");
     holds("home/.config/btop/themes/rice.theme", "RICE-THEME-MARKER",
-        "escape hatch: a literal file the theme ships wins over the dotfiles "
-        "default for that app");
+          "escape hatch: a literal file the theme ships wins over the dotfiles "
+          "default for that app");
 
     /* And with no literal file the dotfiles default is used, so an app is
      * never left with no theme at all. */
     osr_sb_rm(&sb, "root/themes/testtheme/config");
     osr_sb_rm(&sb, "home");
     run_module("btop");
-    holds("home/.config/btop/themes/rice.theme", "background = #101010",
+    holds(
+        "home/.config/btop/themes/rice.theme", "background = #101010",
         "escape hatch: with no literal file the app's own TEMPLATE is rendered "
         "-- an app is never left with no theme");
     holds("home/.config/btop/btop.conf", "color_theme = \"rice\"",
-        "and the app's ordinary config layer lands alongside it, pointing at "
-        "the fixed theme name rather than at whichever theme is current");
+          "and the app's ordinary config layer lands alongside it, pointing at "
+          "the fixed theme name rather than at whichever theme is current");
 
     /* ================================================================
      * 3. The themable marker
@@ -175,14 +181,14 @@ int main(void) {
     osr_sb_env(&sb, "OSR_DOTFILES", hs_text(&p));
 
     osr_assert_true(themable("btop"),
-        "themable: btop installs a theme layer and says so");
-    osr_assert_true(themable("fastfetch"),
-        "themable: so does fastfetch");
-    osr_assert_true(!themable("docker"),
+                    "themable: btop installs a theme layer and says so");
+    osr_assert_true(themable("fastfetch"), "themable: so does fastfetch");
+    osr_assert_true(
+        !themable("docker"),
         "themable: docker reads no theme and says so -- an install of only "
         "modules like this never asks the user to pick one");
     osr_assert_true(!themable("no-such-module"),
-        "themable: a module that does not exist is not themable");
+                    "themable: a module that does not exist is not themable");
 
     /* The count is a canary on the reading itself: a bug that answered "no"
      * for everything would leave the checks above with nothing to disagree
@@ -206,7 +212,8 @@ int main(void) {
             hs_free(&one);
         }
         hs_free(&list);
-        osr_assert_true(marked >= 20,
+        osr_assert_true(
+            marked >= 20,
             "themable: at least twenty modules across the tree declare "
             "themselves themable -- a reading bug that answered no for "
             "everything would pass every check above and fail this one");
@@ -219,9 +226,9 @@ int main(void) {
      * any of the roles the swatch draws is one the picker renders as a gap.
      * ================================================================ */
     {
-        static const char *const roles[] = {
-            "background", "surface", "foreground", "text_dim", "accent", NULL
-        };
+        static const char *const roles[] = { "background", "surface",
+                                             "foreground", "text_dim",
+                                             "accent",     NULL };
         HStr list;
         const char *q;
         int all_hex = 1;
@@ -238,7 +245,10 @@ int main(void) {
             hs_init(&one);
             while (*q != '\0' && *q != '\n') hs_addc(&one, *q++);
             if (*q == '\n') q++;
-            if (one.len == 0) { hs_free(&one); continue; }
+            if (one.len == 0) {
+                hs_free(&one);
+                continue;
+            }
             themes++;
             for (i = 0; roles[i] != NULL; i++) {
                 const char *v;
@@ -252,9 +262,11 @@ int main(void) {
             hs_free(&one);
         }
         hs_free(&list);
-        osr_assert_true(themes >= 6,
+        osr_assert_true(
+            themes >= 6,
             "the repository ships at least six themes for the picker to offer");
-        osr_assert_true(all_hex,
+        osr_assert_true(
+            all_hex,
             "every shipped theme defines background, surface, foreground, "
             "text_dim and accent as a full #rrggbb -- these five are what the "
             "picker's swatch draws, and a short one renders as a gap");
@@ -270,7 +282,8 @@ int main(void) {
         for (; *c != '\0'; c++) {
             if (*c > 0x7f) ascii = 0;
         }
-        osr_assert_true(ascii,
+        osr_assert_true(
+            ascii,
             "a theme swatch is 7-bit ASCII with ANSI colour (D-2) -- the block "
             "characters a prettier swatch would use are mojibake on a serial "
             "console");

@@ -49,7 +49,10 @@ static int map_line_value(Str *out, const Line *line, const char *key) {
     val = p;
     val_end = end;
     for (hash = val; hash + 1 < end; hash++) {
-        if (is_space(*hash) && hash[1] == '#') { val_end = hash; break; }
+        if (is_space(*hash) && hash[1] == '#') {
+            val_end = hash;
+            break;
+        }
     }
     while (val < val_end && is_space(*val)) val++;
     while (val_end > val && is_space(val_end[-1])) val_end--;
@@ -70,14 +73,16 @@ void osr_service_resolve(Str *out, const char *name) {
         size_t pos = 0;
         Line line;
 
-        str_setz(&path, env_str("OSR_LIB", "lib"), "/servicemap/", (const char *)NULL);
+        str_setz(&path, env_str("OSR_LIB", "lib"), "/servicemap/",
+                 (const char *)NULL);
         if (which == 0) {
-            str_addzz(&path, env_str("OSR_INIT", ""), ".map", (const char *)NULL);
+            str_addzz(&path, env_str("OSR_INIT", ""), ".map",
+                      (const char *)NULL);
         } else {
             str_addz(&path, "any.map");
         }
         buf = slurp(str_text(&path), &len);
-        if (buf == NULL) continue;   /* an init with no rows needs no file */
+        if (buf == NULL) continue; /* an init with no rows needs no file */
         while (next_line(buf, len, &pos, &line)) {
             /* head -n 1: the first matching row wins. */
             if (map_line_value(out, &line, name)) {
@@ -113,8 +118,9 @@ int osr_service_enable(const char *name) {
     osr_service_resolve(&svc, name);
 
     if (!osr_is_admin()) {
-        osr_warnf("service '%s': changing a service needs Administrator rights -- skipped",
-                  str_text(&svc));
+        osr_warnf(
+            "service '%s': changing a service needs Administrator rights -- skipped",
+            str_text(&svc));
         str_free(&svc);
         return 0;
     }
@@ -125,7 +131,9 @@ int osr_service_enable(const char *name) {
     argv[3] = (char *)"start= auto";
     argv[4] = NULL;
     ok = osr_run_quiet(argv) == 0;
-    if (!ok) osr_warnf("service '%s': could not set it to start automatically", str_text(&svc));
+    if (!ok)
+        osr_warnf("service '%s': could not set it to start automatically",
+                  str_text(&svc));
 
     argv[1] = (char *)"start";
     argv[2] = svc.p;
@@ -153,8 +161,9 @@ int osr_service_disable(const char *name) {
     osr_service_resolve(&svc, name);
 
     if (!osr_is_admin()) {
-        osr_warnf("service '%s': changing a service needs Administrator rights -- skipped",
-                  str_text(&svc));
+        osr_warnf(
+            "service '%s': changing a service needs Administrator rights -- skipped",
+            str_text(&svc));
         str_free(&svc);
         return 0;
     }
@@ -192,56 +201,76 @@ int osr_service_enable(const char *name) {
 
     if (strcmp(init, "systemd") == 0) {
         char *chk[4];
-        chk[0] = (char *)"systemctl"; chk[1] = (char *)"is-enabled";
-        chk[2] = (char *)str_text(&svc); chk[3] = NULL;
+        chk[0] = (char *)"systemctl";
+        chk[1] = (char *)"is-enabled";
+        chk[2] = (char *)str_text(&svc);
+        chk[3] = NULL;
         if (osr_run_quiet(chk) == 0) {
             chk[1] = (char *)"is-active";
             if (osr_run_quiet(chk) == 0) {
-                osr_infof("%s already enabled + running - skipping", str_text(&svc));
+                osr_infof("%s already enabled + running - skipping",
+                          str_text(&svc));
                 str_free(&svc);
                 return 1;
             }
         }
-        argv[0] = (char *)"systemctl"; argv[1] = (char *)"enable";
-        argv[2] = (char *)"--now"; argv[3] = (char *)str_text(&svc); argv[4] = NULL;
+        argv[0] = (char *)"systemctl";
+        argv[1] = (char *)"enable";
+        argv[2] = (char *)"--now";
+        argv[3] = (char *)str_text(&svc);
+        argv[4] = NULL;
         rc = osr_run_root(argv) == 0;
     } else if (strcmp(init, "openrc") == 0) {
-        argv[0] = (char *)"rc-update"; argv[1] = (char *)"add";
-        argv[2] = (char *)str_text(&svc); argv[3] = (char *)"default"; argv[4] = NULL;
+        argv[0] = (char *)"rc-update";
+        argv[1] = (char *)"add";
+        argv[2] = (char *)str_text(&svc);
+        argv[3] = (char *)"default";
+        argv[4] = NULL;
         (void)osr_run_root(argv);
-        argv[0] = (char *)"rc-service"; argv[1] = (char *)str_text(&svc);
-        argv[2] = (char *)"start"; argv[3] = NULL;
+        argv[0] = (char *)"rc-service";
+        argv[1] = (char *)str_text(&svc);
+        argv[2] = (char *)"start";
+        argv[3] = NULL;
         rc = osr_run_root(argv) == 0;
     } else if (strcmp(init, "runit") == 0) {
         Str sv;
         Str run;
         str_init(&sv);
         str_addzz(&sv, env_str("OSR_SV_DIR", "/etc/sv"), "/", str_text(&svc),
-            (const char *)NULL);
+                  (const char *)NULL);
         str_init(&run);
-        str_addzz(&run, env_str("OSR_SERVICE_DIR", "/var/service"), "/", str_text(&svc),
-            (const char *)NULL);
+        str_addzz(&run, env_str("OSR_SERVICE_DIR", "/var/service"), "/",
+                  str_text(&svc), (const char *)NULL);
         /* ln -s succeeds even when the target is missing, so an unpackaged
          * service would silently leave a dangling link that runsvdir then
          * complains about forever. Check first and degrade to a warning. */
         if (!dir_exists(str_text(&sv))) {
-            osr_warnf("no %s - skipping (package ships no runit service)", str_text(&sv));
-        } else if (!file_exists(str_text(&run)) && !dir_exists(str_text(&run))) {
-            argv[0] = (char *)"ln"; argv[1] = (char *)"-s";
-            argv[2] = (char *)str_text(&sv); argv[3] = (char *)str_text(&run);
+            osr_warnf("no %s - skipping (package ships no runit service)",
+                      str_text(&sv));
+        } else if (!file_exists(str_text(&run))
+                   && !dir_exists(str_text(&run))) {
+            argv[0] = (char *)"ln";
+            argv[1] = (char *)"-s";
+            argv[2] = (char *)str_text(&sv);
+            argv[3] = (char *)str_text(&run);
             argv[4] = NULL;
             rc = osr_run_root(argv) == 0;
         }
         str_freev(&sv, &run, (Str *)NULL);
     } else if (strcmp(init, "sysvinit") == 0) {
-        argv[0] = (char *)"update-rc.d"; argv[1] = (char *)str_text(&svc);
-        argv[2] = (char *)"enable"; argv[3] = NULL;
+        argv[0] = (char *)"update-rc.d";
+        argv[1] = (char *)str_text(&svc);
+        argv[2] = (char *)"enable";
+        argv[3] = NULL;
         (void)osr_run_root(argv);
-        argv[0] = (char *)"service"; argv[1] = (char *)str_text(&svc);
-        argv[2] = (char *)"start"; argv[3] = NULL;
+        argv[0] = (char *)"service";
+        argv[1] = (char *)str_text(&svc);
+        argv[2] = (char *)"start";
+        argv[3] = NULL;
         rc = osr_run_root(argv) == 0;
     } else {
-        osr_warnf("enable_service: unknown init '%s' - skipping %s", init, str_text(&svc));
+        osr_warnf("enable_service: unknown init '%s' - skipping %s", init,
+                  str_text(&svc));
     }
     str_free(&svc);
     return rc;
@@ -260,31 +289,43 @@ int osr_service_disable(const char *name) {
 
     if (strcmp(init, "systemd") == 0) {
         char *chk[4];
-        chk[0] = (char *)"systemctl"; chk[1] = (char *)"is-enabled";
-        chk[2] = (char *)str_text(&svc); chk[3] = NULL;
+        chk[0] = (char *)"systemctl";
+        chk[1] = (char *)"is-enabled";
+        chk[2] = (char *)str_text(&svc);
+        chk[3] = NULL;
         if (osr_run_quiet(chk) != 0) {
             osr_infof("%s already disabled - skipping", str_text(&svc));
             str_free(&svc);
             return 1;
         }
-        argv[0] = (char *)"systemctl"; argv[1] = (char *)"disable";
-        argv[2] = (char *)"--now"; argv[3] = (char *)str_text(&svc); argv[4] = NULL;
+        argv[0] = (char *)"systemctl";
+        argv[1] = (char *)"disable";
+        argv[2] = (char *)"--now";
+        argv[3] = (char *)str_text(&svc);
+        argv[4] = NULL;
         rc = osr_run_root(argv) == 0;
     } else if (strcmp(init, "openrc") == 0) {
-        argv[0] = (char *)"rc-service"; argv[1] = (char *)str_text(&svc);
-        argv[2] = (char *)"stop"; argv[3] = NULL;
+        argv[0] = (char *)"rc-service";
+        argv[1] = (char *)str_text(&svc);
+        argv[2] = (char *)"stop";
+        argv[3] = NULL;
         (void)osr_run_root(argv);
-        argv[0] = (char *)"rc-update"; argv[1] = (char *)"del";
-        argv[2] = (char *)str_text(&svc); argv[3] = (char *)"default"; argv[4] = NULL;
+        argv[0] = (char *)"rc-update";
+        argv[1] = (char *)"del";
+        argv[2] = (char *)str_text(&svc);
+        argv[3] = (char *)"default";
+        argv[4] = NULL;
         rc = osr_run_root(argv) == 0;
     } else if (strcmp(init, "runit") == 0) {
         Str run;
         str_init(&run);
-        str_addzz(&run, env_str("OSR_SERVICE_DIR", "/var/service"), "/", str_text(&svc),
-            (const char *)NULL);
+        str_addzz(&run, env_str("OSR_SERVICE_DIR", "/var/service"), "/",
+                  str_text(&svc), (const char *)NULL);
         if (file_exists(str_text(&run)) || dir_exists(str_text(&run))) {
-            argv[0] = (char *)"rm"; argv[1] = (char *)"-f";
-            argv[2] = (char *)str_text(&run); argv[3] = NULL;
+            argv[0] = (char *)"rm";
+            argv[1] = (char *)"-f";
+            argv[2] = (char *)str_text(&run);
+            argv[3] = NULL;
             rc = osr_run_root(argv) == 0;
         } else {
             /* sh's `[ -e ] && as_root rm` left the test's own status behind,
@@ -293,14 +334,19 @@ int osr_service_disable(const char *name) {
         }
         str_free(&run);
     } else if (strcmp(init, "sysvinit") == 0) {
-        argv[0] = (char *)"service"; argv[1] = (char *)str_text(&svc);
-        argv[2] = (char *)"stop"; argv[3] = NULL;
+        argv[0] = (char *)"service";
+        argv[1] = (char *)str_text(&svc);
+        argv[2] = (char *)"stop";
+        argv[3] = NULL;
         (void)osr_run_root(argv);
-        argv[0] = (char *)"update-rc.d"; argv[1] = (char *)str_text(&svc);
-        argv[2] = (char *)"disable"; argv[3] = NULL;
+        argv[0] = (char *)"update-rc.d";
+        argv[1] = (char *)str_text(&svc);
+        argv[2] = (char *)"disable";
+        argv[3] = NULL;
         rc = osr_run_root(argv) == 0;
     } else {
-        osr_warnf("disable_service: unknown init '%s' - skipping %s", init, str_text(&svc));
+        osr_warnf("disable_service: unknown init '%s' - skipping %s", init,
+                  str_text(&svc));
     }
     str_free(&svc);
     return rc;
@@ -315,7 +361,6 @@ static int service_usage(void) {
     fputs("  disable <name>   stop + disable\n", stderr);
     return 2;
 }
-
 
 int osr_service_main(int argc, char **argv) {
     if (argc < 2) return service_usage();

@@ -56,8 +56,7 @@ static void test_roundtrip(void) {
     str_init(&line);
     uv_jrec_format(&line, &in);
 
-    osr_t_eq_str("format is the documented line shape",
-                 str_text(&line),
+    osr_t_eq_str("format is the documented line shape", str_text(&line),
                  "TRY amd-smu core 3 -35 coarse boot-current 1700000000");
 
     osr_t_true("parses back", uv_jrec_parse(str_text(&line), line.len, &out));
@@ -96,15 +95,16 @@ static void test_clean_history(void) {
     UvRecovery rec;
 
     recs[0] = mk(UV_J_TRY, 0, -10, BOOT_NOW);
-    recs[1] = mk(UV_J_OK,  0, -10, BOOT_NOW);
+    recs[1] = mk(UV_J_OK, 0, -10, BOOT_NOW);
     recs[2] = mk(UV_J_TRY, 0, -20, BOOT_NOW);
-    recs[3] = mk(UV_J_OK,  0, -20, BOOT_NOW);
+    recs[3] = mk(UV_J_OK, 0, -20, BOOT_NOW);
 
     uv_journal_analyze(recs, 4, BOOT_NOW, &rec);
     osr_t_true("clean run: no crash", !rec.crashed);
     osr_t_true("clean run: not interrupted", !rec.interrupted);
     osr_t_true("clean run: has a last-good", rec.have_last_good);
-    osr_t_eq_int("clean run: last-good is the deepest pass", rec.last_good.mv, -20);
+    osr_t_eq_int("clean run: last-good is the deepest pass", rec.last_good.mv,
+                 -20);
     osr_t_eq_int("clean run: no crashes counted", rec.crashes_total, 0);
     osr_t_true("clean run: brake off", !rec.brake);
 }
@@ -124,12 +124,13 @@ static void test_dangling_try_from_previous_boot_is_a_crash(void) {
     UvRecovery rec;
 
     recs[0] = mk(UV_J_TRY, 0, -10, BOOT_PREV);
-    recs[1] = mk(UV_J_OK,  0, -10, BOOT_PREV);
-    recs[2] = mk(UV_J_TRY, 0, -20, BOOT_PREV);   /* died here */
+    recs[1] = mk(UV_J_OK, 0, -10, BOOT_PREV);
+    recs[2] = mk(UV_J_TRY, 0, -20, BOOT_PREV); /* died here */
 
     uv_journal_analyze(recs, 3, BOOT_NOW, &rec);
     osr_t_true("stale dangling TRY is a crash", rec.crashed);
-    osr_t_eq_int("the crash names the offset that did it", rec.crash_rec.mv, -20);
+    osr_t_eq_int("the crash names the offset that did it", rec.crash_rec.mv,
+                 -20);
     osr_t_true("and we still know the last good one", rec.have_last_good);
     osr_t_eq_int("which is the step before", rec.last_good.mv, -10);
     osr_t_eq_int("counted once", rec.crashes_total, 1);
@@ -142,13 +143,14 @@ static void test_dangling_try_from_this_boot_is_an_interruption(void) {
     UvJRec recs[2];
     UvRecovery rec;
 
-    recs[0] = mk(UV_J_OK,  0, -10, BOOT_NOW);
+    recs[0] = mk(UV_J_OK, 0, -10, BOOT_NOW);
     recs[1] = mk(UV_J_TRY, 0, -20, BOOT_NOW);
 
     uv_journal_analyze(recs, 2, BOOT_NOW, &rec);
     osr_t_true("same-boot dangling TRY is NOT a crash", !rec.crashed);
     osr_t_true("it is an interruption", rec.interrupted);
-    osr_t_eq_int("and names what may still be applied", rec.pending_rec.mv, -20);
+    osr_t_eq_int("and names what may still be applied", rec.pending_rec.mv,
+                 -20);
     osr_t_eq_int("nothing is counted as a crash", rec.crashes_total, 0);
 }
 
@@ -158,15 +160,17 @@ static void test_unknown_boot_id_assumes_the_worst(void) {
     UvRecovery rec;
     recs[0] = mk(UV_J_TRY, 0, -20, BOOT_PREV);
     uv_journal_analyze(recs, 1, "unknown", &rec);
-    osr_t_true("an unknown boot id treats a dangling TRY as a crash", rec.crashed);
+    osr_t_true("an unknown boot id treats a dangling TRY as a crash",
+               rec.crashed);
 }
 
 /* A FAIL closes the TRY: the test said no, but the machine survived to say so.
- * That must not be counted as a crash or the brakes trip on ordinary results. */
+ * That must not be counted as a crash or the brakes trip on ordinary results.
+ */
 static void test_fail_is_not_a_crash(void) {
     UvJRec recs[2];
     UvRecovery rec;
-    recs[0] = mk(UV_J_TRY,  0, -60, BOOT_PREV);
+    recs[0] = mk(UV_J_TRY, 0, -60, BOOT_PREV);
     recs[1] = mk(UV_J_FAIL, 0, -60, BOOT_PREV);
     uv_journal_analyze(recs, 2, BOOT_NOW, &rec);
     osr_t_true("a resolved FAIL leaves no crash", !rec.crashed);
@@ -179,14 +183,15 @@ static void test_same_step_brake(void) {
     UvJRec recs[5];
     UvRecovery rec;
 
-    recs[0] = mk(UV_J_TRY,   0, -50, BOOT_PREV);
+    recs[0] = mk(UV_J_TRY, 0, -50, BOOT_PREV);
     recs[1] = mk(UV_J_CRASH, 0, -50, BOOT_PREV);
-    recs[2] = mk(UV_J_TRY,   0, -50, BOOT_PREV);
+    recs[2] = mk(UV_J_TRY, 0, -50, BOOT_PREV);
     recs[3] = mk(UV_J_CRASH, 0, -50, BOOT_PREV);
-    recs[4] = mk(UV_J_TRY,   0, -50, BOOT_PREV);   /* died a third time */
+    recs[4] = mk(UV_J_TRY, 0, -50, BOOT_PREV); /* died a third time */
 
     uv_journal_analyze(recs, 5, BOOT_NOW, &rec);
-    osr_t_eq_int("three strikes at one offset", rec.crashes_at_step, UV_BRAKE_SAME_STEP);
+    osr_t_eq_int("three strikes at one offset", rec.crashes_at_step,
+                 UV_BRAKE_SAME_STEP);
     osr_t_true("trips the brake", rec.brake);
     osr_t_true("with a reason", rec.brake_reason != NULL);
 }
@@ -199,11 +204,13 @@ static void test_different_steps_do_not_trip_same_step_brake(void) {
 
     recs[0] = mk(UV_J_CRASH, 0, -50, BOOT_PREV);
     recs[1] = mk(UV_J_CRASH, 0, -55, BOOT_PREV);
-    recs[2] = mk(UV_J_TRY,   0, -60, BOOT_PREV);
+    recs[2] = mk(UV_J_TRY, 0, -60, BOOT_PREV);
 
     uv_journal_analyze(recs, 3, BOOT_NOW, &rec);
-    osr_t_eq_int("only this offset's own crashes count", rec.crashes_at_step, 1);
-    osr_t_eq_int("but all of them count toward the total", rec.crashes_total, 3);
+    osr_t_eq_int("only this offset's own crashes count", rec.crashes_at_step,
+                 1);
+    osr_t_eq_int("but all of them count toward the total", rec.crashes_total,
+                 3);
     osr_t_true("three scattered crashes do not trip either brake", !rec.brake);
 }
 
@@ -230,8 +237,10 @@ static void test_reset_clears_pending_but_not_crash_history(void) {
     recs[5] = mk(UV_J_RESET, 0, 0, BOOT_NOW);
 
     uv_journal_analyze(recs, 6, BOOT_NOW, &rec);
-    osr_t_true("after a reset nothing is pending", !rec.crashed && !rec.interrupted);
-    osr_t_eq_int("but the crashes are still on the record", rec.crashes_total, 5);
+    osr_t_true("after a reset nothing is pending",
+               !rec.crashed && !rec.interrupted);
+    osr_t_eq_int("but the crashes are still on the record", rec.crashes_total,
+                 5);
     osr_t_true("so the brake stays on", rec.brake);
 }
 
@@ -267,13 +276,14 @@ static void test_append_and_load(void) {
 
     /* A missing journal is an empty history, not an error -- the very first
      * run has to work. */
-    osr_t_eq_int("load of a missing journal succeeds", uv_journal_load(&loaded, &n), UV_OK);
+    osr_t_eq_int("load of a missing journal succeeds",
+                 uv_journal_load(&loaded, &n), UV_OK);
     osr_t_eq_int("...with no records", (long)n, 0);
     free(loaded);
     loaded = NULL;
 
     a = mk(UV_J_TRY, 1, -25, BOOT_NOW);
-    b = mk(UV_J_OK,  1, -25, BOOT_NOW);
+    b = mk(UV_J_OK, 1, -25, BOOT_NOW);
     osr_t_eq_int("append TRY", uv_journal_append(&a), UV_OK);
     osr_t_eq_int("append OK", uv_journal_append(&b), UV_OK);
 
@@ -290,7 +300,8 @@ static void test_append_and_load(void) {
      * /var/lib/osr/undervolt and the first append must not fail on that. */
     str_init(&path);
     uv_journal_path(&path);
-    osr_t_true("journal file exists where the path says", file_exists(str_text(&path)));
+    osr_t_true("journal file exists where the path says",
+               file_exists(str_text(&path)));
 
     unlink(str_text(&path));
     rmdir(dir);
@@ -322,13 +333,15 @@ static void test_torn_tail_still_loads_the_rest(void) {
     if (f != NULL) {
         fputs("TRY amd-smu core 0 -10 coarse boot-previous 1700000000\n", f);
         fputs("OK amd-smu core 0 -10 coarse boot-previous 1700000001\n", f);
-        fputs("TRY amd-smu core 0 -20 coa", f);   /* power went out here */
+        fputs("TRY amd-smu core 0 -20 coa", f); /* power went out here */
         fclose(f);
     }
 
-    osr_t_eq_int("a torn journal still loads", uv_journal_load(&loaded, &n), UV_OK);
+    osr_t_eq_int("a torn journal still loads", uv_journal_load(&loaded, &n),
+                 UV_OK);
     osr_t_eq_int("keeping the complete records", (long)n, 2);
-    if (n == 2) osr_t_eq_int("and dropping the torn one", loaded[1].kind, UV_J_OK);
+    if (n == 2)
+        osr_t_eq_int("and dropping the torn one", loaded[1].kind, UV_J_OK);
     free(loaded);
 
     unlink(str_text(&path));

@@ -1,5 +1,6 @@
 /* modules/waylock.c -- waylock minimal screen locker + rice-owned config. ONE
- * copy, POSIX (was .../modules/waylock.sh). Alternative locker; available module.
+ * copy, POSIX (was .../modules/waylock.sh). Alternative locker; available
+ * module.
  *
  * Was modules/waylock.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.
@@ -20,8 +21,10 @@ int osrm_waylock(void) {
      * and a theme that ships none leaves the package default alone. */
     if (*osr_mod_theme_dir() != '\0') {
         str_initv(&src, &dst, (Str *)NULL);
-        str_addzz(&src, osr_mod_theme_dir(), "/config/waylock/waylock.toml", (const char *)NULL);
-        str_addzz(&dst, osr_mod_home(), "/.config/waylock/waylock.toml", (const char *)NULL);
+        str_addzz(&src, osr_mod_theme_dir(), "/config/waylock/waylock.toml",
+                  (const char *)NULL);
+        str_addzz(&dst, osr_mod_home(), "/.config/waylock/waylock.toml",
+                  (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
         str_freev(&src, &dst, (Str *)NULL);

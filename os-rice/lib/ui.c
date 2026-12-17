@@ -51,8 +51,8 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
-#define _DEFAULT_SOURCE 1
-#define _BSD_SOURCE 1
+#define _DEFAULT_SOURCE  1
+#define _BSD_SOURCE      1
 #define _DARWIN_C_SOURCE 1
 
 #include "common.h"
@@ -66,7 +66,7 @@
 #include <time.h>
 
 #define OSR_TAIL_LINES_DEFAULT 5
-#define OSR_SPIN_INTERVAL_NS 200000000L /* sh: `sleep 0.2` */
+#define OSR_SPIN_INTERVAL_NS   200000000L /* sh: `sleep 0.2` */
 
 /* ---------------------------------------------------------------------
  * the tail window
@@ -90,9 +90,15 @@ static char *read_tail(const char *path, long n, size_t *out_len) {
     if (n <= 0) return NULL;
     fp = fopen(path, "rb");
     if (fp == NULL) return NULL;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    if (fseek(fp, 0, SEEK_END) != 0) {
+        fclose(fp);
+        return NULL;
+    }
     size = ftell(fp);
-    if (size <= 0) { fclose(fp); return NULL; }
+    if (size <= 0) {
+        fclose(fp);
+        return NULL;
+    }
 
     for (;;) {
         long start;
@@ -102,8 +108,15 @@ static char *read_tail(const char *path, long n, size_t *out_len) {
 
         if (chunk > size) chunk = size;
         buf = (char *)realloc(buf, (size_t)chunk + 1);
-        if (buf == NULL) { fclose(fp); osr_die_oom(); }
-        if (fseek(fp, size - chunk, SEEK_SET) != 0) { free(buf); fclose(fp); return NULL; }
+        if (buf == NULL) {
+            fclose(fp);
+            osr_die_oom();
+        }
+        if (fseek(fp, size - chunk, SEEK_SET) != 0) {
+            free(buf);
+            fclose(fp);
+            return NULL;
+        }
         got = fread(buf, 1, (size_t)chunk, fp);
         buf[got] = '\0';
 
@@ -117,7 +130,10 @@ static char *read_tail(const char *path, long n, size_t *out_len) {
         while (i > 0) {
             if (buf[i - 1] == '\n') {
                 lines++;
-                if (lines == n) { start = i; break; }
+                if (lines == n) {
+                    start = i;
+                    break;
+                }
             }
             i--;
         }
@@ -150,15 +166,24 @@ static char *read_tail(const char *path, long n, size_t *out_len) {
  * state, while a CRLF log still keeps the text before the CR.
  */
 static void filter_line_bytes(Str *out, const char *b, size_t len) {
-    size_t line_start = out->len;   /* first byte of the line being built */
-    size_t w = out->len;            /* write position: <= out->len after a CR */
+    size_t line_start = out->len; /* first byte of the line being built */
+    size_t w = out->len;          /* write position: <= out->len after a CR */
     size_t i = 0;
     while (i < len) {
-        if (b[i] == '\r') { w = line_start; i++; continue; }
+        if (b[i] == '\r') {
+            w = line_start;
+            i++;
+            continue;
+        }
         if (b[i] == '\033' && i + 1 < len && b[i + 1] == '[') {
             size_t j = i + 2;
-            while (j < len && ((b[j] >= '0' && b[j] <= '9') || b[j] == ';' || b[j] == '?')) j++;
-            if (j < len && ((b[j] >= 'A' && b[j] <= 'Z') || (b[j] >= 'a' && b[j] <= 'z'))) {
+            while (
+                j < len
+                && ((b[j] >= '0' && b[j] <= '9') || b[j] == ';' || b[j] == '?'))
+                j++;
+            if (j < len
+                && ((b[j] >= 'A' && b[j] <= 'Z')
+                    || (b[j] >= 'a' && b[j] <= 'z'))) {
                 i = j + 1; /* whole escape dropped */
                 continue;
             }
@@ -172,7 +197,7 @@ static void filter_line_bytes(Str *out, const char *b, size_t len) {
             str_addc(out, '\n');
             line_start = w = out->len;
         } else if (w < out->len) {
-            out->p[w++] = b[i];     /* overwriting after a CR */
+            out->p[w++] = b[i]; /* overwriting after a CR */
         } else {
             str_addc(out, b[i]);
             w = out->len;
@@ -204,7 +229,8 @@ static void lines_free(Lines *l) {
  * terminal that wraps eagerly -- would make every later rewind one row short
  * and walk the block down the screen, leaving the old frames behind.
  */
-static void tail_window(Lines *out, const char *path, long tail_lines, long cols) {
+static void tail_window(Lines *out, const char *path, long tail_lines,
+                        long cols) {
     char *raw;
     size_t raw_len;
     Str filtered;
@@ -224,8 +250,12 @@ static void tail_window(Lines *out, const char *path, long tail_lines, long cols
     free(raw);
 
     /* trailing newlines: eaten by `$(...)` */
-    while (filtered.len > 0 && filtered.p[filtered.len - 1] == '\n') filtered.p[--filtered.len] = '\0';
-    if (filtered.len == 0) { str_free(&filtered); return; }
+    while (filtered.len > 0 && filtered.p[filtered.len - 1] == '\n')
+        filtered.p[--filtered.len] = '\0';
+    if (filtered.len == 0) {
+        str_free(&filtered);
+        return;
+    }
 
     count = 1;
     for (i = 0; i < filtered.len; i++) {
@@ -290,7 +320,8 @@ static void emit_cursor_up(Str *o, int n) {
  * (relative, never an absolute row -- a console that scrolled in between
  * must not desync us).
  */
-static int paint_block(Str *o, int painted, const char *log, const char *status_line) {
+static int paint_block(Str *o, int painted, const char *log,
+                       const char *status_line) {
     long tail_lines = env_long("OSR_TAIL_LINES", OSR_TAIL_LINES_DEFAULT);
     int drawn = 0;
 
@@ -351,7 +382,8 @@ static void cmd_vars(void) {
         printf("OSR_DIM='\\033[2m'\n");
         printf("OSR_NC='\\033[0m'\n");
     } else {
-        printf("OSR_RED='' OSR_GREEN='' OSR_YELLOW='' OSR_CYAN='' OSR_DIM='' OSR_NC=''\n");
+        printf(
+            "OSR_RED='' OSR_GREEN='' OSR_YELLOW='' OSR_CYAN='' OSR_DIM='' OSR_NC=''\n");
     }
     printf("OSR_COLS=%ld\n", term_cols());
 }
@@ -381,12 +413,11 @@ static void cmd_step_prefix(void) {
  * below are the shell's entry to exactly this.
  */
 
-int osr_ui_live(void) {
-    return isatty(1) && !env_is_set("OSR_VERBOSE");
-}
+int osr_ui_live(void) { return isatty(1) && !env_is_set("OSR_VERBOSE"); }
 
 /* paint_one -- one frame of the block, shared by both spin loops. */
-static int paint_one(int painted, int frame, const char *desc, const char *log_path) {
+static int paint_one(int painted, int frame, const char *desc,
+                     const char *log_path) {
     static const char frames[4] = { '|', '/', '-', '\\' };
     Str status;
     Str out;
@@ -438,7 +469,8 @@ static int spin_until_gone(pid_t pid, const char *desc, const char *log_path) {
     return painted;
 }
 
-int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path, int *exit_status) {
+int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path,
+                      int *exit_status) {
     int painted = 0;
     int frame = 0;
     int status = 0;
@@ -446,7 +478,7 @@ int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path, int *ex
     cursor_hide_if_tty();
     for (;;) {
         pid_t done = waitpid(pid, &status, WNOHANG);
-        if (done == pid || done < 0) break;      /* reaped here, not polled */
+        if (done == pid || done < 0) break; /* reaped here, not polled */
         painted = paint_one(painted, frame, desc, log_path);
         spin_sleep();
         frame++;
@@ -503,7 +535,8 @@ void osr_ui_append_log(const char *step_log) {
     free(buf);
 }
 
-static int cmd_spin(const char *pid_s, const char *desc, const char *log, const char *state_path) {
+static int cmd_spin(const char *pid_s, const char *desc, const char *log,
+                    const char *state_path) {
     /* The description stays raw here and is expanded by the `%b` in
      * emit_status_line -- exactly one expansion, as in sh. */
     int painted = spin_until_gone((pid_t)parse_int(pid_s), desc, log);
@@ -536,7 +569,8 @@ static int read_painted(const char *state_path) {
 
 /* cmd_result -- run_step's ending: compose the `[ok]`/`[!!] <desc>` line
  * the sh version built with printf, then collapse the block onto it. */
-static int cmd_result(const char *state_path, const char *status, const char *desc) {
+static int cmd_result(const char *state_path, const char *status,
+                      const char *desc) {
     /* Three outcomes, not two: try_step's step is one whose failure is a
      * degraded result rather than a broken run (an optional cross-check tool
      * that this distro does not package). Painting that `[!!]` in red taught
@@ -583,15 +617,31 @@ static int cmd_fail_tail(const char *n_s, const char *log) {
  * 509 bytes for a single string literal. */
 static int usage(void) {
     fputs("usage: osr ui <subcommand> [args]\n\n", stderr);
-    fputs("  vars                          shell assignments: OSR_RED..OSR_NC, OSR_COLS\n", stderr);
-    fputs("  step-prefix                   \"[NN/MM] \" from $OSR_STEP_N/$OSR_STEP_TOTAL\n", stderr);
-    fputs("  tty-mode                      exit 0 when the live window applies\n", stderr);
-    fputs("  cursor-hide | cursor-show     ANSI cursor visibility (TTY only)\n", stderr);
-    fputs("  paint <painted> <log> <status>   repaint the block; exit = rows painted\n", stderr);
-    fputs("  done <painted> <line>         erase the block, print one result line\n", stderr);
-    fputs("  spin <pid> <desc> <log> <state>  repaint until pid exits; rows -> <state>\n", stderr);
-    fputs("  result <state> ok|warn|fail <desc>  compose the result line and collapse\n", stderr);
-    fputs("  fail-tail <n> <log>           last n lines of <log> to stderr\n", stderr);
+    fputs(
+        "  vars                          shell assignments: OSR_RED..OSR_NC, OSR_COLS\n",
+        stderr);
+    fputs(
+        "  step-prefix                   \"[NN/MM] \" from $OSR_STEP_N/$OSR_STEP_TOTAL\n",
+        stderr);
+    fputs(
+        "  tty-mode                      exit 0 when the live window applies\n",
+        stderr);
+    fputs("  cursor-hide | cursor-show     ANSI cursor visibility (TTY only)\n",
+          stderr);
+    fputs(
+        "  paint <painted> <log> <status>   repaint the block; exit = rows painted\n",
+        stderr);
+    fputs(
+        "  done <painted> <line>         erase the block, print one result line\n",
+        stderr);
+    fputs(
+        "  spin <pid> <desc> <log> <state>  repaint until pid exits; rows -> <state>\n",
+        stderr);
+    fputs(
+        "  result <state> ok|warn|fail <desc>  compose the result line and collapse\n",
+        stderr);
+    fputs("  fail-tail <n> <log>           last n lines of <log> to stderr\n",
+          stderr);
     return 2;
 }
 
@@ -614,11 +664,17 @@ int osr_ui_main(int argc, char **argv) {
         return (isatty(1) && !env_is_set("OSR_VERBOSE")) ? 0 : 1;
     }
     if (strcmp(cmd, "cursor-hide") == 0) {
-        if (isatty(1)) { fputs("\033[?25l", stdout); fflush(stdout); }
+        if (isatty(1)) {
+            fputs("\033[?25l", stdout);
+            fflush(stdout);
+        }
         return 0;
     }
     if (strcmp(cmd, "cursor-show") == 0) {
-        if (isatty(1)) { fputs("\033[?25h", stdout); fflush(stdout); }
+        if (isatty(1)) {
+            fputs("\033[?25h", stdout);
+            fflush(stdout);
+        }
         return 0;
     }
     if (strcmp(cmd, "paint") == 0 && argc == 5) {
@@ -688,7 +744,8 @@ int osr_ui_main(int argc, char **argv) {
 /* stream_is_console -- can this handle be repainted at all? A pipe or a file
  * has no cursor to move, which is ui.sh's `[ -t 1 ]` for this block. */
 static int stream_is_console(HANDLE h) {
-    return h != NULL && h != INVALID_HANDLE_VALUE && GetFileType(h) == FILE_TYPE_CHAR;
+    return h != NULL && h != INVALID_HANDLE_VALUE
+           && GetFileType(h) == FILE_TYPE_CHAR;
 }
 
 /* step_temp_log_path -- a per-run scratch file the child process's stdout
@@ -701,13 +758,20 @@ static void step_temp_log_path(char *out, unsigned long out_sz) {
     unsigned long dir_len;
     unsigned long need;
 
-    if (n == 0 || n >= sizeof(dir)) { if (out_sz > 0) out[0] = '\0'; return; }
+    if (n == 0 || n >= sizeof(dir)) {
+        if (out_sz > 0) out[0] = '\0';
+        return;
+    }
 
     dir_len = (unsigned long)strlen(dir);
     need = dir_len + (unsigned long)strlen("osr-step-XXXXXXXX.log");
-    if (need >= out_sz) { if (out_sz > 0) out[0] = '\0'; return; }
+    if (need >= out_sz) {
+        if (out_sz > 0) out[0] = '\0';
+        return;
+    }
 
-    sprintf(out, "%sosr-step-%lu.log", dir, (unsigned long)GetCurrentProcessId());
+    sprintf(out, "%sosr-step-%lu.log", dir,
+            (unsigned long)GetCurrentProcessId());
 }
 
 /* step_read_tail -- last (up to) OSR_STEP_TAIL_LINES lines currently in
@@ -716,7 +780,9 @@ static void step_temp_log_path(char *out, unsigned long out_sz) {
  * approximation of `tail -n 5`, not byte-exact, which is fine since this
  * is a cosmetic preview: the full log still lands on disk regardless.
  */
-static unsigned long step_read_tail(const char *path, char lines[][OSR_STEP_LINE_LEN], unsigned long max_lines) {
+static unsigned long step_read_tail(const char *path,
+                                    char lines[][OSR_STEP_LINE_LEN],
+                                    unsigned long max_lines) {
     FILE *fp;
     long size;
     static char buf[4096];
@@ -730,8 +796,10 @@ static unsigned long step_read_tail(const char *path, char lines[][OSR_STEP_LINE
     if (fp == NULL) return 0;
     fseek(fp, 0, SEEK_END);
     size = ftell(fp);
-    if (size > (long)sizeof(buf) - 1) fseek(fp, -(long)(sizeof(buf) - 1), SEEK_END);
-    else fseek(fp, 0, SEEK_SET);
+    if (size > (long)sizeof(buf) - 1)
+        fseek(fp, -(long)(sizeof(buf) - 1), SEEK_END);
+    else
+        fseek(fp, 0, SEEK_SET);
     n = fread(buf, 1, sizeof(buf) - 1, fp);
     fclose(fp);
     buf[n] = '\0';
@@ -745,7 +813,8 @@ static unsigned long step_read_tail(const char *path, char lines[][OSR_STEP_LINE
             line_start = p + 1;
         }
     }
-    if (*line_start != '\0' && total < OSR_STEP_MAX_LINES) line_starts[total++] = line_start;
+    if (*line_start != '\0' && total < OSR_STEP_MAX_LINES)
+        line_starts[total++] = line_start;
 
     start = (total > max_lines) ? (total - max_lines) : 0;
     count = 0;
@@ -775,7 +844,10 @@ static void step_write_line(HANDLE h, const char *text, WORD color) {
     unsigned long len;
     unsigned long cols;
 
-    if (!GetConsoleScreenBufferInfo(h, &csbi)) { printf("%s\n", text); return; }
+    if (!GetConsoleScreenBufferInfo(h, &csbi)) {
+        printf("%s\n", text);
+        return;
+    }
     pos.X = 0;
     pos.Y = csbi.dwCursorPosition.Y;
     cols = (unsigned long)csbi.dwSize.X;
@@ -804,7 +876,8 @@ static void step_write_line(HANDLE h, const char *text, WORD color) {
  * the last paint can't desync this one (the same reason ui.sh's own
  * `\033[%dA` is relative, not absolute).
  */
-static void step_paint(HANDLE h, const char *log_path, int *painted, const char *status_line) {
+static void step_paint(HANDLE h, const char *log_path, int *painted,
+                       const char *status_line) {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     char tail[OSR_STEP_TAIL_LINES][OSR_STEP_LINE_LEN];
     unsigned long tail_count;
@@ -823,10 +896,13 @@ static void step_paint(HANDLE h, const char *log_path, int *painted, const char 
     tail_count = step_read_tail(log_path, tail, OSR_STEP_TAIL_LINES);
     drawn = 0;
     for (i = 0; i < tail_count; i++) {
-        step_write_line(h, tail[i], FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
+        step_write_line(h, tail[i],
+                        FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
         drawn++;
     }
-    step_write_line(h, status_line, FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY);
+    step_write_line(h, status_line,
+                    FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE
+                        | FOREGROUND_INTENSITY);
     drawn++;
 
     *painted = drawn;
@@ -849,7 +925,8 @@ static void step_erase(HANDLE h, int painted) {
     SetConsoleCursorPosition(h, pos);
 
     for (i = 0; i < painted; i++) {
-        step_write_line(h, "", FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
+        step_write_line(h, "",
+                        FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
     }
 
     if (!GetConsoleScreenBufferInfo(h, &csbi)) return;
@@ -870,7 +947,8 @@ static int run_step_plain(const char *desc, const char *cmd) {
 }
 
 /* run_step_tty -- the live spinner path: TTY attached, OSR_VERBOSE unset. */
-static int run_step_tty(HANDLE h, const char *desc, const char *cmd, char *log_path) {
+static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
+                        char *log_path) {
     static const char frames[4] = { '|', '/', '-', '\\' };
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
@@ -884,14 +962,15 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd, char *log_p
     char status[OSR_STEP_LINE_LEN];
     char cmdline[1024];
 
-    if (strlen("cmd /c ") + strlen(cmd) >= sizeof(cmdline)) return run_step_plain(desc, cmd);
+    if (strlen("cmd /c ") + strlen(cmd) >= sizeof(cmdline))
+        return run_step_plain(desc, cmd);
 
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = NULL;
     sa.bInheritHandle = TRUE;
 
     log_handle = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ, &sa,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (log_handle == INVALID_HANDLE_VALUE) return run_step_plain(desc, cmd);
 
     memset(&si, 0, sizeof(si));
@@ -907,7 +986,8 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd, char *log_p
     sprintf(cmdline, "cmd /c %s", cmd);
 
     memset(&pi, 0, sizeof(pi));
-    if (!CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+    if (!CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si,
+                        &pi)) {
         CloseHandle(log_handle);
         return run_step_plain(desc, cmd);
     }
@@ -937,11 +1017,14 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd, char *log_p
     step_erase(h, painted);
     {
         char result[OSR_STEP_LINE_LEN];
-        if (exit_code == 0) sprintf(result, "%-*s%s", OSR_TAG_WIDTH, "[ok]", desc);
-        else sprintf(result, "%-*s%s", OSR_TAG_WIDTH, "[!!]", desc);
-        step_write_line(h, result, exit_code == 0
-            ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
-            : (FOREGROUND_RED | FOREGROUND_INTENSITY));
+        if (exit_code == 0)
+            sprintf(result, "%-*s%s", OSR_TAG_WIDTH, "[ok]", desc);
+        else
+            sprintf(result, "%-*s%s", OSR_TAG_WIDTH, "[!!]", desc);
+        step_write_line(h, result,
+                        exit_code == 0
+                            ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
+                            : (FOREGROUND_RED | FOREGROUND_INTENSITY));
     }
 
     if (cursor_was_visible) {
@@ -951,7 +1034,8 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd, char *log_p
 
     if (exit_code != 0) {
         char tail[OSR_STEP_TAIL_LINES][OSR_STEP_LINE_LEN];
-        unsigned long tail_count = step_read_tail(log_path, tail, OSR_STEP_TAIL_LINES);
+        unsigned long tail_count =
+            step_read_tail(log_path, tail, OSR_STEP_TAIL_LINES);
         unsigned long i;
         for (i = 0; i < tail_count; i++) fprintf(stderr, "%s\n", tail[i]);
     }
@@ -981,7 +1065,9 @@ int osr_run_step_cmd(const char *desc, const char *cmd) {
 int osr_ui_main(int argc, char **argv) {
     (void)argc;
     (void)argv;
-    fputs("osr ui: the step window is driven in process here, not from a shell\n", stderr);
+    fputs(
+        "osr ui: the step window is driven in process here, not from a shell\n",
+        stderr);
     return 2;
 }
 

@@ -44,7 +44,10 @@ int osrm_pwsh(void) {
     str_init(&profile);
     {
         char *cmd[6];
-        cmd[0] = argv[0]; cmd[1] = argv[1]; cmd[2] = argv[2]; cmd[3] = argv[3];
+        cmd[0] = argv[0];
+        cmd[1] = argv[1];
+        cmd[2] = argv[2];
+        cmd[3] = argv[3];
         cmd[4] = (char *)"$PROFILE.CurrentUserCurrentHost";
         cmd[5] = NULL;
         if (!osr_run_capture(cmd, &profile)) profile.len = 0;
@@ -53,14 +56,16 @@ int osrm_pwsh(void) {
     str_trim_trailing(&profile, '\r');
 
     if (profile.len == 0) {
-        osr_warnf("pwsh: could not ask pwsh for its own profile path; is pwsh installed?");
+        osr_warnf(
+            "pwsh: could not ask pwsh for its own profile path; is pwsh installed?");
         str_free(&profile);
         return 0;
     }
 
     str_init(&src);
-    str_addzz(&src, osr_mod_dotfiles(), "/PowerShell7-profile/Microsoft.PowerShell_profile.ps1",
-        (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(),
+              "/PowerShell7-profile/Microsoft.PowerShell_profile.ps1",
+              (const char *)NULL);
     ok = osr_install_layer(str_text(&src), str_text(&profile)) && ok;
     if (ok) osr_successf("pwsh: profile installed -> %s", str_text(&profile));
 
@@ -73,7 +78,8 @@ int osrm_pwsh(void) {
 /* PowerShell 7 does run on Linux, and a rice could install it -- but nothing
  * in this tree's shell layers reads a pwsh profile, so installing one would
  * paint a shell nobody here uses. An empty branch, not a stub with a warning:
- * the module has no row in lib/modules.c on this side, so it is never reached. */
+ * the module has no row in lib/modules.c on this side, so it is never reached.
+ */
 int osrm_pwsh(void) { return 0; }
 
 #endif /* _WIN32 */

@@ -1,14 +1,14 @@
-# i3-rosemary — a full i3/X11 desktop in a muted rose dark palette.
+# i3-rosemary - a full i3/X11 desktop in a muted rose dark palette.
 # Colors and layout are derived from github.com/dcindallas/dots-new (Base16
 # Twilight bases + that setup's pink rofi accent), pulled toward rose/muted.
 #
 # One line per module; manifest order IS the dependency graph (§4):
 #   xorg -> i3 -> compositor -> bar/launcher/notify -> glue -> theming -> apps
 # The glue block (§3 of i3-sugg) is the difference between "i3 starts" and
-# "every app behaves" — do not reorder it below the applications.
+# "every app behaves" - do not reorder it below the applications.
 #
 # Validated against the real package indexes of both targets: the Void (xbps)
-# repodata — see ../../i3-void-packages.md for the component -> package writeup —
+# repodata - see ../../i3-void-packages.md for the component -> package writeup -
 # and the Debian/Ubuntu binary indexes for bullseye, bookworm, trixie, jammy and
 # noble. Nothing in the modules is distro-specific; every difference between the
 # two lives in lib/pkgmap/{xbps,apt}.map, which is the whole point of §1.
@@ -16,7 +16,7 @@
 # Where apt cannot give a component at all, the map says so rather than guessing:
 # betterlockscreen and autotiling are built by lib/build.sh, xcolor/ouch/xidlehook
 # come through cargo: (which is why `rust` is listed before them), and the handful
-# that have no route anywhere — rofimoji, libinput-gestures, keyd before trixie —
+# that have no route anywhere - rofimoji, libinput-gestures, keyd before trixie -
 # are skipped with an empty RHS and a comment naming what is lost. Adding a third
 # manager is filling in pacman.map/dnf.map, not touching a module.
 
@@ -79,7 +79,7 @@ keyring
 thumbnails
 codecs
 
-# --- theming (i3 has no settings daemon — nothing applies a theme without it) --
+# --- theming (i3 has no settings daemon - nothing applies a theme without it) --
 theming
 
 # --- audio / hardware ----------------------------------------------------------

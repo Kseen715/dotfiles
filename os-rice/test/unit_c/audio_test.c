@@ -49,7 +49,8 @@ int main(void) {
 
     /* pacman is the one stub with behaviour: `-Q <pkg>` is the "is it
      * installed" probe, and which packages answer yes is the scenario. */
-    osr_sb_stub_body(&sb, "pacman",
+    osr_sb_stub_body(
+        &sb, "pacman",
         "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n"
         "if [ \"$1\" = \"-Q\" ] || [ \"$1\" = \"-Qq\" ]; then\n"
         "  case \" $INSTALLED \" in *\" $2 \"*) exit 0 ;; *) exit 1 ;; esac\n"
@@ -58,7 +59,7 @@ int main(void) {
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
 
     /* ================================================================
      * 1. The swap, in both directions
@@ -71,37 +72,42 @@ int main(void) {
             "pulseaudio-lirc pulseaudio-rtp jack2 jack2-dbus");
     run("pipewire", "pacman");
     osr_assert_log(&sb, "pacman -R --noconfirm",
-        "pipewire: the rival stack is removed");
+                   "pipewire: the rival stack is removed");
     osr_assert_log(&sb, "pulseaudio",
-        "pipewire: and PulseAudio is named in the removal");
-    osr_assert_log(&sb, "jack2",
+                   "pipewire: and PulseAudio is named in the removal");
+    osr_assert_log(
+        &sb, "jack2",
         "pipewire: JACK too -- pipewire-jack takes over those device names");
     osr_assert_log(&sb, "pacman -S --needed --noconfirm",
-        "pipewire: then its own stack is installed");
-    osr_assert_log(&sb, "pipewire-pulse",
+                   "pipewire: then its own stack is installed");
+    osr_assert_log(
+        &sb, "pipewire-pulse",
         "pipewire: including the PulseAudio shim, which is what makes existing "
         "applications keep working");
-    osr_assert_log(&sb, "wireplumber",
+    osr_assert_log(
+        &sb, "wireplumber",
         "pipewire: and a session manager, without which nothing routes");
 
     box_has("pipewire-pulse pipewire-jack pipewire-alsa pipewire-audio "
             "wireplumber pipewire");
     run("pulseaudio", "pacman");
     osr_assert_log(&sb, "pipewire-pulse",
-        "pulseaudio: the PipeWire shims are removed");
+                   "pulseaudio: the PipeWire shims are removed");
     osr_assert_log(&sb, "wireplumber",
-        "pulseaudio: the session manager goes with them");
+                   "pulseaudio: the session manager goes with them");
     osr_assert_log(&sb, "pacman -S --needed --noconfirm",
-        "pulseaudio: then its own stack is installed");
+                   "pulseaudio: then its own stack is installed");
 
     /* The core `pipewire` package must survive. It is not part of the audio
      * conflict -- xdg-desktop-portal-wlr depends on it for screen capture --
      * and removing it alongside the shims breaks screen sharing on a box whose
      * owner only asked to go back to PulseAudio. */
-    osr_refute_log(&sb, "pacman -R --noconfirm pipewire ",
+    osr_refute_log(
+        &sb, "pacman -R --noconfirm pipewire ",
         "pulseaudio: the pipewire CORE package is kept -- the portals need it "
         "for screen sharing");
-    osr_refute_log(&sb, " pipewire\n",
+    osr_refute_log(
+        &sb, " pipewire\n",
         "pulseaudio: and it is not the last name in the removal list either");
 
     /* ================================================================
@@ -111,7 +117,8 @@ int main(void) {
     osr_sb_env(&sb, "OSR_DISTRO", "ubuntu");
     osr_sb_env(&sb, "OSR_ID_LIKE", "debian");
     run("pipewire", "apt");
-    osr_assert_log_empty(&sb,
+    osr_assert_log_empty(
+        &sb,
         "pipewire: off pacman the module is a complete no-op -- every other "
         "distro resolves this conflict in packaging");
     run("pulseaudio", "apt");
@@ -131,7 +138,8 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "pkg", "remove", "pulseaudio", "jack2-dbus",
                     (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "pacman -Q pulseaudio\n"
         "pacman -Q jack2-dbus\n"
         "sudo pacman -R --noconfirm pulseaudio\n"

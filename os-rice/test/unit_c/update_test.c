@@ -39,12 +39,15 @@ static int update(const char *root_rel, const char *flag) {
 
 int main(void) {
     osr_sb_init(&sb);
-    osr_sb_stub_body(&sb, "git", "printf 'git %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
-    osr_sb_stub_body(&sb, "install", "printf 'install %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "git",
+                     "printf 'git %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "install",
+                     "printf 'install %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     /* The compiler is only ever asked for one thing here -- bootstrap nob --
      * and the build step runs what it produced, so the stub has to leave a
      * runnable file behind or the next step fails for the wrong reason. */
-    osr_sb_stub_body(&sb, "cc",
+    osr_sb_stub_body(
+        &sb, "cc",
         "printf 'cc %s\\n' \"$*\" >>\"$LOG\"\n"
         "[ \"$1\" = \"-o\" ] || exit 0\n"
         "printf '#!/bin/sh\\nprintf \"nob %%s\\\\n\" \"$*\" >>\"$LOG\"\\n' >\"$2\"\n"
@@ -60,10 +63,12 @@ int main(void) {
      * ================================================================ */
     checkout("tree");
     update("tree", (const char *)NULL);
-    osr_assert_log_empty(&sb,
+    osr_assert_log_empty(
+        &sb,
         "a checkout does not reach the network for a binary that its own next "
         "command would overwrite");
-    osr_assert_err(&sb, "--src",
+    osr_assert_err(
+        &sb, "--src",
         "and it says which route does work, rather than only that this one "
         "does not");
 
@@ -75,12 +80,15 @@ int main(void) {
      * where discarding their work is not.
      * ================================================================ */
     update("tree", "--src");
-    osr_assert_log(&sb, "git -C ROOT pull --ff-only",
+    osr_assert_log(
+        &sb, "git -C ROOT pull --ff-only",
         "the checkout is fast-forwarded, never reset -- os-rice does not own "
         "the tree it was built from");
-    osr_assert_log(&sb, "cc -o ROOT/tree/build/nob ROOT/tree/nob.c",
+    osr_assert_log(
+        &sb, "cc -o ROOT/tree/build/nob ROOT/tree/nob.c",
         "nob.c is the build system, so it is bootstrapped before it is used");
-    osr_assert_log(&sb, "nob static",
+    osr_assert_log(
+        &sb, "nob static",
         "and the binary is rebuilt by nob, the same way every other build in "
         "this tree happens");
 

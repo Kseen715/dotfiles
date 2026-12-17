@@ -35,9 +35,8 @@ static OsrSandbox sb;
  * module downstream inherits the facts. A test driving one module on its own
  * has to do that threading itself, and this is it. */
 static void publish_gpu_facts(void) {
-    static const char *const vars[] = {
-        "OSR_GPU_VENDOR", "OSR_GPU_DEVICES", "OSR_GPU_COUNT", NULL
-    };
+    static const char *const vars[] = { "OSR_GPU_VENDOR", "OSR_GPU_DEVICES",
+                                        "OSR_GPU_COUNT", NULL };
     const char *out;
     int i;
 
@@ -99,16 +98,16 @@ int main(void) {
     /* Nothing is installed, so every scenario takes the install path rather
      * than an idempotency skip; the install itself only logs. */
     osr_sb_stub_body(&sb, "pacman",
-        "[ \"$1\" = \"-Q\" ] && exit 1\n"
-        "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "[ \"$1\" = \"-Q\" ] && exit 1\n"
+                     "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     /* The legacy NVIDIA branches are aur: rows, which run as the user through
      * the helper rather than through sudo -- so the helper logs for itself. */
     osr_sb_stub_body(&sb, "paru",
-        "printf 'paru %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'paru %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
 
     /* ================================================================
      * 1. NVIDIA -- six branches, each for a disjoint set of generations
@@ -124,7 +123,7 @@ int main(void) {
     gpu("GP104 [GeForce GTX 1080]", "NVIDIA Corporation");
     installs("nvidia-570xx-dkms", "Pascal gets the 570xx branch");
     skips("nvidia-open-dkms",
-        "Pascal never gets the open driver -- it has no GSP to run it on");
+          "Pascal never gets the open driver -- it has no GSP to run it on");
 
     gpu("GM204 [GeForce GTX 970]", "NVIDIA Corporation");
     installs("nvidia-570xx-dkms", "Maxwell gets the 570xx branch");
@@ -135,13 +134,14 @@ int main(void) {
     gpu("GF114 [GeForce GTX 560 Ti]", "NVIDIA Corporation");
     installs("nvidia-390xx-dkms", "Fermi gets the 390xx branch");
     skips("vulkan-icd-loader",
-        "Fermi gets no Vulkan -- the 390xx branch never supported it");
+          "Fermi gets no Vulkan -- the 390xx branch never supported it");
 
     gpu("G92 [GeForce 9800 GT]", "NVIDIA Corporation");
     installs("nvidia-340xx-dkms", "Tesla gets the 340xx branch");
 
     gpu("NV43 [GeForce 6600 GT]", "NVIDIA Corporation");
-    installs("xf86-video-nouveau",
+    installs(
+        "xf86-video-nouveau",
         "Curie is older than every proprietary branch and falls back to nouveau");
 
     /* A card newer than the installed lspci's device database reads as an
@@ -150,19 +150,20 @@ int main(void) {
      * hardware it does not know at least might. */
     gpu("Device 2c05", "NVIDIA Corporation");
     installs("nvidia-open-dkms",
-        "an NVIDIA chip lspci cannot name defaults to the current driver, "
-        "never to a legacy branch");
+             "an NVIDIA chip lspci cannot name defaults to the current driver, "
+             "never to a legacy branch");
 
     /* ================================================================
      * 2. AMD -- amdgpu, GCN 1-2, TeraScale, r300, amber
      * ================================================================ */
-    gpu("Navi 22 [Radeon RX 6700 XT]", "Advanced Micro Devices, Inc. [AMD/ATI]");
+    gpu("Navi 22 [Radeon RX 6700 XT]",
+        "Advanced Micro Devices, Inc. [AMD/ATI]");
     installs("vulkan-radeon", "Navi gets RADV");
     installs("xf86-video-amdgpu", "Navi gets the amdgpu DDX");
 
     gpu("TAHITI [Radeon HD 7970]", "Advanced Micro Devices, Inc. [AMD/ATI]");
     installs("xf86-video-ati",
-        "GCN1 also gets the radeon DDX, which is its kernel default");
+             "GCN1 also gets the radeon DDX, which is its kernel default");
     installs("vulkan-radeon", "GCN1 is still new enough for RADV");
 
     gpu("CAYMAN [Radeon HD 6970]", "Advanced Micro Devices, Inc. [AMD/ATI]");
@@ -176,12 +177,14 @@ int main(void) {
     gpu("Whistler [Radeon HD 6730M/6770M/7690M XT]",
         "Advanced Micro Devices, Inc. [AMD/ATI]");
     installs("xf86-video-ati",
-        "a TeraScale MOBILE board codename is recognised as TeraScale");
-    skips("vulkan-radeon",
+             "a TeraScale MOBILE board codename is recognised as TeraScale");
+    skips(
+        "vulkan-radeon",
         "and so it gets no Vulkan either -- the mobile names are the ones that "
         "used to fall through to the GCN branch");
 
-    gpu("Park [Mobility Radeon HD 5430]", "Advanced Micro Devices, Inc. [AMD/ATI]");
+    gpu("Park [Mobility Radeon HD 5430]",
+        "Advanced Micro Devices, Inc. [AMD/ATI]");
     skips("vulkan-radeon", "an Evergreen mobile codename gets no Vulkan");
 
     gpu("RV370 [Radeon X600]", "Advanced Micro Devices, Inc. [AMD/ATI]");
@@ -189,7 +192,8 @@ int main(void) {
     skips("mesa-amber", "the r300 era is not old enough for amber");
 
     gpu("RV200 [Radeon 7500]", "Advanced Micro Devices, Inc. [AMD/ATI]");
-    installs("mesa-amber",
+    installs(
+        "mesa-amber",
         "R100/R200 gets mesa-amber, the branch that kept the classic drivers");
 
     /* ================================================================
@@ -214,11 +218,13 @@ int main(void) {
     gpu("Alder Lake-P GT2 [Iris Xe Graphics]", "Intel Corporation");
     installs("vulkan-intel", "modern Intel gets ANV");
     installs("intel-media-driver", "modern Intel gets the iHD VA-API driver");
-    installs("intel-compute-runtime", "modern Intel gets the NEO OpenCL runtime");
+    installs("intel-compute-runtime",
+             "modern Intel gets the NEO OpenCL runtime");
     installs("nvtop", "modern Intel gets a GPU load monitor");
     installs("setcap cap_perfmon+ep",
-        "and intel_gpu_top may read the PMU without root");
-    osr_assert_tree_is(&sb, "pacman-hooks",
+             "and intel_gpu_top may read the PMU without root");
+    osr_assert_tree_is(
+        &sb, "pacman-hooks",
         "pacman-hooks\n"
         "pacman-hooks/99-osr-setcap-intel_gpu_top.hook\n",
         "a package hook reapplies it -- an upgrade of intel-gpu-tools replaces "
@@ -228,13 +234,14 @@ int main(void) {
     gpu("3rd Gen Core processor Graphics Controller", "Intel Corporation");
     installs("libva-intel-driver", "Ivy Bridge gets the i965 VA-API driver");
     skips("intel-compute-runtime",
-        "Ivy Bridge does not get NEO -- that OpenCL runtime starts at gen8");
+          "Ivy Bridge does not get NEO -- that OpenCL runtime starts at gen8");
     skips("intel-media-driver",
-        "Ivy Bridge does not get iHD -- that driver starts at Broadwell");
+          "Ivy Bridge does not get iHD -- that driver starts at Broadwell");
 
     gpu("82945G/GZ Integrated Graphics Controller", "Intel Corporation");
     installs("mesa-amber", "gen3 Intel gets mesa-amber");
-    skips("setcap", "gen3 Intel has no engine busy counters to grant access to");
+    skips("setcap",
+          "gen3 Intel has no engine busy counters to grant access to");
 
     /* ================================================================
      * 4. Virtual GPUs
@@ -251,7 +258,8 @@ int main(void) {
      * Serving only the first would leave the machine with a working iGPU and
      * an unusable dGPU, or the reverse, with nothing saying which.
      * ================================================================ */
-    osr_sb_stub_body(&sb, "lspci",
+    osr_sb_stub_body(
+        &sb, "lspci",
         "cat <<'EOF'\n"
         "00:02.0 \"VGA compatible controller\" \"Intel Corporation\" "
         "\"Raptor Lake-S GT1 [UHD Graphics 770]\" -r04 \"Sub\" \"Device 1\"\n"
@@ -262,7 +270,8 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "module", "run", "gpu-drivers", (const char *)NULL);
     installs("vulkan-intel", "a hybrid laptop's Intel iGPU is served");
-    installs("nvidia-open-dkms", "and its NVIDIA dGPU is served in the same run");
+    installs("nvidia-open-dkms",
+             "and its NVIDIA dGPU is served in the same run");
 
     /* ================================================================
      * 6. Off Arch
@@ -278,7 +287,8 @@ int main(void) {
     osr_sb_env(&sb, "OSR_CODENAME", "noble");
     osr_sb_env(&sb, "OSR_VERSION_ID", "24.04");
     gpu("Navi 33 [Radeon RX 7600]", "Advanced Micro Devices, Inc. [AMD/ATI]");
-    installs("mesa-vulkan-drivers",
+    installs(
+        "mesa-vulkan-drivers",
         "off Arch the module still runs, and the pkgmap turns the Arch name "
         "for RADV into the Debian one");
 

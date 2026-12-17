@@ -21,8 +21,10 @@ int osrm_swaylock(void) {
      * and a theme that ships none leaves the package default alone. */
     if (*osr_mod_theme_dir() != '\0') {
         str_initv(&src, &dst, (Str *)NULL);
-        str_addzz(&src, osr_mod_theme_dir(), "/config/swaylock/config", (const char *)NULL);
-        str_addzz(&dst, osr_mod_home(), "/.config/swaylock/config", (const char *)NULL);
+        str_addzz(&src, osr_mod_theme_dir(), "/config/swaylock/config",
+                  (const char *)NULL);
+        str_addzz(&dst, osr_mod_home(), "/.config/swaylock/config",
+                  (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
         str_freev(&src, &dst, (Str *)NULL);

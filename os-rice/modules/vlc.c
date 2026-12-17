@@ -1,5 +1,6 @@
 /* modules/vlc.c -- VLC. The "plays anything, including the broken file" player;
- * modules/celluloid.sh (mpv front-end) is the lighter one and they coexist fine.
+ * modules/celluloid.sh (mpv front-end) is the lighter one and they coexist
+ * fine.
  *
  * VLC's Qt interface follows QT_QPA_PLATFORMTHEME (modules/theming.sh sets the
  * rice's Qt palette), so it inherits the desktop colors without a skin. Its own

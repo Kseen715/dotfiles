@@ -34,8 +34,9 @@ static int group_exists(const char *group) {
         Line line;
         size_t glen = strlen(group);
         while (!found && next_line(buf, len, &pos, &line)) {
-            if (line.len > glen && strncmp(line.start, group, glen) == 0 &&
-                line.start[glen] == ':') found = 1;
+            if (line.len > glen && strncmp(line.start, group, glen) == 0
+                && line.start[glen] == ':')
+                found = 1;
         }
     }
     free(buf);
@@ -60,7 +61,9 @@ static int in_group(const char *user, const char *group) {
             while (*p != '\0' && !found) {
                 const char *start = p;
                 while (*p != '\0' && !is_space(*p)) p++;
-                if ((size_t)(p - start) == glen && strncmp(start, group, glen) == 0) found = 1;
+                if ((size_t)(p - start) == glen
+                    && strncmp(start, group, glen) == 0)
+                    found = 1;
                 while (*p != '\0' && is_space(*p)) p++;
             }
         }
@@ -82,10 +85,14 @@ int osrm_docker(void) {
      * groupadd/usermod vs busybox's addgroup), so dispatch on what exists. */
     if (!group_exists("docker")) {
         if (osr_have_cmd("groupadd")) {
-            argv[0] = (char *)"groupadd"; argv[1] = (char *)"docker"; argv[2] = NULL;
+            argv[0] = (char *)"groupadd";
+            argv[1] = (char *)"docker";
+            argv[2] = NULL;
             osr_run_step_root("Creating docker group", argv);
         } else if (osr_have_cmd("addgroup")) {
-            argv[0] = (char *)"addgroup"; argv[1] = (char *)"docker"; argv[2] = NULL;
+            argv[0] = (char *)"addgroup";
+            argv[1] = (char *)"docker";
+            argv[2] = NULL;
             osr_run_step_root("Creating docker group", argv);
         }
     }
@@ -95,20 +102,29 @@ int osrm_docker(void) {
         } else if (osr_have_cmd("usermod")) {
             Str desc;
             str_init(&desc);
-            str_addzz(&desc, "Adding ", user, " to docker group", (const char *)NULL);
-            argv[0] = (char *)"usermod"; argv[1] = (char *)"-aG";
-            argv[2] = (char *)"docker"; argv[3] = (char *)user; argv[4] = NULL;
+            str_addzz(&desc, "Adding ", user, " to docker group",
+                      (const char *)NULL);
+            argv[0] = (char *)"usermod";
+            argv[1] = (char *)"-aG";
+            argv[2] = (char *)"docker";
+            argv[3] = (char *)user;
+            argv[4] = NULL;
             osr_run_step_root(str_text(&desc), argv);
-            osr_warnf("docker group change takes effect on next login (or run: newgrp docker)");
+            osr_warnf(
+                "docker group change takes effect on next login (or run: newgrp docker)");
             str_free(&desc);
         } else if (osr_have_cmd("addgroup")) {
             Str desc;
             str_init(&desc);
-            str_addzz(&desc, "Adding ", user, " to docker group", (const char *)NULL);
-            argv[0] = (char *)"addgroup"; argv[1] = (char *)user;
-            argv[2] = (char *)"docker"; argv[3] = NULL;
+            str_addzz(&desc, "Adding ", user, " to docker group",
+                      (const char *)NULL);
+            argv[0] = (char *)"addgroup";
+            argv[1] = (char *)user;
+            argv[2] = (char *)"docker";
+            argv[3] = NULL;
             osr_run_step_root(str_text(&desc), argv);
-            osr_warnf("docker group change takes effect on next login (or run: newgrp docker)");
+            osr_warnf(
+                "docker group change takes effect on next login (or run: newgrp docker)");
             str_free(&desc);
         }
     }

@@ -4,7 +4,7 @@
  *
  * Policy is deliberately conservative and set only on a fresh install: deny
  * inbound, allow outbound. Rewriting an existing ruleset on every rerun would
- * silently undo whatever the machine's owner opened (§2 — never override user
+ * silently undo whatever the machine's owner opened (§2 - never override user
  * state). The firewall is enabled, but that is the only mutation on a rerun.
  *
  * Note: this closes mDNS (5353/udp) and KDE Connect (1714-1764) by default. The
@@ -30,7 +30,9 @@ int osrm_ufw(void) {
         int active;
 
         str_init(&status);
-        argv[0] = (char *)"ufw"; argv[1] = (char *)"status"; argv[2] = NULL;
+        argv[0] = (char *)"ufw";
+        argv[1] = (char *)"status";
+        argv[2] = NULL;
         (void)osr_run_root_capture(argv, &status);
         active = strstr(str_text(&status), "Status: active") != NULL;
         str_free(&status);
@@ -41,16 +43,24 @@ int osrm_ufw(void) {
             osr_info("ufw already active - leaving the existing ruleset alone");
         } else {
             osr_info("setting the default ufw policy (deny in, allow out)");
-            argv[0] = (char *)"ufw"; argv[1] = (char *)"--force";
-            argv[2] = (char *)"default"; argv[3] = (char *)"deny";
-            argv[4] = (char *)"incoming"; argv[5] = NULL;
-            if (osr_run_root(argv) != 0) osr_warn("ufw default deny incoming failed");
-            argv[3] = (char *)"allow"; argv[4] = (char *)"outgoing";
-            if (osr_run_root(argv) != 0) osr_warn("ufw default allow outgoing failed");
+            argv[0] = (char *)"ufw";
+            argv[1] = (char *)"--force";
+            argv[2] = (char *)"default";
+            argv[3] = (char *)"deny";
+            argv[4] = (char *)"incoming";
+            argv[5] = NULL;
+            if (osr_run_root(argv) != 0)
+                osr_warn("ufw default deny incoming failed");
+            argv[3] = (char *)"allow";
+            argv[4] = (char *)"outgoing";
+            if (osr_run_root(argv) != 0)
+                osr_warn("ufw default allow outgoing failed");
             /* Uncomment in a fork of this module if the desktop needs them:
              *   ufw allow 5353/udp            mDNS
              *   ufw allow 1714:1764/udp|tcp   KDE Connect */
-            argv[1] = (char *)"--force"; argv[2] = (char *)"enable"; argv[3] = NULL;
+            argv[1] = (char *)"--force";
+            argv[2] = (char *)"enable";
+            argv[3] = NULL;
             if (osr_run_root(argv) != 0) osr_warn("could not enable ufw");
         }
     }

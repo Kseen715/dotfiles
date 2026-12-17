@@ -51,12 +51,9 @@
 /* The clock detail a status bar is expected to carry. GNOME shows a bare
  * "Sep 1 14:32" by default: no seconds, and the seconds are the whole reason
  * anybody watches a bar clock rather than asking the system. */
-static const char *const CLOCK_KEYS[] = {
-    "clock-show-seconds",
-    "clock-show-weekday",
-    "clock-show-date",
-    NULL
-};
+static const char *const CLOCK_KEYS[] = { "clock-show-seconds",
+                                          "clock-show-weekday",
+                                          "clock-show-date", NULL };
 
 static int clock_detail(void *ctx) {
     char *argv[6];
@@ -98,7 +95,8 @@ static int load_layout(const char *name, const char *schema_path) {
 
     str_init(&src);
     if (!osr_theme_source(&src, "gnome-panel", name, &is_temp)) {
-        str_addzz(&src, osr_mod_dotfiles(), "/gnome-panel/", name, (const char *)NULL);
+        str_addzz(&src, osr_mod_dotfiles(), "/gnome-panel/", name,
+                  (const char *)NULL);
     }
     fd = open(str_text(&src), O_RDONLY);
     if (fd < 0) {
@@ -140,7 +138,8 @@ static int ext_present(const char *uuid) {
 }
 
 int osrm_gnome_panel(void) {
-    static const char *const sensors[] = { "lm_sensors", "libgtop", "dconf", NULL };
+    static const char *const sensors[] = { "lm_sensors", "libgtop", "dconf",
+                                           NULL };
     int theme_only = osr_theme_only();
     int ok = 1;
 
@@ -149,7 +148,8 @@ int osrm_gnome_panel(void) {
     if (!theme_only) {
         /* Optional to the extension: it degrades to fewer sensors rather than
          * failing, so a distro missing either name must not fail the module. */
-        (void)osr_pkg_install_step_try("Installing panel sensor libraries", sensors);
+        (void)osr_pkg_install_step_try("Installing panel sensor libraries",
+                                       sensors);
 
         /* The clock first, and deliberately: it is the half that needs no
          * network and no Shell restart, so it still lands when
@@ -158,18 +158,23 @@ int osrm_gnome_panel(void) {
                       clock_detail, NULL);
     }
 
-    if (theme_only ? ext_present(AM_UUID)
-                   : osr_gnome_extension_install("Installing Astra Monitor", AM_UUID))
+    if (theme_only
+            ? ext_present(AM_UUID)
+            : osr_gnome_extension_install("Installing Astra Monitor", AM_UUID))
         (void)load_layout("astra-monitor.dconf", AM_PATH);
-    else if (!theme_only) ok = 0;
+    else if (!theme_only)
+        ok = 0;
 
-    if (theme_only ? ext_present(SW_UUID)
-                   : osr_gnome_extension_install("Installing SimpleWeather", SW_UUID))
+    if (theme_only
+            ? ext_present(SW_UUID)
+            : osr_gnome_extension_install("Installing SimpleWeather", SW_UUID))
         (void)load_layout("simple-weather.dconf", SW_PATH);
-    else if (!theme_only) ok = 0;
+    else if (!theme_only)
+        ok = 0;
 
     if (!theme_only)
-        osr_infof("  panel modules load on the next session -- log out and back "
-                  "in (Wayland) or Alt+F2 r (X11)");
+        osr_infof(
+            "  panel modules load on the next session -- log out and back "
+            "in (Wayland) or Alt+F2 r (X11)");
     return ok;
 }

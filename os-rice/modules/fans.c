@@ -73,11 +73,11 @@
 
 /* A hwmon whose pwm channels this module may take over. */
 typedef struct {
-    Str dir;      /* <hwmon root>/hwmonN */
-    Str base;     /* "hwmonN" -- the name /etc/fancontrol addresses it by */
-    Str name;     /* the hwmon name: nct6779, it8728, ... */
-    Str devpath;  /* "devices/platform/nct6775.2576", for fancontrol's DEVPATH */
-    Str driver;   /* the kernel module behind it, "" when it is not one */
+    Str dir;     /* <hwmon root>/hwmonN */
+    Str base;    /* "hwmonN" -- the name /etc/fancontrol addresses it by */
+    Str name;    /* the hwmon name: nct6779, it8728, ... */
+    Str devpath; /* "devices/platform/nct6775.2576", for fancontrol's DEVPATH */
+    Str driver;  /* the kernel module behind it, "" when it is not one */
     int ch[FAN_MAX_CH];   /* channel numbers reading pwm<n>_enable = 0 */
     int tach[FAN_MAX_CH]; /* 1 where fan<n>_input reports a live reading */
     int nch;
@@ -86,28 +86,32 @@ typedef struct {
 /* The temperature the curve is steered by. */
 typedef struct {
     Str dir, base, name, devpath;
-    int temp;     /* the temp<N>_input to read, 0 when none was found */
+    int temp; /* the temp<N>_input to read, 0 when none was found */
 } Src;
 
 /* CPU die sensors, in preference order. Everything NOT in this list -- every
  * super-I/O board sensor -- is untrusted on purpose; see the header. */
-static const char *const trusted[] = {
-    "coretemp", "k10temp", "zenpower", "k8temp", "cpu_thermal", NULL
-};
+static const char *const trusted[] = { "coretemp", "k10temp",     "zenpower",
+                                       "k8temp",   "cpu_thermal", NULL };
 
-static const char *hwmon_root(void)  { return env_str("OSR_HWMON_DIR", "/sys/class/hwmon"); }
-static const char *fc_conf(void)     { return env_str("OSR_FANCONTROL_CONF", "/etc/fancontrol"); }
+static const char *hwmon_root(void) {
+    return env_str("OSR_HWMON_DIR", "/sys/class/hwmon");
+}
+static const char *fc_conf(void) {
+    return env_str("OSR_FANCONTROL_CONF", "/etc/fancontrol");
+}
 static const char *modload_conf(void) {
-    return env_str("OSR_MODULES_LOAD_CONF", "/etc/modules-load.d/99-osr-fans.conf");
+    return env_str("OSR_MODULES_LOAD_CONF",
+                   "/etc/modules-load.d/99-osr-fans.conf");
 }
 
-static long min_temp(void)  { return env_long("OSR_FAN_MINTEMP",  45); }
-static long max_temp(void)  { return env_long("OSR_FAN_MAXTEMP",  75); }
-static long min_pwm(void)   { return env_long("OSR_FAN_MINPWM",   38); }
-static long max_pwm(void)   { return env_long("OSR_FAN_MAXPWM",  255); }
+static long min_temp(void) { return env_long("OSR_FAN_MINTEMP", 45); }
+static long max_temp(void) { return env_long("OSR_FAN_MAXTEMP", 75); }
+static long min_pwm(void) { return env_long("OSR_FAN_MINPWM", 38); }
+static long max_pwm(void) { return env_long("OSR_FAN_MAXPWM", 255); }
 static long min_start(void) { return env_long("OSR_FAN_MINSTART", 100); }
-static long min_stop(void)  { return env_long("OSR_FAN_MINSTOP",  38); }
-static long interval(void)  { return env_long("OSR_FAN_INTERVAL", 10); }
+static long min_stop(void) { return env_long("OSR_FAN_MINSTOP", 38); }
+static long interval(void) { return env_long("OSR_FAN_INTERVAL", 10); }
 
 /* --- reading sysfs --------------------------------------------------------
  * Every file here is one short line. read_text strips the trailing newline the
@@ -121,8 +125,10 @@ static int read_text(const char *path, Str *out) {
 
     buf = slurp(path, &len);
     if (buf == NULL) return 0;
-    while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'
-                       || buf[len - 1] == ' ' || buf[len - 1] == '\t')) len--;
+    while (len > 0
+           && (buf[len - 1] == '\n' || buf[len - 1] == '\r'
+               || buf[len - 1] == ' ' || buf[len - 1] == '\t'))
+        len--;
     str_add(out, buf, len);
     free(buf);
     return 1;
@@ -175,11 +181,13 @@ static void base_name(Str *out, const char *path) {
 }
 
 static void ctl_init(Ctl *c) {
-    str_initv(&c->dir, &c->base, &c->name, &c->devpath, &c->driver, (Str *)NULL);
+    str_initv(&c->dir, &c->base, &c->name, &c->devpath, &c->driver,
+              (Str *)NULL);
     c->nch = 0;
 }
 static void ctl_free(Ctl *c) {
-    str_freev(&c->dir, &c->base, &c->name, &c->devpath, &c->driver, (Str *)NULL);
+    str_freev(&c->dir, &c->base, &c->name, &c->devpath, &c->driver,
+              (Str *)NULL);
 }
 static void src_init(Src *s) {
     str_initv(&s->dir, &s->base, &s->name, &s->devpath, (Str *)NULL);
@@ -343,8 +351,9 @@ static void conf_text(Str *out, const Ctl *c, const Src *s) {
                   "# Only channels that were pinned at full speed "
                   "(pwm<n>_enable = 0) are steered here;\n"
                   "# the curve reads ");
-    str_addzz(out, str_text(&s->name), ", a CPU die sensor, because this "
-                   "board's super-I/O\n# temperatures cannot be trusted.\n",
+    str_addzz(out, str_text(&s->name),
+              ", a CPU die sensor, because this "
+              "board's super-I/O\n# temperatures cannot be trusted.\n",
               (const char *)NULL);
     str_addz(out, "INTERVAL=");
     str_addl(out, interval());
@@ -394,12 +403,12 @@ static void conf_text(Str *out, const Ctl *c, const Src *s) {
     }
     str_addc(out, '\n');
 
-    per_channel(out, "MINTEMP",  c, min_temp());
-    per_channel(out, "MAXTEMP",  c, max_temp());
+    per_channel(out, "MINTEMP", c, min_temp());
+    per_channel(out, "MAXTEMP", c, max_temp());
     per_channel(out, "MINSTART", c, min_start());
-    per_channel(out, "MINSTOP",  c, min_stop());
-    per_channel(out, "MINPWM",   c, min_pwm());
-    per_channel(out, "MAXPWM",   c, max_pwm());
+    per_channel(out, "MINSTOP", c, min_stop());
+    per_channel(out, "MINPWM", c, min_pwm());
+    per_channel(out, "MAXPWM", c, max_pwm());
 }
 
 /* same_text -- `[ "$(cat file 2>/dev/null)" = "$(...)" ]`: trailing newlines
@@ -420,7 +429,10 @@ static int same_text(const char *path, const char *want) {
 
 /* The apply half, in one step so a half-written config is never left behind a
  * spinner that already said [ok]. */
-typedef struct { const Ctl *c; const Src *s; } Apply;
+typedef struct {
+    const Ctl *c;
+    const Src *s;
+} Apply;
 
 static int apply_conf(void *ctx) {
     const Apply *a = (const Apply *)ctx;
@@ -434,11 +446,16 @@ static int apply_conf(void *ctx) {
         const char *path = modload_conf();
         const char *slash = strrchr(path, '/');
         str_init(&dir);
-        if (slash == NULL)      str_addc(&dir, '.');
-        else if (slash == path) str_addc(&dir, '/');
-        else                    str_add(&dir, path, (size_t)(slash - path));
-        argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p";
-        argv[2] = (char *)str_text(&dir); argv[3] = NULL;
+        if (slash == NULL)
+            str_addc(&dir, '.');
+        else if (slash == path)
+            str_addc(&dir, '/');
+        else
+            str_add(&dir, path, (size_t)(slash - path));
+        argv[0] = (char *)"mkdir";
+        argv[1] = (char *)"-p";
+        argv[2] = (char *)str_text(&dir);
+        argv[3] = NULL;
         (void)osr_run_root(argv);
         str_free(&dir);
 
@@ -482,14 +499,17 @@ int osrm_fans(void) {
     if (c.nch == 0) {
         /* Nothing found may only mean the driver was never asked for. */
         load_superio();
-        ctl_free(&c); src_free(&s);
-        ctl_init(&c); src_init(&s);
+        ctl_free(&c);
+        src_free(&s);
+        ctl_init(&c);
+        src_init(&s);
         scan(&c, &s);
     }
 
     if (c.nch == 0) {
-        osr_info("fans: no fan header is pinned at full speed - nothing to "
-                 "quieten (a chip curve or a manual setting already owns them)");
+        osr_info(
+            "fans: no fan header is pinned at full speed - nothing to "
+            "quieten (a chip curve or a manual setting already owns them)");
         ok = 1;
         goto out;
     }
@@ -541,8 +561,10 @@ int osrm_fans(void) {
     /* A running daemon reads the config once, at start. */
     if (changed && strcmp(osr_mod_init(), "systemd") == 0) {
         char *argv[4];
-        argv[0] = (char *)"systemctl"; argv[1] = (char *)"restart";
-        argv[2] = (char *)"fancontrol"; argv[3] = NULL;
+        argv[0] = (char *)"systemctl";
+        argv[1] = (char *)"restart";
+        argv[2] = (char *)"fancontrol";
+        argv[3] = NULL;
         (void)osr_run_root(argv);
     }
     str_freev(&msg, &want, (Str *)NULL);

@@ -1,7 +1,7 @@
 /* modules/thumbnails.c -- thumbnailers + image loaders (i3-sugg §3.6).
- * tumbler is the D-Bus thumbnail service (from XFCE, but it works standalone and
- * is what every GTK file manager and file picker asks). The rest are the format
- * handlers; each missing one is a category of blank icons.
+ * tumbler is the D-Bus thumbnail service (from XFCE, but it works standalone
+ * and is what every GTK file manager and file picker asks). The rest are the
+ * format handlers; each missing one is a category of blank icons.
  *
  * The pixbuf loaders matter beyond thumbnails: without them WebP/AVIF/HEIC/JXL
  * render as blank in image viewers, the browser download panel, and GTK itself.
@@ -18,13 +18,13 @@
 
 int osrm_thumbnails(void) {
     static const char *const thumbs[] = {
-        "tumbler", "ffmpegthumbnailer", "poppler-glib", "libgsf", "libopenraw",
-        "raw-thumbnailer", "gnome-epub-thumbnailer", NULL
+        "tumbler",    "ffmpegthumbnailer", "poppler-glib",           "libgsf",
+        "libopenraw", "raw-thumbnailer",   "gnome-epub-thumbnailer", NULL
     };
-    static const char *const loaders[] = {
-        "gdk-pixbuf2", "webp-pixbuf-loader", "librsvg", "libheif", "libavif",
-        "libjxl", NULL
-    };
+    static const char *const loaders[] = { "gdk-pixbuf2", "webp-pixbuf-loader",
+                                           "librsvg",     "libheif",
+                                           "libavif",     "libjxl",
+                                           NULL };
     char *argv[4];
     int ok;
 
@@ -34,7 +34,8 @@ int osrm_thumbnails(void) {
      * anything already running. Best effort: a distro that regenerates it from
      * a package hook has nothing for this to do. */
     if (osr_have_cmd("gdk-pixbuf-query-loaders")) {
-        argv[0] = (char *)"sh"; argv[1] = (char *)"-c";
+        argv[0] = (char *)"sh";
+        argv[1] = (char *)"-c";
         argv[2] = (char *)"gdk-pixbuf-query-loaders --update-cache";
         argv[3] = NULL;
         (void)osr_run_root_quiet(argv);

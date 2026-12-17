@@ -33,12 +33,12 @@ static OsrSandbox sb;
 /* the region modules/zsh.c actually migrates: a brew probe that depended on
  * $PATH already containing brew, replaced by an absolute path. Real text,
  * because its metacharacters are the point. */
-#define OLD_BREW \
+#define OLD_BREW                                 \
     "if command -v brew >/dev/null 2>&1; then\n" \
-    "  eval \"$(brew shellenv)\"\n" \
+    "  eval \"$(brew shellenv)\"\n"              \
     "fi"
-#define NEW_BREW \
-    "if [ -x /opt/homebrew/bin/brew ]; then\n" \
+#define NEW_BREW                                      \
+    "if [ -x /opt/homebrew/bin/brew ]; then\n"        \
     "  eval \"$(/opt/homebrew/bin/brew shellenv)\"\n" \
     "fi"
 
@@ -46,7 +46,10 @@ static OsrSandbox sb;
 static const char *rc_path(void) {
     static HStr p;
     static int ready = 0;
-    if (!ready) { hs_init(&p); ready = 1; }
+    if (!ready) {
+        hs_init(&p);
+        ready = 1;
+    }
     hs_path(&p, hs_text(&sb.root), RC);
     return hs_text(&p);
 }
@@ -62,7 +65,8 @@ static void seed(const char *contents) {
 
 /* content_is -- the file after the run, byte for byte. The only assertion
  * that matters for a patcher: what the user's file now says. */
-static void content_is(const char *rel, const char *expected, const char *label) {
+static void content_is(const char *rel, const char *expected,
+                       const char *label) {
     HStr path;
     char *got;
     hs_init(&path);
@@ -117,7 +121,8 @@ int main(void) {
      * ================================================================ */
     seed("export EDITOR=vi\n");
     append("typeset -U path", "typeset -U path PATH", "typeset -U path PATH\n");
-    content_is(RC,
+    content_is(
+        RC,
         "export EDITOR=vi\n"
         "\n"
         "typeset -U path PATH\n",
@@ -131,22 +136,24 @@ int main(void) {
     seed("export EDITOR=vi\ntypeset -U path PATH\n");
     append("typeset -U path", "typeset -U path PATH", "typeset -U path PATH\n");
     content_is(RC,
-        "export EDITOR=vi\n"
-        "typeset -U path PATH\n",
-        "append: an already-migrated file is left byte-identical (SS2)");
+               "export EDITOR=vi\n"
+               "typeset -U path PATH\n",
+               "append: an already-migrated file is left byte-identical (SS2)");
 
     /* A file that does not exist is not a file to patch. Creating it here
      * would put a fragment on disk with none of the seeded layer around it. */
     seed(NULL);
     append("typeset -U path", "typeset -U path PATH", "typeset -U path PATH\n");
-    osr_assert_absent(&sb, RC,
+    osr_assert_absent(
+        &sb, RC,
         "append: a file that does not exist is skipped, never created");
 
     /* A file whose last line has no newline: the append must not weld itself
      * onto it and silently corrupt the line that was there. */
     seed("export EDITOR=vi");
     append("typeset -U path", "typeset -U path PATH", "typeset -U path PATH\n");
-    content_is(RC,
+    content_is(
+        RC,
         "export EDITOR=vi\n"
         "typeset -U path PATH\n",
         "append: a missing trailing newline is supplied, not welded over");
@@ -159,23 +166,23 @@ int main(void) {
     osr_sb_write(&sb, "home/00-env.zsh.pre-migrate", "ORIGINAL\n", 0644);
     append("two", "add two", "two\n");
     content_is("home/00-env.zsh.pre-migrate", "ORIGINAL\n",
-        "append: an existing backup is never overwritten -- it is the "
-        "pre-migration state, not the previous state");
+               "append: an existing backup is never overwritten -- it is the "
+               "pre-migration state, not the previous state");
     content_is(RC, "one\n\ntwo\n", "append: and the migration still happened");
 
     seed("one\n");
     append("two", "add two", "two\n");
     content_is("home/00-env.zsh.pre-migrate", "one\n",
-        "append: the first migration takes the backup");
+               "append: the first migration takes the backup");
 
     /* ================================================================
      * 2. replace -- swap a region, but only if it is still ours
      * ================================================================ */
     seed("export EDITOR=vi\n" OLD_BREW "\nexport PAGER=less\n");
     osr_assert_rc(replace("brew probe -> absolute path", OLD_BREW, NEW_BREW), 0,
-        "replace: an untouched region reports success");
-    content_is(RC,
-        "export EDITOR=vi\n" NEW_BREW "\nexport PAGER=less\n",
+                  "replace: an untouched region reports success");
+    content_is(
+        RC, "export EDITOR=vi\n" NEW_BREW "\nexport PAGER=less\n",
         "replace: the region is swapped and everything around it is preserved");
 
     /* One edited character and the region is no longer ours. Refusing is the
@@ -185,31 +192,34 @@ int main(void) {
          "if command -v brew >/dev/null 2>&1; then\n"
          "  eval \"$(brew shellenv --no-op)\"\n"
          "fi\n");
-    osr_assert_rc(replace("brew probe -> absolute path", OLD_BREW, NEW_BREW), 1,
+    osr_assert_rc(
+        replace("brew probe -> absolute path", OLD_BREW, NEW_BREW), 1,
         "replace: an edited region reports FAILURE, so the caller can warn");
     content_is(RC,
-        "export EDITOR=vi\n"
-        "if command -v brew >/dev/null 2>&1; then\n"
-        "  eval \"$(brew shellenv --no-op)\"\n"
-        "fi\n",
-        "replace: the user's edit survives byte for byte");
+               "export EDITOR=vi\n"
+               "if command -v brew >/dev/null 2>&1; then\n"
+               "  eval \"$(brew shellenv --no-op)\"\n"
+               "fi\n",
+               "replace: the user's edit survives byte for byte");
 
     /* An empty replacement is a deletion, which is how a region that has no
      * successor gets retired. */
     seed("keep\n" OLD_BREW "\nkeep2\n");
     replace("drop the brew probe", OLD_BREW, "");
     content_is(RC, "keep\nkeep2\n",
-        "replace: an empty replacement deletes the region outright");
+               "replace: an empty replacement deletes the region outright");
 
     /* Literal matching is the safety property. This needle is real seeded
      * text and it is nothing but metacharacters: `[`, `$`, `.`, `*`. */
     seed("a\n"
          "[ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\"  # *loads* nvm\n"
          "b\n");
-    replace("legacy nvm -> 30-tools.zsh",
-            "[ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\"  # *loads* nvm",
-            "source \"$OSR_RCDIR/30-tools.zsh\"");
-    content_is(RC,
+    replace(
+        "legacy nvm -> 30-tools.zsh",
+        "[ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\"  # *loads* nvm",
+        "source \"$OSR_RCDIR/30-tools.zsh\"");
+    content_is(
+        RC,
         "a\n"
         "source \"$OSR_RCDIR/30-tools.zsh\"\n"
         "b\n",
@@ -220,13 +230,14 @@ int main(void) {
      * splice the replacement in at the top of the user's file. */
     seed("untouched\n");
     replace("empty needle", "", "INJECTED");
-    content_is(RC, "untouched\n",
+    content_is(
+        RC, "untouched\n",
         "replace: an empty region matches nothing -- it never means 'the "
         "start of the file'");
 
     seed(NULL);
     osr_assert_rc(replace("nothing to do", "x", "y"), 1,
-        "replace: a file that does not exist reports failure");
+                  "replace: a file that does not exist reports failure");
     osr_assert_absent(&sb, RC, "replace: and it is not created");
 
     /* ================================================================
@@ -240,9 +251,10 @@ int main(void) {
     seed("if command -v brew >/dev/null; then :; fi\n");
     stale("command -v brew", "a PATH-dependent brew probe");
     warned("a PATH-dependent brew probe",
-        "stale: a code line still holding the legacy is reported, in the "
-        "caller's own words");
-    osr_assert_err(&sb, "see config/zsh/rc.d/ in the dotfiles repo",
+           "stale: a code line still holding the legacy is reported, in the "
+           "caller's own words");
+    osr_assert_err(
+        &sb, "see config/zsh/rc.d/ in the dotfiles repo",
         "stale: and the warning says where the current version lives, since "
         "the fix is the user's to make");
 
@@ -274,8 +286,9 @@ int main(void) {
     seed("if command -v brew >/dev/null; then :; fi\n");
     stale("command -v brew", "a PATH-dependent brew probe");
     content_is(RC, "if command -v brew >/dev/null; then :; fi\n",
-        "stale: reporting never modifies the file");
-    osr_assert_absent(&sb, "home/00-env.zsh.pre-migrate",
+               "stale: reporting never modifies the file");
+    osr_assert_absent(
+        &sb, "home/00-env.zsh.pre-migrate",
         "stale: and it takes no backup, because it changes nothing");
 
     osr_sb_free(&sb);

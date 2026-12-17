@@ -22,17 +22,21 @@
 #include <stddef.h>
 
 int osrm_viewers(void) {
-    static const char *const pkgs[] = {
-        "zathura", "zathura-pdf-mupdf", "nsxiv", "imv", "mpv", NULL
-    };
+    static const char *const pkgs[] = { "zathura", "zathura-pdf-mupdf",
+                                        "nsxiv",   "imv",
+                                        "mpv",     NULL };
     /* app, the dotfiles file, the theme drop-in, where each lands. */
-    static const char *const layers[] = {
-        "zathura", "/zathura/zathurarc", "90-theme.rc",
-        "/.config/zathura/zathurarc", "/.config/zathura/90-theme.rc",
-        "mpv", "/mpv/mpv.conf", "90-theme.conf",
-        "/.config/mpv/mpv.conf", "/.config/mpv/90-theme.conf",
-        NULL
-    };
+    static const char *const layers[] = { "zathura",
+                                          "/zathura/zathurarc",
+                                          "90-theme.rc",
+                                          "/.config/zathura/zathurarc",
+                                          "/.config/zathura/90-theme.rc",
+                                          "mpv",
+                                          "/mpv/mpv.conf",
+                                          "90-theme.conf",
+                                          "/.config/mpv/mpv.conf",
+                                          "/.config/mpv/90-theme.conf",
+                                          NULL };
     Str src, dst;
     size_t i;
     int ok;

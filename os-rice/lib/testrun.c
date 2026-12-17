@@ -1,4 +1,5 @@
-/* lib/testrun.c -- the C behind what used to be test/run.sh: the fast, no-container test suite.
+/* lib/testrun.c -- the C behind what used to be test/run.sh: the fast,
+ * no-container test suite.
  *
  *   <lint>            test/lint.sh, run first, failure is not fatal
  *   C unit tests:     ./build/nob test -- every test under test/unit_c/,
@@ -118,7 +119,8 @@ int osr_testrun_main(int argc, char **argv) {
     here = argv[1];
 
     /* [ -n "$OSR_GREEN" ] && OSR_TEST_COLOR=1 || OSR_TEST_COLOR='' */
-    if (setenv("OSR_TEST_COLOR", env_is_set("OSR_GREEN") ? "1" : "", 1) != 0) return 1;
+    if (setenv("OSR_TEST_COLOR", env_is_set("OSR_GREEN") ? "1" : "", 1) != 0)
+        return 1;
 
     str_init(&path);
     str_addzz(&path, here, "/lint.sh", (const char *)NULL);
@@ -149,7 +151,8 @@ int osr_testrun_main(int argc, char **argv) {
          * build/ to the real one, so the binary is there while the sources
          * it builds from are not. nob.c present is what "this is a project
          * with C tests" actually means. */
-        if (access(str_text(&nobsrc), R_OK) == 0 && access(str_text(&nob), X_OK) == 0) {
+        if (access(str_text(&nobsrc), R_OK) == 0
+            && access(str_text(&nob), X_OK) == 0) {
             fputc('\n', stdout);
             colored("OSR_CYAN", "C unit tests:");
             if (run_prog(str_text(&nob), "test", str_text(&path)) != 0) rc = 1;
@@ -174,7 +177,8 @@ int osr_testrun_main(int argc, char **argv) {
         }
         for (i = 0; i < g.gl_pathc; i++) {
             str_init(&line);
-            str_addzz(&line, "- ", base_name(g.gl_pathv[i]), (const char *)NULL);
+            str_addzz(&line, "- ", base_name(g.gl_pathv[i]),
+                      (const char *)NULL);
             colored("OSR_DIM", str_text(&line));
             str_free(&line);
             if (run_sh(g.gl_pathv[i]) != 0) rc = 1;
@@ -184,6 +188,7 @@ int osr_testrun_main(int argc, char **argv) {
     str_free(&path);
 
     fputc('\n', stdout);
-    colored(rc == 0 ? "OSR_GREEN" : "OSR_RED", rc == 0 ? "ALL GREEN" : "SOME FAILED");
+    colored(rc == 0 ? "OSR_GREEN" : "OSR_RED",
+            rc == 0 ? "ALL GREEN" : "SOME FAILED");
     return rc;
 }

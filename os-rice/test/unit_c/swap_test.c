@@ -58,7 +58,10 @@ static long plan_field(const char *after) {
 static void sized(const char *after, long expected, const char *label) {
     long got = plan_field(after);
     HStr d;
-    if (got == expected) { osr_ok(label); return; }
+    if (got == expected) {
+        osr_ok(label);
+        return;
+    }
     hs_init(&d);
     hs_add(&d, "expected ");
     hs_addn(&d, expected);
@@ -69,7 +72,8 @@ static void sized(const char *after, long expected, const char *label) {
     hs_free(&d);
 }
 
-/* file_holds / file_lacks -- a substring of one fixture file the module wrote. */
+/* file_holds / file_lacks -- a substring of one fixture file the module wrote.
+ */
 static void file_holds(const char *rel, const char *needle, const char *label) {
     HStr path;
     char *got;
@@ -154,15 +158,16 @@ int main(void) {
 
     /* Every path the module writes to, rebased into the sandbox. */
     {
-        static const struct { const char *var; const char *rel; } knobs[] = {
-            { "OSR_MEMINFO",     "meminfo" },
-            { "OSR_PROC_SWAPS",  "swaps" },
-            { "OSR_FSTAB",       "fstab" },
-            { "OSR_ZRAM_CONF",   "zram.conf" },
-            { "OSR_SYSCTL_CONF", "sysctl.conf" },
-            { "OSR_SWAPFILE",    "swapfile" },
-            { "OSR_ZRAMEN_CONF", "zramen.conf" }
-        };
+        static const struct {
+            const char *var;
+            const char *rel;
+        } knobs[] = { { "OSR_MEMINFO", "meminfo" },
+                      { "OSR_PROC_SWAPS", "swaps" },
+                      { "OSR_FSTAB", "fstab" },
+                      { "OSR_ZRAM_CONF", "zram.conf" },
+                      { "OSR_SYSCTL_CONF", "sysctl.conf" },
+                      { "OSR_SWAPFILE", "swapfile" },
+                      { "OSR_ZRAMEN_CONF", "zramen.conf" } };
         size_t i;
         for (i = 0; i < sizeof(knobs) / sizeof(knobs[0]); i++) {
             hs_path(&p, hs_text(&sb.root), knobs[i].rel);
@@ -174,10 +179,11 @@ int main(void) {
      * mkswap, swapon and systemctl must never run against the machine running
      * the suite. */
     osr_sb_stub_body(&sb, "sudo",
-        "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
-        "case \"$1\" in tee|mkdir|rm|cp) exec \"$@\" ;; esac\n"
-        "exit 0\n");
-    osr_sb_stub_body(&sb, "df",
+                     "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
+                     "case \"$1\" in tee|mkdir|rm|cp) exec \"$@\" ;; esac\n"
+                     "exit 0\n");
+    osr_sb_stub_body(
+        &sb, "df",
         "printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\n"
         "/dev/sda1 %s %s %s 50%% /\\n' \"$((FREE_MIB * 2048))\" "
         "\"$((FREE_MIB * 1024))\" \"$((FREE_MIB * 1024))\"\n");
@@ -191,10 +197,12 @@ int main(void) {
     fixture(8192, 200000, NULL);
     plan();
     sized("zram want=", 8192, "8G RAM: zram covers RAM in full");
-    sized("disk want=", 8192, "8G RAM: disk swap targets RAM, so hibernation fits");
+    sized("disk want=", 8192,
+          "8G RAM: disk swap targets RAM, so hibernation fits");
     said("no zram setter for init=none",
-        "an init with no zram setter says so rather than silently skipping");
-    file_holds("sysctl.conf", "vm.swappiness = 10",
+         "an init with no zram setter says so rather than silently skipping");
+    file_holds(
+        "sysctl.conf", "vm.swappiness = 10",
         "zram wanted but unreachable: swappiness stays low, because the swap "
         "that remains is on disk");
 
@@ -214,8 +222,8 @@ int main(void) {
     plan();
     sized("zram want=", 0, "24G RAM: no zram at all");
     sized("disk want=", 16384,
-        "24G RAM: past the hibernation ceiling, the disk target drops to the "
-        "flat overflow reserve");
+          "24G RAM: past the hibernation ceiling, the disk target drops to the "
+          "flat overflow reserve");
     file_holds("sysctl.conf", "vm.swappiness = 10", "no zram: swappiness 10");
 
     fixture(32768, 400000, NULL);
@@ -226,12 +234,12 @@ int main(void) {
     fixture(65536, 900000, NULL);
     plan();
     sized("disk want=", 16384,
-        "64G RAM: still the overflow reserve -- nobody hibernates a 64G box");
+          "64G RAM: still the overflow reserve -- nobody hibernates a 64G box");
 
     fixture(262144, 2000000, NULL);
     plan();
     sized("disk want=", 16384,
-        "256G RAM: 16G, not 256G of swapfile on a server's root disk");
+          "256G RAM: 16G, not 256G of swapfile on a server's root disk");
     said("no hibernation", "and it says hibernation is off the table");
 
     /* MemTotal is always somewhat under the installed size, because firmware
@@ -239,35 +247,40 @@ int main(void) {
      * a 24G box that reports 23.4G must not sneak back into the zram tier. */
     fixture(23400, 400000, NULL);
     plan();
-    sized("zram want=", 0, "a 24G stick reporting 23.4G is still a 24G box: no zram");
+    sized("zram want=", 0,
+          "a 24G stick reporting 23.4G is still a 24G box: no zram");
     sized("disk want=", 16384, "and it takes the overflow reserve");
 
     fixture(15600, 400000, NULL);
     plan();
     sized("zram want=", 8192, "a 16G stick reporting 15.6G is still a 16G box");
     sized("disk want=", 16384,
-        "and gets the full 16G, so its hibernation image fits");
+          "and gets the full 16G, so its hibernation image fits");
 
     /* ================================================================
      * 2. Swap that is already there
      * ================================================================ */
-    fixture(16384, 200000,
+    fixture(
+        16384, 200000,
         "/dev/sda2                               partition\t4194304\t0\t-2\n");
     plan();
     sized("have partition=", 4096, "an existing swap partition is detected");
     sized("swapfile ", 12288,
-        "and counted in full: the swapfile covers only the remainder");
+          "and counted in full: the swapfile covers only the remainder");
 
-    fixture(16384, 200000,
+    fixture(
+        16384, 200000,
         "/dev/sda2                               partition\t20971520\t0\t-2\n");
     plan();
-    sized("swapfile ", 0, "a partition bigger than the target needs no swapfile");
+    sized("swapfile ", 0,
+          "a partition bigger than the target needs no swapfile");
     said("no swapfile needed", "and the module says so");
 
     /* zram is swap, but it is not DISK swap: it cannot hold a hibernation
      * image and it disappears on reboot. Counting it against the disk target
      * would leave a box that cannot hibernate believing it can. */
-    fixture(16384, 200000,
+    fixture(
+        16384, 200000,
         "/dev/zram0                              partition\t8388608\t0\t100\n");
     plan();
     sized("have=", 8192, "an existing zram device is counted as zram");
@@ -279,14 +292,15 @@ int main(void) {
      * ================================================================ */
     fixture(32768, 7000, NULL);
     plan();
-    sized("swapfile ", 3072,
+    sized(
+        "swapfile ", 3072,
         "the swapfile is capped to half the free space, floored to a whole GiB");
     said("capping", "and the cap is reported rather than applied silently");
 
     fixture(32768, 1000, NULL);
     plan();
     sized("swapfile ", 0,
-        "with under a gigabyte spendable, no swapfile is created at all");
+          "with under a gigabyte spendable, no swapfile is created at all");
 
     /* On a small disk the absolute reserve bites before the ratio does. */
     fixture(2048, 4096, NULL);
@@ -309,28 +323,32 @@ int main(void) {
     }
     plan();
     sized("swapfile ", 4096,
-        "the blocks of the existing swapfile count as free space -- it is "
-        "being replaced, not added to");
+          "the blocks of the existing swapfile count as free space -- it is "
+          "being replaced, not added to");
 
     /* ================================================================
      * 4. What actually happens, on systemd
      * ================================================================ */
     fixture(16384, 200000, NULL);
     run("systemd", NULL);
-    osr_assert_log(&sb, "zram-generator",
+    osr_assert_log(
+        &sb, "zram-generator",
         "systemd: zram-generator is the setter, and it is installed");
-    osr_assert_log(&sb, "sudo systemctl restart systemd-zram-setup@zram0",
+    osr_assert_log(
+        &sb, "sudo systemctl restart systemd-zram-setup@zram0",
         "systemd: the zram unit is restarted so the new size takes effect");
     file_holds("zram.conf", "zram-size = 8192",
-        "systemd: the computed size reaches the zram config");
+               "systemd: the computed size reaches the zram config");
     file_holds("zram.conf", "swap-priority = 100",
-        "systemd: zram outranks the swapfile, so it is used first");
+               "systemd: zram outranks the swapfile, so it is used first");
     said("Creating", "the swapfile is created");
     file_holds("fstab", "none swap defaults,pri=10",
-        "the fstab entry gives the swapfile a LOWER priority than zram");
-    file_holds("sysctl.conf", "vm.swappiness = 100",
+               "the fstab entry gives the swapfile a LOWER priority than zram");
+    file_holds(
+        "sysctl.conf", "vm.swappiness = 100",
         "with zram active, swappiness goes high -- paging to RAM is cheap");
-    file_holds("sysctl.conf", "vm.page-cluster = 0",
+    file_holds(
+        "sysctl.conf", "vm.page-cluster = 0",
         "and page-cluster goes to zero: readahead into a compressed device "
         "costs more than it saves");
     said("hibernation fits", "16G RAM with 16G of disk swap: hibernation fits");
@@ -344,24 +362,26 @@ int main(void) {
      * ================================================================ */
     fixture(8192, 200000, NULL);
     run("runit", NULL);
-    said("Installing zramen", "runit: zramen is the setter, not zram-generator");
+    said("Installing zramen",
+         "runit: zramen is the setter, not zram-generator");
     file_holds("sysctl.conf", "vm.swappiness = 100",
-        "runit: zram is reachable, so it gets the zram swappiness");
-    file_holds("sysctl.conf", "vm.page-cluster = 0", "runit: and page-cluster 0");
+               "runit: zram is reachable, so it gets the zram swappiness");
+    file_holds("sysctl.conf", "vm.page-cluster = 0",
+               "runit: and page-cluster 0");
     file_holds("zramen.conf", "ZRAM_MAX_SIZE=8192",
-        "runit: the computed ceiling reaches zramen");
+               "runit: the computed ceiling reaches zramen");
     file_holds("zramen.conf", "ZRAM_SIZE=100",
-        "8G RAM: zramen is asked for 100% of RAM");
+               "8G RAM: zramen is asked for 100% of RAM");
     file_holds("zramen.conf", "ZRAM_PRIORITY=100",
-        "runit: zram outranks the swapfile here too");
+               "runit: zram outranks the swapfile here too");
 
     /* The percentage has to track the tier rather than always saying 100. */
     fixture(16384, 200000, NULL);
     run("runit", NULL);
     file_holds("zramen.conf", "ZRAM_SIZE=50",
-        "16G RAM: zramen is asked for half of RAM");
+               "16G RAM: zramen is asked for half of RAM");
     file_holds("zramen.conf", "ZRAM_MAX_SIZE=8192",
-        "16G RAM: and capped at the 8G ceiling");
+               "16G RAM: and capped at the 8G ceiling");
 
     /* ================================================================
      * 6. The second run
@@ -369,7 +389,8 @@ int main(void) {
     fixture(16384, 200000, NULL);
     run("systemd", NULL);
     {
-        /* What the first run left behind, as /proc/swaps would now report it. */
+        /* What the first run left behind, as /proc/swaps would now report it.
+         */
         HStr sw;
         hs_init(&sw);
         hs_add(&sw, "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n");
@@ -383,7 +404,8 @@ int main(void) {
     run("systemd", NULL);
     said("zram already active", "a second run does not restart zram");
     quiet_about("Creating ", "a second run does not rewrite the swapfile");
-    said("vm.swappiness already 100", "a second run does not rewrite the sysctl");
+    said("vm.swappiness already 100",
+         "a second run does not rewrite the sysctl");
     {
         /* The fstab entry must not accumulate: a duplicate line is how a box
          * ends up trying to swapon the same file twice at boot. */
@@ -395,7 +417,10 @@ int main(void) {
         hs_path(&path, hs_text(&sb.root), "fstab");
         fstab = h_slurp(hs_text(&path));
         at = fstab;
-        while ((at = strstr(at, "none swap")) != NULL) { n++; at++; }
+        while ((at = strstr(at, "none swap")) != NULL) {
+            n++;
+            at++;
+        }
         osr_assert_true(n == 1, "the fstab entry is not duplicated on a rerun");
         free(fstab);
         hs_free(&path);
@@ -409,18 +434,20 @@ int main(void) {
      * something, and it is why the tier boundary is a real transition rather
      * than just a different number for new installs.
      * ================================================================ */
-    fixture(32768, 400000,
+    fixture(
+        32768, 400000,
         "/dev/zram0                              partition\t8388608\t0\t100\n");
     osr_sb_write(&sb, "zram.conf", "[zram0]\nzram-size = 8192\n", 0644);
     run("systemd", NULL);
     quiet_about("Installing zram-generator",
-        "32G RAM: zram-generator is not installed");
+                "32G RAM: zram-generator is not installed");
     said("Disabling zram", "32G RAM: an existing zram setup is torn down");
     osr_assert_log(&sb, "sudo swapoff /dev/zram0",
-        "32G RAM: and the live zram device is swapped off");
+                   "32G RAM: and the live zram device is swapped off");
     file_holds("sysctl.conf", "vm.swappiness = 10",
-        "32G RAM: swappiness drops back to the disk-swap value");
-    file_lacks("sysctl.conf", "page-cluster",
+               "32G RAM: swappiness drops back to the disk-swap value");
+    file_lacks(
+        "sysctl.conf", "page-cluster",
         "32G RAM: page-cluster is left alone -- it is a zram tuning, and "
         "forcing it to 0 for disk swap would disable readahead");
 
@@ -429,7 +456,8 @@ int main(void) {
      * ================================================================ */
     fixture(16384, 200000, NULL);
     run("systemd", "docker");
-    quiet_about("Installing",
+    quiet_about(
+        "Installing",
         "in a container the module does nothing: swap belongs to the host, and "
         "a guest cannot configure it");
 

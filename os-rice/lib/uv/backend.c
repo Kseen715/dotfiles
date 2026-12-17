@@ -14,9 +14,8 @@
 
 #include "backend.h"
 
-static const char *const domain_names[UV_DOMAIN_MAX] = {
-    "core", "cache", "gpu", "uncore"
-};
+static const char *const domain_names[UV_DOMAIN_MAX] = { "core", "cache", "gpu",
+                                                         "uncore" };
 
 const char *uv_domain_name(UvDomain d) {
     if (d < 0 || d >= UV_DOMAIN_MAX) return "?";
@@ -62,9 +61,7 @@ int uv_caps_any_writable(const UvCaps *caps) {
 }
 
 /* backends -- most specific first. generic_opp is last and always claims. */
-static const UvBackend *const backends[] = {
-    &uv_backend_generic_opp
-};
+static const UvBackend *const backends[] = { &uv_backend_generic_opp };
 #define BACKEND_COUNT (sizeof(backends) / sizeof(backends[0]))
 
 const UvBackend *uv_detect(UvCaps *caps, Str *report) {

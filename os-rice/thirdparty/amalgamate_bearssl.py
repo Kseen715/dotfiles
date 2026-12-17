@@ -12,6 +12,10 @@ bearssl.h, so bumping the vendored version stays a re-run of this script
 instead of a merge. Bump the version in PROLOGUE when you do.
 """
 
+import os
+import re
+import sys
+
 PROLOGUE = """/*
  * bearssl.h -- BearSSL 0.6, amalgamated into one single-header library for
  * os-rice.
@@ -100,26 +104,24 @@ PROLOGUE = """/*
  */
 """
 
-import os
-import re
-import sys
-
-src = sys.argv[1]           # unpacked bearssl-0.6 dir
+src = sys.argv[1]  # unpacked bearssl-0.6 dir
 out = sys.argv[2]
 
 
 def read(p):
-    return open(os.path.join(src, p), encoding='utf-8').read()
+    return open(os.path.join(src, p), encoding="utf-8").read()
 
 
-drop = re.compile(r'^\s*#\s*include\s*[<"](bearssl[a-z0-9_]*\.h|inner\.h|config\.h)[>"]\s*$')
-copyright_block = re.compile(r'\A\s*/\*.*?Copyright.*?\*/\s*', re.S)
+drop = re.compile(
+    r'^\s*#\s*include\s*[<"](bearssl[a-z0-9_]*\.h|inner\.h|config\.h)[>"]\s*$'
+)
+copyright_block = re.compile(r"\A\s*/\*.*?Copyright.*?\*/\s*", re.S)
 
 
 def clean(text):
     """Strip the repeated upstream copyright header and internal #includes."""
-    text = copyright_block.sub('', text)
-    return '\n'.join(ln for ln in text.split('\n') if not drop.match(ln))
+    text = copyright_block.sub("", text)
+    return "\n".join(ln for ln in text.split("\n") if not drop.match(ln))
 
 
 # The public headers, ordered so that each comes after the ones it uses:
@@ -127,17 +129,20 @@ def clean(text):
 # each header also includes its own dependencies, and those includes are the
 # ones this script removes. Sorting them here rather than hardcoding a list
 # means a release that adds or rearranges a header still amalgamates.
-HEADERS = sorted(h for h in os.listdir(os.path.join(src, 'inc'))
-                 if h.startswith('bearssl_') and h.endswith('.h'))
+HEADERS = sorted(
+    h
+    for h in os.listdir(os.path.join(src, "inc"))
+    if h.startswith("bearssl_") and h.endswith(".h")
+)
 DEP = re.compile(r'^\s*#\s*include\s*"(bearssl[a-z0-9_]*\.h)"', re.M)
 
 
 def header_order():
-    deps = {h: DEP.findall(read('inc/' + h)) for h in HEADERS}
+    deps = {h: DEP.findall(read("inc/" + h)) for h in HEADERS}
     order, seen = [], set()
 
     def visit(h, stack=()):
-        assert h not in stack, 'include cycle: %s' % ' -> '.join(stack + (h,))
+        assert h not in stack, "include cycle: %s" % " -> ".join(stack + (h,))
         if h in seen:
             return
         seen.add(h)
@@ -152,25 +157,27 @@ def header_order():
 
 HEADERS = header_order()
 
-umbrella = read('inc/bearssl.h')
+umbrella = read("inc/bearssl.h")
 marker = '#include "bearssl_hash.h"'
-assert marker in umbrella, 'inc/bearssl.h no longer includes bearssl_hash.h'
-inlined = '\n\n'.join('/* ==== inc/%s ==== */\n%s' % (h, clean(read('inc/' + h)).strip())
-                      for h in HEADERS)
+assert marker in umbrella, "inc/bearssl.h no longer includes bearssl_hash.h"
+inlined = "\n\n".join(
+    "/* ==== inc/%s ==== */\n%s" % (h, clean(read("inc/" + h)).strip())
+    for h in HEADERS
+)
 # Put the twelve bodies exactly where the umbrella's include block was, so
 # upstream's order is preserved: bearssl_hmac.h uses types from
 # bearssl_hash.h, bearssl_ssl.h uses most of the rest.
-umbrella = clean(umbrella.replace(marker, '@@BEARSSL_HEADERS@@', 1))
-assert '@@BEARSSL_HEADERS@@' in umbrella
-umbrella = umbrella.replace('@@BEARSSL_HEADERS@@', inlined)
+umbrella = clean(umbrella.replace(marker, "@@BEARSSL_HEADERS@@", 1))
+assert "@@BEARSSL_HEADERS@@" in umbrella
+umbrella = umbrella.replace("@@BEARSSL_HEADERS@@", inlined)
 
 sources = []
-for root, _dirs, files in os.walk(os.path.join(src, 'src')):
+for root, _dirs, files in os.walk(os.path.join(src, "src")):
     for f in files:
-        if f.endswith('.c'):
+        if f.endswith(".c"):
             sources.append(os.path.relpath(os.path.join(root, f), src))
 sources.sort()
-assert sources, 'no sources under %s/src' % src
+assert sources, "no sources under %s/src" % src
 
 # A handful of sources set a configuration macro before including inner.h --
 # aes_x86ni.c's `#define BR_ENABLE_INTRINSICS 1` is what makes inner.h define
@@ -179,34 +186,45 @@ assert sources, 'no sources under %s/src' % src
 # see an inner.h that was expanded without them. Only macros inner.h actually
 # reads are moved; a file's private ones (the T0_* byte-encoders) stay where
 # they are, since they are needed no earlier than their own body.
-INNER_TEXT = read('src/inner.h')
-DEFINE_LINE = re.compile(r'^\s*#\s*define\s+([A-Za-z_]\w*)')
+INNER_TEXT = read("src/inner.h")
+DEFINE_LINE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)")
 
 
 def hoisted_defines():
     found = {}
     for f in sources:
-        for ln in read(f).split('\n'):
+        for ln in read(f).split("\n"):
             if re.match(r'^\s*#\s*include\s*"inner\.h"', ln):
                 break
             m = DEFINE_LINE.match(ln)
-            if m and re.search(r'\b%s\b' % m.group(1), INNER_TEXT):
+            if m and re.search(r"\b%s\b" % m.group(1), INNER_TEXT):
                 prev = found.setdefault(m.group(1), ln.strip())
-                assert prev == ln.strip(), \
-                    '%s: conflicting definition of %s' % (f, m.group(1))
+                assert prev == ln.strip(), (
+                    "%s: conflicting definition of %s" % (f, m.group(1))
+                )
     return found
 
 
 HOISTED = hoisted_defines()
-hoist_line = re.compile(r'^\s*#\s*define\s+(%s)\b' % '|'.join(HOISTED) if HOISTED else r'(?!)')
+hoist_line = re.compile(
+    r"^\s*#\s*define\s+(%s)\b" % "|".join(HOISTED) if HOISTED else r"(?!)"
+)
 
-parts = [PROLOGUE, umbrella.rstrip(), '',
-         '#ifdef BEARSSL_IMPLEMENTATION', '',
-         '/* configuration the sources below set before including inner.h */']
+parts = [
+    PROLOGUE,
+    umbrella.rstrip(),
+    "",
+    "#ifdef BEARSSL_IMPLEMENTATION",
+    "",
+    "/* configuration the sources below set before including inner.h */",
+]
 parts += [HOISTED[k] for k in sorted(HOISTED)]
-parts += ['',
-          '/* ==== src/inner.h ==== */',
-          clean(read('src/inner.h')).strip(), '']
+parts += [
+    "",
+    "/* ==== src/inner.h ==== */",
+    clean(read("src/inner.h")).strip(),
+    "",
+]
 
 # Upstream compiles one object per source file, so two files are free to
 # define a file-scope `static` of the same name -- and 70-odd of them do
@@ -218,11 +236,13 @@ parts += ['',
 # linkage -- the public API, everything inner.h publishes -- can be caught by
 # it. The renames are #defines around one file's body, so the asserts below
 # rule out the two spellings a #define would also rewrite by mistake.
-STATIC_DECL = re.compile(r'^static\b[^;{=]*?([A-Za-z_]\w*)\s*[\(\[=;]', re.M)
+STATIC_DECL = re.compile(r"^static\b[^;{=]*?([A-Za-z_]\w*)\s*[\(\[=;]", re.M)
 # File-local typedefs collide the same way (two ec_*.c files each define
 # their own `p256_jacobian`), and a #define renames a type name as readily as
 # a function name.
-TYPEDEF_DECL = re.compile(r'^\}\s*([A-Za-z_]\w*)\s*;|^typedef\s+[^;{]*?([A-Za-z_]\w*)\s*;', re.M)
+TYPEDEF_DECL = re.compile(
+    r"^\}\s*([A-Za-z_]\w*)\s*;|^typedef\s+[^;{]*?([A-Za-z_]\w*)\s*;", re.M
+)
 
 
 def declared_names(text):
@@ -233,7 +253,7 @@ def declared_names(text):
 
 
 def stem_of(path):
-    return re.sub(r'\W', '_', os.path.splitext(os.path.basename(path))[0])
+    return re.sub(r"\W", "_", os.path.splitext(os.path.basename(path))[0])
 
 
 def collisions(bodies):
@@ -253,17 +273,22 @@ def collisions(bodies):
             # a struct field or a type tag of the same name. Upstream has no
             # such overlap in a file that declares the name; fail loudly
             # rather than silently miscompile if a release grows one.
-            assert not re.search(r'(?:\.|->)\s*' + name + r'\b', bodies[f]), \
-                'cannot rename %s: used as a member in %s' % (name, f)
-            assert not re.search(r'\b(?:struct|union|enum)\s+' + name + r'\b', bodies[f]), \
-                'cannot rename %s: used as a tag in %s' % (name, f)
+            assert not re.search(r"(?:\.|->)\s*" + name + r"\b", bodies[f]), (
+                "cannot rename %s: used as a member in %s" % (name, f)
+            )
+            assert not re.search(
+                r"\b(?:struct|union|enum)\s+" + name + r"\b", bodies[f]
+            ), "cannot rename %s: used as a tag in %s" % (name, f)
         per_file[f] = local
     return per_file
 
 
-bodies = {f: '\n'.join(ln for ln in clean(read(f)).split('\n')
-                       if not hoist_line.match(ln))
-          for f in sources}
+bodies = {
+    f: "\n".join(
+        ln for ln in clean(read(f)).split("\n") if not hoist_line.match(ln)
+    )
+    for f in sources
+}
 RENAMES = collisions(bodies)
 
 # Same story for the preprocessor: a macro defined in one file dies at the
@@ -271,23 +296,23 @@ RENAMES = collisions(bodies)
 # here -- ec_c25519_i15.c's `#define f255_mul(d, a, b)` collides with the
 # function ec_c25519_i31.c defines under that name. Undefining each file's
 # own macros after its body restores the per-file lifetime.
-MACRO_DEF = re.compile(r'^\s*#\s*define\s+([A-Za-z_]\w*)', re.M)
+MACRO_DEF = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)", re.M)
 
 for f in sources:
     stem = stem_of(f)
     local = RENAMES[f]
-    parts.append('/* ==== %s ==== */' % f)
+    parts.append("/* ==== %s ==== */" % f)
     for n in local:
-        parts.append('#define %s br_amalg_%s_%s' % (n, stem, n))
+        parts.append("#define %s br_amalg_%s_%s" % (n, stem, n))
     parts.append(bodies[f].strip())
     for n in local:
-        parts.append('#undef %s' % n)
+        parts.append("#undef %s" % n)
     for m in sorted(set(MACRO_DEF.findall(bodies[f]))):
-        parts.append('#undef %s' % m)
-    parts.append('')
+        parts.append("#undef %s" % m)
+    parts.append("")
 
-parts.append('#endif /* BEARSSL_IMPLEMENTATION */')
-text = '\n'.join(parts) + '\n'
+parts.append("#endif /* BEARSSL_IMPLEMENTATION */")
+text = "\n".join(parts) + "\n"
 
 # `inline` is the one thing in upstream that C89 has no spelling for, and it
 # is the only reason this library would need a dialect of its own: with the
@@ -301,11 +326,18 @@ text = '\n'.join(parts) + '\n'
 # extension left is `unsigned __int128`, which inner.h turns on for itself
 # on 64-bit gcc/clang and which is no more standard in C99 than in C89 --
 # -pedantic notes it, and lib/bearssl.c is compiled at -w anyway.
-text = re.sub(r'^static\s+inline\b', 'static', text, flags=re.M)
-assert not re.search(r'(?<![\w])inline(?![\w])',
-                     '\n'.join(ln for ln in text.split('\n')
-                                if not ln.lstrip().startswith('*'))), \
-    'an `inline` this script does not rewrite is left in the output'
-open(out, 'w', encoding='utf-8').write(text)
-print('%s: %d headers, %d sources, %d renamed statics'
-      % (out, len(HEADERS) + 1, len(sources), len(set(n for v in RENAMES.values() for n in v))))
+text = re.sub(r"^static\s+inline\b", "static", text, flags=re.M)
+assert not re.search(
+    r"(?<![\w])inline(?![\w])",
+    "\n".join(ln for ln in text.split("\n") if not ln.lstrip().startswith("*")),
+), "an `inline` this script does not rewrite is left in the output"
+open(out, "w", encoding="utf-8").write(text)
+print(
+    "%s: %d headers, %d sources, %d renamed statics"
+    % (
+        out,
+        len(HEADERS) + 1,
+        len(sources),
+        len(set(n for v in RENAMES.values() for n in v)),
+    )
+)

@@ -3,10 +3,10 @@
  * KDE Connect / LocalSend find peers at all.
  *
  * Two halves: the daemon (avahi) and the NSS plugin (nss-mdns). Installing the
- * daemon alone is the classic half-configuration — the printer shows up in the
- * CUPS web UI but nothing can resolve its name, because /etc/nsswitch.conf still
- * has no `mdns` entry. The edit below is idempotent and only touches the hosts:
- * line (§2).
+ * daemon alone is the classic half-configuration - the printer shows up in the
+ * CUPS web UI but nothing can resolve its name, because /etc/nsswitch.conf
+ * still has no `mdns` entry. The edit below is idempotent and only touches the
+ * hosts: line (§2).
  *
  * Was modules/avahi.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.
@@ -48,12 +48,15 @@ int osrm_avahi(void) {
             free(buf);
             goto service;
         }
-        osr_info("adding mdns4_minimal to the hosts: line in /etc/nsswitch.conf");
+        osr_info(
+            "adding mdns4_minimal to the hosts: line in /etc/nsswitch.conf");
         {
             char *argv[5];
-            argv[0] = (char *)"cp"; argv[1] = (char *)"-f";
+            argv[0] = (char *)"cp";
+            argv[1] = (char *)"-f";
             argv[2] = (char *)"/etc/nsswitch.conf";
-            argv[3] = (char *)"/etc/nsswitch.conf.bak"; argv[4] = NULL;
+            argv[3] = (char *)"/etc/nsswitch.conf.bak";
+            argv[4] = NULL;
             (void)osr_run_root(argv);
         }
         /* Standard upstream ordering: mdns before dns, with [NOTFOUND=return]
@@ -65,7 +68,8 @@ int osrm_avahi(void) {
                 const char *p = l.start + 6;
                 const char *end = l.start + l.len;
                 str_addz(&out, "hosts:");
-                while (p < end && (*p == ' ' || *p == '\t')) str_addc(&out, *p++);
+                while (p < end && (*p == ' ' || *p == '\t'))
+                    str_addc(&out, *p++);
                 str_addz(&out, "mdns4_minimal [NOTFOUND=return] ");
                 str_add(&out, p, (size_t)(end - p));
                 rewrote = 1;
@@ -83,8 +87,10 @@ int osrm_avahi(void) {
         (void)osr_write_root("/etc/nsswitch.conf.new", str_text(&out));
         {
             char *argv[4];
-            argv[0] = (char *)"mv"; argv[1] = (char *)"/etc/nsswitch.conf.new";
-            argv[2] = (char *)"/etc/nsswitch.conf"; argv[3] = NULL;
+            argv[0] = (char *)"mv";
+            argv[1] = (char *)"/etc/nsswitch.conf.new";
+            argv[2] = (char *)"/etc/nsswitch.conf";
+            argv[3] = NULL;
             (void)osr_run_root(argv);
         }
         str_free(&out);

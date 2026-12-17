@@ -15,15 +15,16 @@
 #ifndef OSR_CMDS_H
 #define OSR_CMDS_H
 
-int osr_ui_main(int argc, char **argv);       /* lib/ui.sh */
-int osr_log_main(int argc, char **argv);      /* lib/log.sh */
+int osr_ui_main(int argc, char **argv);  /* lib/ui.sh */
+int osr_log_main(int argc, char **argv); /* lib/log.sh */
 
 /* osr_log_step -- an [INFO] line carrying the "[03/12] " step counter, for a
  * caller inside this process (the runner, per module). osr_step_prefix is that
- * counter alone, for a caller composing its own line; buf must hold 32 bytes. */
+ * counter alone, for a caller composing its own line; buf must hold 32 bytes.
+ */
 void osr_log_step(const char *msg);
 const char *osr_step_prefix(char *buf, size_t buf_sz);
-int osr_state_main(int argc, char **argv);    /* lib/state.sh */
+int osr_state_main(int argc, char **argv); /* lib/state.sh */
 
 /* osr_state_get / osr_state_set -- the state file from inside this process,
  * where the shell tier spent a fork on `osr state get`. get yields the value
@@ -39,7 +40,7 @@ int osr_state_set(const char *key, const char *value);
  * per line, manifest-independent order. */
 int osr_installed_add(const char *name);
 void osr_installed_get(Str *out);
-int osr_user_main(int argc, char **argv);     /* lib/user.sh */
+int osr_user_main(int argc, char **argv); /* lib/user.sh */
 
 /* The login-shell half of lib/user.sh, for a caller inside this process. They
  * write, which is why they were the last of that lib to stay in sh: as_root
@@ -55,7 +56,7 @@ int osr_set_login_shell(const char *user, const char *shell);
  * child it forks (install.sh's `export`). Order: --user > $SUDO_USER >
  * $USER > whoever we are (§8). */
 void osr_resolve_user(const char *explicit_user);
-int osr_theme_main(int argc, char **argv);    /* lib/theme.sh */
+int osr_theme_main(int argc, char **argv); /* lib/theme.sh */
 
 /* osr_theme_meta -- a theme's single-valued `key: value` field, appended to
  * out and left empty when the theme does not define it (osr_theme_meta). */
@@ -81,7 +82,7 @@ int osr_apply_theme_configs(void);
 /* osr_theme_read_lines -- a manifest's directive lines, as a `while IFS= read`
  * loop over `osr theme lines` would have seen them (lib/theme.c). */
 void osr_theme_read_lines(Str *out, const char *path);
-int osr_detect_main(int argc, char **argv);   /* lib/detect.sh */
+int osr_detect_main(int argc, char **argv); /* lib/detect.sh */
 
 /* osr_detect_export -- osr_detect, straight into this process's environment,
  * for the runner: the facts set with setenv so every child it forks inherits
@@ -93,9 +94,9 @@ void osr_detect_export(const char *what);
  * the OSR_GPU_DEVICES osr_detect exported. 0 when this box has no such GPU,
  * which is different from one whose codename lspci could not name. */
 int osr_gpu_chip(Str *out, const char *vendor);
-int osr_install_main(int argc, char **argv);  /* install.sh */
-int osr_module_main(int argc, char **argv);   /* the Linux C modules */
-int osr_pkg_main(int argc, char **argv);      /* lib/pkg.sh */
+int osr_install_main(int argc, char **argv); /* install.sh */
+int osr_module_main(int argc, char **argv);  /* the Linux C modules */
+int osr_pkg_main(int argc, char **argv);     /* lib/pkg.sh */
 
 #ifdef _WIN32
 /* osr_reg_read_str -- one REG_SZ registry value into a bounded buffer, 1 when
@@ -107,16 +108,16 @@ int osr_pkg_main(int argc, char **argv);      /* lib/pkg.sh */
 int osr_reg_read_str(void *root, const char *subkey, const char *value,
                      char *out, unsigned long out_sz);
 #endif
-int osr_net_main(int argc, char **argv);      /* lib/net.sh */
-int osr_build_main(int argc, char **argv);    /* lib/build.sh */
-int osr_config_main(int argc, char **argv);   /* lib/config.sh */
-int osr_git_main(int argc, char **argv);      /* lib/git.sh */
-int osr_service_main(int argc, char **argv);  /* lib/service.sh */
-int osr_preflight_main(int argc, char **argv);/* lib/preflight.sh */
-int osr_fonts_main(int argc, char **argv);    /* lib/fonts.sh */
-int osr_migrate_main(int argc, char **argv);  /* lib/migrate.sh */
-int osr_apply_main(int argc, char **argv);    /* lib/apply.sh */
-int osr_reload_main(int argc, char **argv);   /* lib/reload.sh */
+int osr_net_main(int argc, char **argv);       /* lib/net.sh */
+int osr_build_main(int argc, char **argv);     /* lib/build.sh */
+int osr_config_main(int argc, char **argv);    /* lib/config.sh */
+int osr_git_main(int argc, char **argv);       /* lib/git.sh */
+int osr_service_main(int argc, char **argv);   /* lib/service.sh */
+int osr_preflight_main(int argc, char **argv); /* lib/preflight.sh */
+int osr_fonts_main(int argc, char **argv);     /* lib/fonts.sh */
+int osr_migrate_main(int argc, char **argv);   /* lib/migrate.sh */
+int osr_apply_main(int argc, char **argv);     /* lib/apply.sh */
+int osr_reload_main(int argc, char **argv);    /* lib/reload.sh */
 
 #ifndef _WIN32
 /* POSIX-only commands, and each for a reason of its own rather than because
@@ -131,10 +132,10 @@ int osr_reload_main(int argc, char **argv);   /* lib/reload.sh */
  * None of the four has a Windows analogue that would answer the same question,
  * and an entry point that returned "not here" would put a command in the help
  * text that can never do anything. */
-int osr_gnome_main(int argc, char **argv);    /* lib/gnome.sh */
+int osr_gnome_main(int argc, char **argv); /* lib/gnome.sh */
 int osr_benchmark_main(int argc, char **argv);
 int osr_undervolt_main(int argc, char **argv);
-int osr_testrun_main(int argc, char **argv);  /* test/run.sh */
+int osr_testrun_main(int argc, char **argv); /* test/run.sh */
 #endif
 
 /* osr_module_names -- the C modules' names, one per line, for the listing
@@ -153,7 +154,7 @@ int osr_module_run(const char *name, int theme_only);
 /* osr_wallpaper_main -- wallpaper.sh: set or query the current theme's
  * wallpaper. Its own command rather than a mode of `osr install`, the same
  * separation wallpaper.sh has from install.sh: this is not an install. */
-int osr_wallpaper_main(int argc, char **argv);/* wallpaper.sh */
+int osr_wallpaper_main(int argc, char **argv); /* wallpaper.sh */
 
 /* osr_update_main -- replace this binary with a newer one: the release
  * artifact for this OS/arch/libc, or (--src) a rebuild from the sources.

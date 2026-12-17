@@ -1,4 +1,4 @@
-# custom-pre.sh — theme-owned lock screen LAYOUT (i3-rosemary).
+# custom-pre.sh - theme-owned lock screen LAYOUT (i3-rosemary).
 #
 # betterlockscreen sources this from prelock(), after the rc and after it has
 # reset `lockargs`, and it appends "${lockargs[@]}" LAST to the i3lock-color

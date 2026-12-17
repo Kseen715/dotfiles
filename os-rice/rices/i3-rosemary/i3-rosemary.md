@@ -26,11 +26,11 @@ A full i3/X11 desktop in a muted rose dark palette, on **Void (xbps)** and on
 ## Where the look comes from
 
 Base colors and the general shape (polybar over gaps, rofi grid, picom blur,
-betterlockscreen) are derived from [dcindallas/dots-new][dots] — its Base16
+betterlockscreen) are derived from [dcindallas/dots-new][dots] - its Base16
 Twilight bases pulled toward rose, plus the pink accent that setup uses for its
 rofi selection. The upstream repo drives all of this through `flavours` at
 runtime; here the colors are static files instead, because os-rice's config
-model is layered ownership ([[os-rice/DESIGN#5. Config layering — every config, not just zsh|DESIGN 5]]), not a theme daemon.
+model is layered ownership ([[os-rice/DESIGN#5. Config layering - every config, not just zsh|DESIGN 5]]), not a theme daemon.
 
 [dots]: https://github.com/dcindallas/dots-new
 
@@ -64,15 +64,15 @@ desaturated neutral. Keep it that way when adding modules.
 | `config/i3/90-theme.conf` | `~/.config/i3/config.d/90-theme.conf` |
 | `config/polybar/colors.ini` | `~/.config/polybar/colors.ini` |
 | `config/rofi/colors.rasi` | `~/.config/rofi/colors.rasi` |
-| `config/rofi/{launcher,powermenu}.rasi` | `~/.config/rofi/` — square-cornered copies of the dotfiles layouts (this rice rounds nothing) |
+| `config/rofi/{launcher,powermenu}.rasi` | `~/.config/rofi/` - square-cornered copies of the dotfiles layouts (this rice rounds nothing) |
 | `config/dunst/90-theme.conf` | `~/.config/dunst/dunstrc.d/90-theme.conf` |
 | `config/picom/90-theme.conf` | `~/.config/picom/90-theme.conf` |
 | `config/xprofile/90-theme.sh` | `~/.config/xprofile.d/90-theme.sh` |
 | `config/Xresources/colors` | appended to `~/.Xresources` |
 | `config/gtk-{2,3,4}.0/*`, `xsettingsd/*`, `qt{5,6}ct/*` | `~/.config/...` |
 | `config/betterlockscreen/*` | `~/.config/betterlockscreen/` |
-| `lightdm/lightdm-gtk-greeter.conf.tmpl` | `/etc/lightdm/` (root — the greeter has no home) |
-| `config/lightdm/gtk-greeter.css` | `/var/lib/lightdm/.config/gtk-3.0/gtk.css` — square-cornered copy of the dotfiles template (this rice rounds nothing, and the greeter runs before any compositor) |
+| `lightdm/lightdm-gtk-greeter.conf.tmpl` | `/etc/lightdm/` (root - the greeter has no home) |
+| `config/lightdm/gtk-greeter.css` | `/var/lib/lightdm/.config/gtk-3.0/gtk.css` - square-cornered copy of the dotfiles template (this rice rounds nothing, and the greeter runs before any compositor) |
 | `config/{ghostty,wezterm,btop,serie}/*`, `starship.palette.toml`, `zsh/90-theme.zsh` | terminal + shell |
 | `config/micro/{settings.json,rosemary.micro}` | merged over the dotfiles micro base |
 | `config/evolution/gsettings.conf` | applied with `gsettings` (key-by-key) |
@@ -91,7 +91,7 @@ Everything else in `~/.config` belongs to the dotfiles base layer or to you.
 2. On Void: `xbps-install -S void-repo-nonfree void-repo-multilib` if you want
    `steam`. On Debian/Ubuntu: `dpkg --add-architecture i386` for the same reason.
 3. Run `sensors-detect` once so polybar's temperature module has a zone.
-4. Set your location in `redshift/redshift.conf` — the default is Moscow.
+4. Set your location in `redshift/redshift.conf` - the default is Moscow.
 5. Save a monitor layout with `autorandr --save <name>`; the i3 config runs
    `autorandr --change` at startup.
 
@@ -102,15 +102,15 @@ each one is a bug you would otherwise hit and not connect back to the WM:
 
 | you press / click | what makes it work |
 |---|---|
-| volume / brightness keys | `~/.config/i3/scripts/osd.sh` — changes the level *and* draws the progress popup, redrawn in place. It probes for pamixer, then pactl, then wpctl, so the keys work on releases that package none of the first choice. |
+| volume / brightness keys | `~/.config/i3/scripts/osd.sh` - changes the level *and* draws the progress popup, redrawn in place. It probes for pamixer, then pactl, then wpctl, so the keys work on releases that package none of the first choice. |
 | nothing, for ten minutes, mid-film | `xidlehook --not-when-audio --not-when-fullscreen`. `xautolock` (the fallback where there is no Rust toolchain) counts wall-clock idle and will blank the screen during a video. |
-| Thunar → "Open Terminal Here" | `modules/helpers.c` — Thunar shells out to `exo-open --launch TerminalEmulator`, which resolves through `~/.config/xfce4/helpers.rc`. Nothing outside XFCE ever writes that file, so without it the menu entry is present and does nothing. |
+| Thunar → "Open Terminal Here" | `modules/helpers.c` - Thunar shells out to `exo-open --launch TerminalEmulator`, which resolves through `~/.config/xfce4/helpers.rc`. Nothing outside XFCE ever writes that file, so without it the menu entry is present and does nothing. |
 | `$mod+Return` when ghostty is broken | `xterm`, installed by the same module purely as the escape hatch. |
-| a GUI app asking for root | `polkit-agent` — without it every such action fails silently. |
+| a GUI app asking for root | `polkit-agent` - without it every such action fails silently. |
 | "Move to Trash" | `gvfs`. |
 | plugging in a USB stick | `udiskie --tray` over `udisks2`. |
 | a Flatpak's file dialog | `xdg-desktop-portal-gtk`, pinned in `i3-portals.conf` because i3 has no portal backend of its own. |
-| your theme, in every app | `xsettingsd` — i3 has no settings daemon, which is why "the theme only works in some apps" is the most common i3 complaint. |
+| your theme, in every app | `xsettingsd` - i3 has no settings daemon, which is why "the theme only works in some apps" is the most common i3 complaint. |
 
 ## Two config shapes worth knowing
 
@@ -119,16 +119,16 @@ composition instead (`lib/config.sh`):
 
 - **One-JSON editors** (micro) have no include, so `compose_json_config` merges
   the rice's theme keys over the dotfiles base. The installed `settings.json` is
-  *generated output* — edit the base or the rice fragment.
+  *generated output* - edit the base or the rice fragment.
 - **Mozilla apps** (Firefox, and Thunderbird if you swap it in) keep settings in a randomly-named
   profile directory, so `install_mozilla_layer` walks `profiles.ini` and writes
   `user.js` + `chrome/userChrome.css` into each one. An app that has never been
-  launched has no profile yet: the module says so and succeeds — rerun it after
+  launched has no profile yet: the module says so and succeeds - rerun it after
   the first start.
 
 ## Two apps that are deliberately different
 
-- **Evolution** stores its look in GSettings, not a config file, and it is GTK3 —
+- **Evolution** stores its look in GSettings, not a config file, and it is GTK3 -
   which has no per-application CSS selector. So the rice ships a *private* GTK
   theme (`~/.local/share/themes/osr-evolution/`) and a `.desktop` override that
   selects it with `GTK_THEME=`, instead of writing rules into
@@ -137,13 +137,13 @@ composition instead (`lib/config.sh`):
   Evolution version does not have, so it survives upgrades in both directions.
   It is the rice's one mail client; `thunderbird` remains an available module.
 - **VS Code** is installed and then left alone. It has its own Settings Sync and
-  profiles, which write the same `settings.json` os-rice would own — two managers
+  profiles, which write the same `settings.json` os-rice would own - two managers
   on one file means the last writer wins and the other silently loses edits.
   Pick the theme inside VS Code.
 
 ## Debian/Ubuntu notes
 
-Nothing extra to do — the manifest is the same. Two things worth knowing:
+Nothing extra to do - the manifest is the same. Two things worth knowing:
 
 1. `firefox` on **Ubuntu** is a snap stub, and the snap keeps its profile under
    `~/snap/firefox/`. `modules/firefox.sh` follows the profile rather than
@@ -156,20 +156,20 @@ Nothing extra to do — the manifest is the same. Two things worth knowing:
 
 | component | Void | Debian/Ubuntu |
 |---|---|---|
-| rose GTK/Kvantum theme | not packaged — Adwaita-dark + a `gtk.css` accent override | same |
-| Bibata/Capitaine cursors | not packaged — `Vanilla-DMZ` is the stand-in | packaged, but the rice stays on the same stand-in for one look on both |
+| rose GTK/Kvantum theme | not packaged - Adwaita-dark + a `gtk.css` accent override | same |
+| Bibata/Capitaine cursors | not packaged - `Vanilla-DMZ` is the stand-in | packaged, but the rice stays on the same stand-in for one look on both |
 | `betterlockscreen` | packaged | built by `provide_betterlockscreen` (upstream script) |
 | `autotiling` | packaged | packaged from trixie; built from the upstream script elsewhere |
-| `xidlehook` (idle inhibits) | `cargo:` — `rust` is listed before `i3lock` | same |
+| `xidlehook` (idle inhibits) | `cargo:` - `rust` is listed before `i3lock` | same |
 | `xcolor`, `ouch` | packaged | `cargo:` |
-| `rofimoji`, `rofi-calc`, `rofi-emoji` | packaged | not in the archive — skipped, fcitx5's own emoji picker remains |
-| `libinput-gestures` (swipes) | packaged | not in the archive — skipped |
+| `rofimoji`, `rofi-calc`, `rofi-emoji` | packaged | not in the archive - skipped, fcitx5's own emoji picker remains |
+| `libinput-gestures` (swipes) | packaged | not in the archive - skipped |
 | `keyd` (kernel-level remap) | packaged | trixie only; `xcape` covers dual-role keys elsewhere |
-| RAW thumbnails | `libopenraw-pixbuf-loader` | no `libopenraw` at all — RAW previews are lost |
+| RAW thumbnails | `libopenraw-pixbuf-loader` | no `libopenraw` at all - RAW previews are lost |
 | `discord`, `gradia` | Flatpak | Flatpak |
-| `elogind` | installed (runit has no logind) | **not** installed — systemd provides it, and apt would remove `systemd-sysv` to make room |
+| `elogind` | installed (runit has no logind) | **not** installed - systemd provides it, and apt would remove `systemd-sysv` to make room |
 
 See [[os-rice/i3-void-packages|i3-void-packages]] for the Void component → package writeup, and
-the third-pass block in `lib/pkgmap/apt.map` for the apt one — every row there
+the third-pass block in `lib/pkgmap/apt.map` for the apt one - every row there
 was checked against the real binary index for bullseye, bookworm, trixie, jammy
 and noble.

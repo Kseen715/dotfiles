@@ -20,11 +20,8 @@
 int osrm_arocc(void) {
     static const char *const pkgs[] = { "build", "git", "zig", NULL };
     static const OsrCcSource arocc = {
-        "arocc",
-        "https://github.com/Vexu/arocc",
-        pkgs,
-        "zig build -Doptimize=ReleaseFast --prefix \"$PREFIX\"\n",
-        1
+        "arocc", "https://github.com/Vexu/arocc", pkgs,
+        "zig build -Doptimize=ReleaseFast --prefix \"$PREFIX\"\n", 1
     };
     return osr_cc_from_source(&arocc);
 }

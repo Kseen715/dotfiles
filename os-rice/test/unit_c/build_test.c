@@ -8,7 +8,8 @@
  *
  *   btop     btop-x86_64-unknown-linux-musl.tar.gz   (uname arch)
  *   gh       gh_1.2.3_linux_amd64.tar.gz             (dpkg arch, no `v`)
- *   lsd      lsd-v1.2.3-x86_64-...tar.gz             (tag repeated, `v` and all)
+ *   lsd      lsd-v1.2.3-x86_64-...tar.gz             (tag repeated, `v`
+ *                                                    and all)
  *   fzf      fzf-1.2.3-linux_amd64.tar.gz            (no `v`, underscore arch)
  *
  * Get one wrong and the download 404s, which `curl -f` turns into a failure --
@@ -37,9 +38,7 @@ static OsrSandbox sb;
 
 /* plant -- which binaries the archive stubs lay down when they "unpack". A
  * builder then finds them with its own search and installs them. */
-static void plant(const char *names) {
-    osr_sb_env(&sb, "PLANT", names);
-}
+static void plant(const char *names) { osr_sb_env(&sb, "PLANT", names); }
 
 /* plant_paths -- for the builders that unpack a SOURCE tree and run something
  * out of it: each entry is a path relative to the -C dir, optionally
@@ -91,7 +90,8 @@ int main(void) {
     osr_sb_mask(&sb, "tmp.");
 
     /* --- curl: canned release metadata, and a payload where asked ------- */
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dest=; _url=; _prev=\n"
         "for _a in \"$@\"; do\n"
@@ -122,7 +122,8 @@ int main(void) {
         "exit 0\n");
 
     /* --- tar / unzip: log, then plant what the builder will look for ---- */
-    osr_sb_stub_body(&sb, "tar",
+    osr_sb_stub_body(
+        &sb, "tar",
         "printf 'tar %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dir=; _prev=\n"
         "for _a in \"$@\"; do [ \"$_prev\" = \"-C\" ] && _dir=$_a; _prev=$_a; done\n"
@@ -149,7 +150,8 @@ int main(void) {
         "  fi\n"
         "done\n"
         "exit 0\n");
-    osr_sb_stub_body(&sb, "unzip",
+    osr_sb_stub_body(
+        &sb, "unzip",
         "printf 'unzip %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dir=; _prev=\n"
         "for _a in \"$@\"; do [ \"$_prev\" = \"-d\" ] && _dir=$_a; _prev=$_a; done\n"
@@ -161,7 +163,8 @@ int main(void) {
         "done\n"
         "exit 0\n");
 
-    osr_sb_stub_body(&sb, "git",
+    osr_sb_stub_body(
+        &sb, "git",
         "printf 'git %s\\n' \"$*\" >>\"$LOG\"\n"
         "[ \"$1\" = clone ] || exit 0\n"
         "for _a in \"$@\"; do _dst=$_a; done\n"
@@ -179,10 +182,11 @@ int main(void) {
 
     /* Everything that mutates the machine: logs, does nothing. */
     {
-        static const char *const quiet[] = {
-            "install", "apt-get", "make", "makepkg", "pacman", "ldconfig",
-            "zig", "mkdir", "ln", "dnf", "bash", "apt-mark", NULL
-        };
+        static const char *const quiet[] = { "install", "apt-get", "make",
+                                             "makepkg", "pacman",  "ldconfig",
+                                             "zig",     "mkdir",   "ln",
+                                             "dnf",     "bash",    "apt-mark",
+                                             NULL };
         int i;
         for (i = 0; quiet[i] != NULL; i++) {
             HStr body;
@@ -198,7 +202,8 @@ int main(void) {
     osr_sb_stub_body(&sb, "rpm", "exit 1\n");
     /* cmake reports the parallelism it was given through the environment, so
      * the -j a builder chose is visible in the log. */
-    osr_sb_stub_body(&sb, "cmake",
+    osr_sb_stub_body(
+        &sb, "cmake",
         "printf 'cmake %s%s\\n' \"$*\" "
         "\"${CMAKE_BUILD_PARALLEL_LEVEL:+ jobs=$CMAKE_BUILD_PARALLEL_LEVEL}\" >>\"$LOG\"\n"
         "exit 0\n");
@@ -216,8 +221,7 @@ int main(void) {
         "is the same as one that is not there");
     ran("/usr/local/bin/gh",
         "gh: into /usr/local/bin, which is ours and not the package manager's");
-    ran("sudo install",
-        "gh: and it escalates to put it there");
+    ran("sudo install", "gh: and it escalates to put it there");
 
     plant("btop");
     build("provide_btop_tarball");
@@ -246,7 +250,8 @@ int main(void) {
     osr_sb_env(&sb, "OSR_ARCH", "riscv64");
     plant("btop");
     build("provide_btop_tarball");
-    did_not("install -m 0755",
+    did_not(
+        "install -m 0755",
         "btop: an architecture upstream ships no asset for installs NOTHING -- "
         "the alternative is putting an x86_64 binary on a riscv box");
     osr_sb_env(&sb, "OSR_ARCH", "x86_64");
@@ -314,10 +319,10 @@ int main(void) {
     plant("yazi ya");
     build("provide_yazi_bin");
     did_not("unzip",
-        "yazi: an arch with no prebuilt asset does not download one");
+            "yazi: an arch with no prebuilt asset does not download one");
     said("cargo",
-        "yazi: it falls back to building from source instead of failing -- "
-        "yazi is a Rust program and cargo can produce it anywhere");
+         "yazi: it falls back to building from source instead of failing -- "
+         "yazi is a Rust program and cargo can produce it anywhere");
     osr_sb_env(&sb, "OSR_ARCH", "x86_64");
 
     /* ================================================================
@@ -348,7 +353,7 @@ int main(void) {
     plant("zig");
     build("provide_zig");
     said("no zig tarball for arch riscv64",
-        "zig: an arch the index has no tarball for stops with a clear reason");
+         "zig: an arch the index has no tarball for stops with a clear reason");
     did_not("tar -xf", "zig: and nothing is unpacked");
     osr_sb_env(&sb, "OSR_ARCH", "x86_64");
 
@@ -378,14 +383,14 @@ int main(void) {
         "chafa: configured into /usr/local, which is ours");
     ran("PKG_CONFIG_PATH=",
         "chafa: with a pkg-config path, so it finds the libraries it needs");
-    ran("make -j4",
-        "chafa: built with the parallelism the caller asked for");
+    ran("make -j4", "chafa: built with the parallelism the caller asked for");
     ran("sudo make", "chafa: and installed as root");
 
     osr_sb_stub_body(&sb, "chafa", "printf 'chafa version 1.20.0\\n'\n");
     plant_paths("chafa-1.2.3/configure");
     build("provide_chafa");
-    did_not("configure",
+    did_not(
+        "configure",
         "chafa: a new enough chafa is left alone -- like fzf, this one's "
         "idempotency is a version, because below 1.16 there is no --probe and "
         "yazi's image preview silently does nothing");
@@ -393,7 +398,8 @@ int main(void) {
     osr_sb_rm(&sb, "bin/chafa");
     plant_paths("");
 
-    plant_paths("ueberzugpp-1.2.3/CMakeLists.txt=cmake_minimum_required(VERSION_3.10)");
+    plant_paths(
+        "ueberzugpp-1.2.3/CMakeLists.txt=cmake_minimum_required(VERSION_3.10)");
     build("provide_ueberzugpp");
     ran("-DENABLE_OPENCV=OFF",
         "ueberzugpp: OpenCV is off -- it is an optional dependency that "
@@ -405,9 +411,9 @@ int main(void) {
     plant_paths("");
     build("provide_ueberzugpp");
     did_not("cmake -S",
-        "ueberzugpp: a tarball with no CMakeLists.txt is upstream having "
-        "changed its layout, and configuring an empty tree would produce a "
-        "confusing failure much later");
+            "ueberzugpp: a tarball with no CMakeLists.txt is upstream having "
+            "changed its layout, and configuring an empty tree would produce a "
+            "confusing failure much later");
 
     osr_sb_env(&sb, "OSR_PKG", "pacman");
     build("provide_paru");
@@ -434,8 +440,8 @@ int main(void) {
      * error 40 lines into a build. */
     build("provide_wezterm");
     said("install 'rust' before wezterm",
-        "wezterm: with no cargo the builder stops and names the prerequisite "
-        "rather than failing somewhere inside a build");
+         "wezterm: with no cargo the builder stops and names the prerequisite "
+         "rather than failing somewhere inside a build");
     did_not("git clone", "wezterm: and nothing is cloned first");
 
     /* ================================================================
@@ -447,13 +453,20 @@ int main(void) {
      * silently at the moment somebody uses it.
      * ================================================================ */
     {
-        static const struct { const char *ver; int build_it; const char *why; } fzf_cases[] = {
-            { "0.29.0 (abc)",  1, "0.29 (Ubuntu 22.04) is replaced" },
-            { "0.60 (devel)",  1, "0.60 (Debian 13 / Ubuntu 25.04) is replaced" },
-            { "0.65.2 (abc)",  1, "0.65.2 -- ONE release under the floor -- is replaced" },
-            { "0.66.0 (abc)",  0, "0.66.0, the exact minimum, is accepted" },
-            { "0.74.3 (abc)",  0, "0.74.3 (Arch/Void/Alpine) is accepted" },
-            { "1.0.0 (abc)",   0, "1.0.0 is accepted: a major bump beats the minor floor" }
+        static const struct {
+            const char *ver;
+            int build_it;
+            const char *why;
+        } fzf_cases[] = {
+            { "0.29.0 (abc)", 1, "0.29 (Ubuntu 22.04) is replaced" },
+            { "0.60 (devel)", 1,
+              "0.60 (Debian 13 / Ubuntu 25.04) is replaced" },
+            { "0.65.2 (abc)", 1,
+              "0.65.2 -- ONE release under the floor -- is replaced" },
+            { "0.66.0 (abc)", 0, "0.66.0, the exact minimum, is accepted" },
+            { "0.74.3 (abc)", 0, "0.74.3 (Arch/Void/Alpine) is accepted" },
+            { "1.0.0 (abc)", 0,
+              "1.0.0 is accepted: a major bump beats the minor floor" }
         };
         size_t i;
         for (i = 0; i < sizeof(fzf_cases) / sizeof(fzf_cases[0]); i++) {
@@ -469,20 +482,29 @@ int main(void) {
             hs_init(&label);
             hs_add(&label, "fzf: ");
             hs_add(&label, fzf_cases[i].why);
-            if (fzf_cases[i].build_it) ran("curl", hs_text(&label));
-            else                       did_not("curl", hs_text(&label));
+            if (fzf_cases[i].build_it)
+                ran("curl", hs_text(&label));
+            else
+                did_not("curl", hs_text(&label));
             hs_free(&label);
         }
         osr_sb_rm(&sb, "bin/fzf");
     }
 
     {
-        static const struct { const char *ver; int build_it; const char *why; } chafa_cases[] = {
-            { "Chafa version 1.8.0",  1, "1.8.0 (Ubuntu 22.04) is replaced" },
-            { "Chafa version 1.14.5", 1, "1.14.5 (Debian 13 / Ubuntu 24.04) is replaced: it has no --probe" },
-            { "Chafa version 1.16.0", 0, "1.16.0, the exact minimum, is accepted" },
+        static const struct {
+            const char *ver;
+            int build_it;
+            const char *why;
+        } chafa_cases[] = {
+            { "Chafa version 1.8.0", 1, "1.8.0 (Ubuntu 22.04) is replaced" },
+            { "Chafa version 1.14.5", 1,
+              "1.14.5 (Debian 13 / Ubuntu 24.04) is replaced: it has no --probe" },
+            { "Chafa version 1.16.0", 0,
+              "1.16.0, the exact minimum, is accepted" },
             { "Chafa version 1.18.2", 0, "1.18.2 (Arch/Void) is accepted" },
-            { "Chafa version 2.0.0",  0, "2.0.0 is accepted: a major bump beats the minor floor" }
+            { "Chafa version 2.0.0", 0,
+              "2.0.0 is accepted: a major bump beats the minor floor" }
         };
         size_t i;
         for (i = 0; i < sizeof(chafa_cases) / sizeof(chafa_cases[0]); i++) {
@@ -498,8 +520,10 @@ int main(void) {
             hs_init(&label);
             hs_add(&label, "chafa: ");
             hs_add(&label, chafa_cases[i].why);
-            if (chafa_cases[i].build_it) ran("configure", hs_text(&label));
-            else                         did_not("configure", hs_text(&label));
+            if (chafa_cases[i].build_it)
+                ran("configure", hs_text(&label));
+            else
+                did_not("configure", hs_text(&label));
             hs_free(&label);
         }
         osr_sb_rm(&sb, "bin/chafa");
@@ -524,15 +548,15 @@ int main(void) {
     ran("ln -sf /opt/AmneziaVPN/AmneziaVPN /usr/local/bin/amneziavpn",
         "amneziavpn: and symlinked onto PATH");
     did_not("cmake",
-        "amneziavpn: nothing is compiled while a ready binary exists");
-    did_not("git clone",
-        "amneziavpn: and nothing is checked out either");
+            "amneziavpn: nothing is compiled while a ready binary exists");
+    did_not("git clone", "amneziavpn: and nothing is checked out either");
 
     osr_sb_env(&sb, "OSR_ARCH", "riscv64");
     build("provide_amneziavpn");
     said("no AmneziaVPN release binary for arch riscv64",
-        "amneziavpn: an arch with no prebuilt installer says so");
-    did_not("install --root",
+         "amneziavpn: an arch with no prebuilt installer says so");
+    did_not(
+        "install --root",
         "amneziavpn: an arch with no prebuilt installer does not download one");
     ran("git clone",
         "amneziavpn: it falls back to the source build rather than stopping");
@@ -553,25 +577,28 @@ int main(void) {
      * ================================================================ */
     {
         static const struct {
-            const char *type; const char *display; const char *wayland;
-            const char *compositor; int wants; const char *why;
+            const char *type;
+            const char *display;
+            const char *wayland;
+            const char *compositor;
+            int wants;
+            const char *why;
         } sessions[] = {
-            { "x11", ":0", "", "",
-              1, "an X11 session installs ueberzugpp" },
-            { "", ":0", "", "",
-              1, "a bare DISPLAY with no XDG_SESSION_TYPE is still X11" },
-            { "wayland", "", "wayland-0", "HYPRLAND_INSTANCE_SIGNATURE",
-              1, "Wayland under Hyprland: yazi routes to Ueberzug, so build it" },
-            { "wayland", "", "wayland-0", "SWAYSOCK",
-              1, "Wayland under sway: the same" },
-            { "wayland", "", "wayland-0", "",
-              0, "Wayland on a compositor yazi has no Ueberzug route for: it "
-                 "uses chafa, so nothing is built" },
-            { "", "", "", "",
-              0, "headless -- a container or an ssh session -- uses chafa" },
-            { "x11", ":0", "", "SWAYSOCK",
-              1, "X11 wins over a stray Wayland variable, because that is the "
-                 "order yazi itself checks in" }
+            { "x11", ":0", "", "", 1, "an X11 session installs ueberzugpp" },
+            { "", ":0", "", "", 1,
+              "a bare DISPLAY with no XDG_SESSION_TYPE is still X11" },
+            { "wayland", "", "wayland-0", "HYPRLAND_INSTANCE_SIGNATURE", 1,
+              "Wayland under Hyprland: yazi routes to Ueberzug, so build it" },
+            { "wayland", "", "wayland-0", "SWAYSOCK", 1,
+              "Wayland under sway: the same" },
+            { "wayland", "", "wayland-0", "", 0,
+              "Wayland on a compositor yazi has no Ueberzug route for: it "
+              "uses chafa, so nothing is built" },
+            { "", "", "", "", 0,
+              "headless -- a container or an ssh session -- uses chafa" },
+            { "x11", ":0", "", "SWAYSOCK", 1,
+              "X11 wins over a stray Wayland variable, because that is the "
+              "order yazi itself checks in" }
         };
         size_t i;
         static const char *const compositor_vars[] = {
@@ -592,16 +619,20 @@ int main(void) {
             osr_sb_env(&sb, "WAYLAND_DISPLAY", sessions[i].wayland);
             for (v = 0; compositor_vars[v] != NULL; v++) {
                 osr_sb_env(&sb, compositor_vars[v],
-                           strcmp(compositor_vars[v], sessions[i].compositor) == 0
-                               ? "/run/user/1000/sock" : "");
+                           strcmp(compositor_vars[v], sessions[i].compositor)
+                                   == 0
+                               ? "/run/user/1000/sock"
+                               : "");
             }
             osr_sb_reset(&sb);
             osr_sb_run_core(&sb, "module", "run", "yazi", (const char *)NULL);
             hs_init(&label);
             hs_add(&label, "yazi image adapter: ");
             hs_add(&label, sessions[i].why);
-            if (sessions[i].wants) ran("ueberzugpp", hs_text(&label));
-            else                   did_not("ueberzugpp", hs_text(&label));
+            if (sessions[i].wants)
+                ran("ueberzugpp", hs_text(&label));
+            else
+                did_not("ueberzugpp", hs_text(&label));
             hs_free(&label);
         }
 
@@ -611,7 +642,8 @@ int main(void) {
         /* Whatever the session, chafa is the adapter that is always available
          * -- and here it is already new enough, so what the log shows is that
          * the module considered it rather than that it built one. */
-        osr_assert_true(strstr(osr_sb_capture_both(&sb), "chafa") != NULL,
+        osr_assert_true(
+            strstr(osr_sb_capture_both(&sb), "chafa") != NULL,
             "yazi image adapter: chafa is accounted for even headless -- it is "
             "the adapter that works everywhere, including over ssh");
     }
@@ -627,7 +659,8 @@ int main(void) {
     {
         /* Upstream's tags, newest first with the majors interleaved, which is
          * the shape the API really returns. */
-        osr_sb_stub_body(&sb, "curl",
+        osr_sb_stub_body(
+            &sb, "curl",
             "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
             "_dest=; _prev=\n"
             "for _a in \"$@\"; do [ \"$_prev\" = \"-o\" ] && _dest=$_a; _prev=$_a; done\n"
@@ -639,9 +672,9 @@ int main(void) {
             "printf 'payload\\n' >\"$_dest\"\n"
             "exit 0\n");
         osr_sb_stub_body(&sb, "meson",
-            "printf 'meson %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                         "printf 'meson %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
         osr_sb_stub_body(&sb, "ninja",
-            "printf 'ninja %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                         "printf 'ninja %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
         osr_sb_stub_body(&sb, "gpaste-client", "exit 1\n");
 
         osr_sb_stub_body(&sb, "gnome-shell", "printf 'GNOME Shell 50.1\\n'\n");
@@ -654,9 +687,9 @@ int main(void) {
 
         osr_sb_stub_body(&sb, "gnome-shell", "printf 'GNOME Shell 45.9\\n'\n");
         build("provide_gpaste");
-        ran("v45.11",
-            "gpaste: a Shell 45 box gets the newest v45 tag");
-        did_not("v50.10",
+        ran("v45.11", "gpaste: a Shell 45 box gets the newest v45 tag");
+        did_not(
+            "v50.10",
             "gpaste: and NOT the newer v50 branch, which would not load at all");
 
         /* A Shell newer than any tag upstream has cut yet: the latest is the
@@ -672,7 +705,8 @@ int main(void) {
         /* No gnome-shell at all: there is no major to compile against, and
          * guessing one produces an extension nothing can load. */
         osr_sb_rm(&sb, "bin/gnome-shell");
-        osr_assert_true(build("provide_gpaste") != 0,
+        osr_assert_true(
+            build("provide_gpaste") != 0,
             "gpaste: with no gnome-shell the builder stops rather than guessing "
             "a major -- an extension built for the wrong Shell is silently dead");
     }

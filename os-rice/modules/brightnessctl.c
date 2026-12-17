@@ -1,7 +1,7 @@
 /* modules/brightnessctl.c -- backlight + sensors (i3-sugg §7.3/§7.4).
  * brightnessctl is the one that still works on modern kernels (xbacklight talks
- * to a randr property most drivers no longer expose); ddcutil does the same over
- * DDC/CI for external monitors.
+ * to a randr property most drivers no longer expose); ddcutil does the same
+ * over DDC/CI for external monitors.
  *
  * lm_sensors feeds the bar's temperature module - run `sensors-detect` once
  * after installing. Battery/thermal policy (upower, acpid, tlp, thermald) is
@@ -16,8 +16,7 @@
 #include <stddef.h>
 
 int osrm_brightnessctl(void) {
-    static const char *const pkgs[] = {
-        "brightnessctl", "ddcutil", "lm_sensors", NULL
-    };
+    static const char *const pkgs[] = { "brightnessctl", "ddcutil",
+                                        "lm_sensors", NULL };
     return osr_pkg_install_step("Installing backlight + sensors", pkgs);
 }

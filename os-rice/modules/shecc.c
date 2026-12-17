@@ -24,14 +24,12 @@
 
 int osrm_shecc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };
-    static const OsrCcSource shecc = {
-        "shecc",
-        "https://github.com/sysprog21/shecc",
-        pkgs,
-        "make config\n"
-        "make out/shecc\n"
-        "cp out/shecc \"$PREFIX/bin/shecc\"\n",
-        0
-    };
+    static const OsrCcSource shecc = { "shecc",
+                                       "https://github.com/sysprog21/shecc",
+                                       pkgs,
+                                       "make config\n"
+                                       "make out/shecc\n"
+                                       "cp out/shecc \"$PREFIX/bin/shecc\"\n",
+                                       0 };
     return osr_cc_from_source(&shecc);
 }

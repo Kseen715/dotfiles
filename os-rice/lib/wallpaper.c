@@ -35,7 +35,6 @@
 #include "config.h"
 #include "module.h"
 
-
 static const char *root_dir(void) { return env_str("OSR_ROOT", "."); }
 
 /* usage -- wallpaper.sh printed its own header comment (`sed -n '2,9p' | sed
@@ -49,14 +48,25 @@ static const char *root_dir(void) { return env_str("OSR_ROOT", "."); }
  * terminal is 7-bit, and this was the one place in the tree that broke it --
  * unnoticed because the lint that enforces D-2 only ever scanned .sh files. */
 static void usage(void) {
-    fputs("wallpaper.sh - set or query the wallpaper of the current theme (SS6a).\n", stdout);
+    fputs(
+        "wallpaper.sh - set or query the wallpaper of the current theme (SS6a).\n",
+        stdout);
     fputs("\n", stdout);
-    fputs("  wallpaper.sh                 print the wallpaper in use\n", stdout);
-    fputs("  wallpaper.sh --list          print the library (theme images + ~/Pictures/Wallpapers)\n", stdout);
-    fputs("  wallpaper.sh <path>          make <path> the wallpaper of the current theme\n", stdout);
-    fputs("  wallpaper.sh --next          step to the next image in the library\n", stdout);
+    fputs("  wallpaper.sh                 print the wallpaper in use\n",
+          stdout);
+    fputs(
+        "  wallpaper.sh --list          print the library (theme images + ~/Pictures/Wallpapers)\n",
+        stdout);
+    fputs(
+        "  wallpaper.sh <path>          make <path> the wallpaper of the current theme\n",
+        stdout);
+    fputs(
+        "  wallpaper.sh --next          step to the next image in the library\n",
+        stdout);
     fputs("\n", stdout);
-    fputs("Separate from install.sh because it is not an install: no modules run, no\n", stdout);
+    fputs(
+        "Separate from install.sh because it is not an install: no modules run, no\n",
+        stdout);
 }
 
 /* print_line -- `printf '%s\n' "${x:-<dflt>}"`. */
@@ -76,10 +86,12 @@ static void resolve_theme(void) {
     osr_state_get(&theme, "theme");
     if (theme.len == 0) str_addz(&theme, env_str("OSR_DEFAULT_THEME", "xin"));
     if (!osr_theme_exists(str_text(&theme)))
-        osr_die("recorded theme '%s' no longer exists (see: osr themes)", str_text(&theme));
+        osr_die("recorded theme '%s' no longer exists (see: osr themes)",
+                str_text(&theme));
 
     str_init(&dir);
-    str_addzz(&dir, root_dir(), "/themes/", str_text(&theme), (const char *)NULL);
+    str_addzz(&dir, root_dir(), "/themes/", str_text(&theme),
+              (const char *)NULL);
     osr_setenv("OSR_THEME", str_text(&theme));
     osr_setenv("OSR_THEME_DIR", str_text(&dir));
     str_freev(&dir, &theme, (Str *)NULL);
@@ -88,7 +100,8 @@ static void resolve_theme(void) {
 /* next_in_library -- the wrap-around step a single hotkey cycles wallpapers
  * with. The current image is matched by BASENAME, because the library holds the
  * theme's copy and ~/Pictures/Wallpapers' copy of the same file under one name;
- * a current one that is not in the library (or none at all) starts at the first.
+ * a current one that is not in the library (or none at all) starts at the
+ * first.
  *
  * The sh original walked `for _img in $(osr_wallpaper_library)`, so a path
  * containing a space was two entries and neither existed. This walks the
@@ -120,7 +133,8 @@ static void next_in_library(Str *out) {
         }
         str_reset(&base);
         base_of(&base, str_text(&img));
-        if (cur.len > 0 && strcmp(str_text(&base), str_text(&cur_base)) == 0) take = 1;
+        if (cur.len > 0 && strcmp(str_text(&base), str_text(&cur_base)) == 0)
+            take = 1;
         str_free(&img);
     }
     if (out->len == 0) str_add(out, str_text(&first), first.len);
@@ -184,7 +198,8 @@ int osr_wallpaper_main(int argc, char **argv) {
         str_init(&next);
         next_in_library(&next);
         if (next.len == 0)
-            osr_die("no wallpapers found for theme '%s'", env_str("OSR_THEME", ""));
+            osr_die("no wallpapers found for theme '%s'",
+                    env_str("OSR_THEME", ""));
 
         str_init(&installed);
         osr_choose_wallpaper(&installed, str_text(&next));
@@ -202,6 +217,7 @@ int osr_wallpaper_main(int argc, char **argv) {
         osr_choose_wallpaper(&installed, target);
         str_free(&installed);
     }
-    osr_successf("wallpaper set for theme '%s': %s", env_str("OSR_THEME", ""), target);
+    osr_successf("wallpaper set for theme '%s': %s", env_str("OSR_THEME", ""),
+                 target);
     return 0;
 }

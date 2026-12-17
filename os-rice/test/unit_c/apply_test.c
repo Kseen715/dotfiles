@@ -65,7 +65,8 @@ static int sorted(const char *text) {
                 size_t i;
                 for (i = 0; i < len; i++) hs_addc(&cur, p[i]);
             }
-            if (prev.len > 0 && strcmp(hs_text(&prev), hs_text(&cur)) > 0) ok = 0;
+            if (prev.len > 0 && strcmp(hs_text(&prev), hs_text(&cur)) > 0)
+                ok = 0;
             hs_reset(&prev);
             hs_add(&prev, hs_text(&cur));
             hs_free(&cur);
@@ -111,8 +112,7 @@ int main(void) {
      * for real during a theme apply -- the same defect, seen twice. */
     osr_assert_true(has_line(verbs, "osr_pkg_install"),
                     "installing a package is neutralized");
-    osr_assert_true(has_line(verbs, "osr_pkg_remove"),
-                    "and removing one");
+    osr_assert_true(has_line(verbs, "osr_pkg_remove"), "and removing one");
     osr_assert_true(has_line(verbs, "osr_pkg_refresh"),
                     "and refreshing the index, which is a network round trip");
     osr_assert_true(has_line(verbs, "osr_service_enable"),
@@ -160,7 +160,8 @@ int main(void) {
     /* An unknown rice falls back to the whole-tree scan, not to nothing:
      * under-painting is the failure mode this list exists to avoid. */
     unknown = grab("apply", "modules", "nosuchrice");
-    osr_assert_eq(all, unknown, "an unknown rice falls back to the whole-tree scan");
+    osr_assert_eq(all, unknown,
+                  "an unknown rice falls back to the whole-tree scan");
     free(unknown);
 
     /* Every rice in the tree, so a manifest with require:/theme:/themes: rows
@@ -202,13 +203,15 @@ int main(void) {
                 hs_reset(&label);
                 hs_add(&label, "rice '");
                 hs_add(&label, hs_text(&rice));
-                hs_add(&label, "': every layer it names is in the whole-tree scan");
+                hs_add(&label,
+                       "': every layer it names is in the whole-tree scan");
                 {
                     const char *q = mods;
                     int subset = 1;
                     while (*q != '\0') {
                         const char *qnl = strchr(q, '\n');
-                        size_t qlen = qnl != NULL ? (size_t)(qnl - q) : strlen(q);
+                        size_t qlen =
+                            qnl != NULL ? (size_t)(qnl - q) : strlen(q);
                         if (qlen > 0) {
                             HStr one;
                             hs_init(&one);
@@ -252,7 +255,9 @@ int main(void) {
                     for (i = 0; i < len; i++) hs_addc(&one, p[i]);
                 }
                 if (osr_sb_run_core(&sb, "module", "has", hs_text(&one),
-                                    (const char *)NULL) != 0) bad++;
+                                    (const char *)NULL)
+                    != 0)
+                    bad++;
                 hs_free(&one);
             }
             if (nl == NULL) break;
@@ -314,9 +319,9 @@ int main(void) {
         osr_sb_write(&sb, "home/.config/osr/state", "rice=catppuccin\n", 0644);
 
         osr_sb_reset(&sb);
-        osr_assert_rc(osr_sb_run_core(&sb, "apply", "theme", "nord",
-                                      (const char *)NULL), 0,
-                      "apply: a theme apply succeeds");
+        osr_assert_rc(
+            osr_sb_run_core(&sb, "apply", "theme", "nord", (const char *)NULL),
+            0, "apply: a theme apply succeeds");
         osr_assert_out(&sb, "applying theme 'nord'",
                        "apply: and says which theme it is applying");
 
@@ -327,7 +332,8 @@ int main(void) {
             hs_path(&layer, hs_text(&sb.root),
                     "home/.config/osr/zsh/rc.d/90-theme.zsh");
             text = h_slurp(hs_text(&layer));
-            osr_assert_true(strstr(text, "OSR_RICE_THEME=\"nord\"") != NULL,
+            osr_assert_true(
+                strstr(text, "OSR_RICE_THEME=\"nord\"") != NULL,
                 "apply: the zsh theme layer landed, and it is nord's");
             free(text);
             hs_free(&layer);
@@ -338,7 +344,8 @@ int main(void) {
             hs_init(&toml);
             hs_path(&toml, hs_text(&sb.root), "home/.config/starship.toml");
             text = h_slurp(hs_text(&toml));
-            osr_assert_true(strstr(text, "#88c0d0") != NULL,
+            osr_assert_true(
+                strstr(text, "#88c0d0") != NULL,
                 "apply: starship.toml was composed with nord's palette");
             nord_first = text;
             hs_free(&toml);
@@ -354,8 +361,9 @@ int main(void) {
             hs_path(&st, hs_text(&sb.root), "home/.config/osr/state.yaml");
             text = h_slurp(hs_text(&st));
             osr_assert_true(strstr(text, "theme: \"nord\"") != NULL,
-                "apply: the state records the applied theme");
-            osr_assert_true(strstr(text, "rice: \"catppuccin\"") != NULL,
+                            "apply: the state records the applied theme");
+            osr_assert_true(
+                strstr(text, "rice: \"catppuccin\"") != NULL,
                 "apply: and keeps the rice -- theme and rice are separate axes");
             free(text);
             hs_free(&st);
@@ -366,8 +374,8 @@ int main(void) {
          * rather than trusting that it did not. */
         {
             static const char *const forbidden[] = {
-                "Installing ", "apt-get", "pacman", "xbps-install",
-                "dnf install", NULL
+                "Installing ",  "apt-get",     "pacman",
+                "xbps-install", "dnf install", NULL
             };
             const char *out = osr_sb_capture_both(&sb);
             int clean = 1;
@@ -375,12 +383,13 @@ int main(void) {
             for (i = 0; forbidden[i] != NULL; i++) {
                 if (strstr(out, forbidden[i]) != NULL) clean = 0;
             }
-            osr_assert_true(clean,
+            osr_assert_true(
+                clean,
                 "apply: no package or install step ran at all -- every mutating "
                 "verb is neutralised for the rest of the process, which is what "
                 "makes an apply fast enough to bind to a hotkey");
-            osr_assert_true(strstr(out, "password") == NULL &&
-                            strstr(out, "sudo:") == NULL,
+            osr_assert_true(
+                strstr(out, "password") == NULL && strstr(out, "sudo:") == NULL,
                 "apply: and nothing prompted for sudo -- a root layer with no "
                 "ticket is skipped, not asked about");
         }
@@ -396,7 +405,7 @@ int main(void) {
                     "home/.config/osr/zsh/rc.d/90-theme.zsh");
             text = h_slurp(hs_text(&layer));
             osr_assert_true(strstr(text, "OSR_RICE_THEME=\"gruvbox\"") != NULL,
-                "switch: the zsh layer is now gruvbox's");
+                            "switch: the zsh layer is now gruvbox's");
             free(text);
             hs_free(&layer);
 
@@ -404,8 +413,9 @@ int main(void) {
             hs_path(&toml, hs_text(&sb.root), "home/.config/starship.toml");
             text = h_slurp(hs_text(&toml));
             osr_assert_true(strstr(text, "#fabd2f") != NULL,
-                "switch: starship.toml carries gruvbox's palette");
-            osr_assert_true(strstr(text, "#88c0d0") == NULL,
+                            "switch: starship.toml carries gruvbox's palette");
+            osr_assert_true(
+                strstr(text, "#88c0d0") == NULL,
                 "switch: and NO trace of the previous theme -- a composed file "
                 "that accumulated would be a TOML parse error, or worse, two "
                 "palettes and a coin toss");
@@ -421,7 +431,8 @@ int main(void) {
             hs_init(&toml);
             hs_path(&toml, hs_text(&sb.root), "home/.config/starship.toml");
             after = h_slurp(hs_text(&toml));
-            osr_assert_eq(nord_first, after,
+            osr_assert_eq(
+                nord_first, after,
                 "switch: A -> B -> A returns the identical file -- a theme is "
                 "a pure function of itself, not of the order themes were "
                 "applied in");
@@ -440,7 +451,7 @@ int main(void) {
             hs_path(&toml, hs_text(&sb.root), "home/.config/starship.toml");
             again2 = h_slurp(hs_text(&toml));
             osr_assert_eq(before, again2,
-                "apply: re-applying the same theme is a no-op (SS2)");
+                          "apply: re-applying the same theme is a no-op (SS2)");
             free(again2);
             hs_free(&toml);
         }

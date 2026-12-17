@@ -12,9 +12,9 @@
 #include <dirent.h>
 #include <unistd.h>
 
-static const char *const source_names[PWR_SOURCE_MAX] = {
-    "none", "rapl", "hwmon", "ryzen-smu", "battery"
-};
+static const char *const source_names[PWR_SOURCE_MAX] = { "none", "rapl",
+                                                          "hwmon", "ryzen-smu",
+                                                          "battery" };
 
 const char *pwr_source_name(PwrSource s) {
     if (s < 0 || s >= PWR_SOURCE_MAX) return "?";
@@ -23,7 +23,8 @@ const char *pwr_source_name(PwrSource s) {
 
 /* --- pure arithmetic ------------------------------------------------------ */
 
-unsigned long pwr_energy_delta(unsigned long a, unsigned long b, unsigned long max_range) {
+unsigned long pwr_energy_delta(unsigned long a, unsigned long b,
+                               unsigned long max_range) {
     if (b >= a) return b - a;
     /* Wrapped. With a known range the lost span is exact; without one the best
      * guess is that it wrapped once at the type's width, and guessing wrong
@@ -59,7 +60,8 @@ unsigned long pwr_energy_delta(unsigned long a, unsigned long b, unsigned long m
  * is the MSR front end and intel_rapl_common is what registers the powercap
  * domains, and a kernel may have either built in. */
 static int rapl_driver_loaded(void) {
-    static const char *const names[] = { "intel_rapl_msr", "intel_rapl_common", "intel_rapl" };
+    static const char *const names[] = { "intel_rapl_msr", "intel_rapl_common",
+                                         "intel_rapl" };
     const char *base = env_str("OSR_SYSMODULE", "/sys/module/");
     Str path;
     size_t i;
@@ -90,16 +92,17 @@ static int detect_rapl(PwrMeter *m) {
     struct dirent *e;
     Str path, name, best_path;
     int best = 0;
-    int entries = 0;         /* domains present, readable or not */
-    int denied = 0;          /* ...of which some were unreadable */
+    int entries = 0; /* domains present, readable or not */
+    int denied = 0;  /* ...of which some were unreadable */
 
     d = opendir(base);
     if (!d) {
         /* No powercap tree at all: CONFIG_POWERCAP is off, or this is a guest
          * whose kernel never had it. Distinct from "empty", which is a driver
          * that merely has not been loaded. */
-        bench_set_str(m->detail, sizeof(m->detail),
-                "no /sys/class/powercap - this kernel has no powercap support");
+        bench_set_str(
+            m->detail, sizeof(m->detail),
+            "no /sys/class/powercap - this kernel has no powercap support");
         return 0;
     }
     str_initv(&path, &name, &best_path, (Str *)NULL);
@@ -132,11 +135,15 @@ static int detect_rapl(PwrMeter *m) {
         str_reset(&best_path);
         str_addz(&best_path, str_text(&path));
         m->max_range_uj = 0;
-        str_setz(&path, base, e->d_name, "/max_energy_range_uj", (const char *)NULL);
+        str_setz(&path, base, e->d_name, "/max_energy_range_uj",
+                 (const char *)NULL);
         osr_read_ulong(str_text(&path), &m->max_range_uj);
         str_reset(&path);
-        str_addz(&path, rank == 3 ? "RAPL package energy counter"
-                                  : "RAPL psys (platform) energy counter - whole board, not just the CPU");
+        str_addz(
+            &path,
+            rank == 3
+                ? "RAPL package energy counter"
+                : "RAPL psys (platform) energy counter - whole board, not just the CPU");
         bench_set_str(m->detail, sizeof(m->detail), str_text(&path));
     }
     closedir(d);
@@ -145,9 +152,11 @@ static int detect_rapl(PwrMeter *m) {
         bench_set_str(m->path, sizeof(m->path), str_text(&best_path));
         m->source = PWR_RAPL;
     } else if (denied > 0) {
-        bench_set_str(m->detail, sizeof(m->detail),
-                geteuid() == 0 ? "RAPL present but energy_uj unreadable"
-                               : "RAPL present but root-only - re-run as root for power numbers");
+        bench_set_str(
+            m->detail, sizeof(m->detail),
+            geteuid() == 0
+                ? "RAPL present but energy_uj unreadable"
+                : "RAPL present but root-only - re-run as root for power numbers");
     } else if (entries == 0) {
         /* An empty tree has three different causes, and telling them apart is
          * the difference between a fix and a wild goose chase:
@@ -163,20 +172,24 @@ static int detect_rapl(PwrMeter *m) {
          *   a Hyper-V guest             the MSRs are not passed through.
          */
         if (bench_is_wsl()) {
-            bench_set_str(m->detail, sizeof(m->detail),
-                    "no sensor in a WSL guest - Hyper-V does not pass the RAPL MSRs through");
+            bench_set_str(
+                m->detail, sizeof(m->detail),
+                "no sensor in a WSL guest - Hyper-V does not pass the RAPL MSRs through");
         } else if (rapl_driver_loaded()) {
-            bench_set_str(m->detail, sizeof(m->detail),
-                    "no RAPL on this CPU - the driver is loaded and found nothing "
-                    "(Intel RAPL needs Sandy Bridge or newer)");
+            bench_set_str(
+                m->detail, sizeof(m->detail),
+                "no RAPL on this CPU - the driver is loaded and found nothing "
+                "(Intel RAPL needs Sandy Bridge or newer)");
         } else {
-            bench_set_str(m->detail, sizeof(m->detail),
-                    "powercap tree is empty - the intel_rapl_msr driver is not loaded "
-                    "(run: osr module benchmark)");
+            bench_set_str(
+                m->detail, sizeof(m->detail),
+                "powercap tree is empty - the intel_rapl_msr driver is not loaded "
+                "(run: osr module benchmark)");
         }
     } else {
-        bench_set_str(m->detail, sizeof(m->detail),
-                "powercap has no package or psys domain - only per-domain children");
+        bench_set_str(
+            m->detail, sizeof(m->detail),
+            "powercap has no package or psys domain - only per-domain children");
     }
 
     str_freev(&path, &name, &best_path, (Str *)NULL);
@@ -224,7 +237,8 @@ static int detect_hwmon(PwrMeter *m) {
                 str_addl(&leaf, idx);
                 str_addc(&leaf, '_');
                 str_addz(&leaf, attrs[a]);
-                str_setz(&path, base, e->d_name, str_text(&leaf), (const char *)NULL);
+                str_setz(&path, base, e->d_name, str_text(&leaf),
+                         (const char *)NULL);
                 str_free(&leaf);
                 if (!osr_read_ulong(str_text(&path), &probe)) continue;
 
@@ -293,8 +307,9 @@ static int detect_battery(PwrMeter *m) {
             bench_set_str(m->path, sizeof(m->path), str_text(&path));
             m->path_v[0] = '\0';
             m->source = PWR_BATTERY;
-            bench_set_str(m->detail, sizeof(m->detail),
-                    "battery discharge rate - whole system, not just the CPU");
+            bench_set_str(
+                m->detail, sizeof(m->detail),
+                "battery discharge rate - whole system, not just the CPU");
             found = 1;
             continue;
         }
@@ -306,8 +321,9 @@ static int detect_battery(PwrMeter *m) {
         if (!osr_read_ulong(str_text(&path), &volts) || volts == 0) continue;
         bench_set_str(m->path_v, sizeof(m->path_v), str_text(&path));
         m->source = PWR_BATTERY;
-        bench_set_str(m->detail, sizeof(m->detail),
-                "battery current x voltage - whole system, not just the CPU");
+        bench_set_str(
+            m->detail, sizeof(m->detail),
+            "battery current x voltage - whole system, not just the CPU");
         found = 1;
     }
     closedir(d);
@@ -317,8 +333,9 @@ static int detect_battery(PwrMeter *m) {
         /* Named as an INSTRUCTION, not just a state. On a laptop with no RAPL
          * and no hwmon rail this is the only power figure the machine can
          * ever produce, and "unplug it" is the whole fix. */
-        bench_set_str(m->detail, sizeof(m->detail),
-                "battery is charging - unplug AC and re-run to measure discharge power");
+        bench_set_str(
+            m->detail, sizeof(m->detail),
+            "battery is charging - unplug AC and re-run to measure discharge power");
     }
     return found;
 }
@@ -331,8 +348,9 @@ int pwr_detect(PwrMeter *m) {
     if (detect_hwmon(m)) return 1;
     if (detect_battery(m)) return 1;
     if (m->detail[0] == '\0') {
-        bench_set_str(m->detail, sizeof(m->detail),
-                "no power sensor: no RAPL, no hwmon power input, no battery");
+        bench_set_str(
+            m->detail, sizeof(m->detail),
+            "no power sensor: no RAPL, no hwmon power input, no battery");
     }
     return 0;
 }
@@ -346,12 +364,18 @@ int pwr_detect(PwrMeter *m) {
  * different facts, one of which was actionable, and the wrong one shown. */
 void pwr_probe_report(Str *out) {
     PwrMeter m;
-    struct { const char *label; int (*probe)(PwrMeter *); } sources[3];
+    struct {
+        const char *label;
+        int (*probe)(PwrMeter *);
+    } sources[3];
     size_t i;
 
-    sources[0].label = "rapl";    sources[0].probe = detect_rapl;
-    sources[1].label = "hwmon";   sources[1].probe = detect_hwmon;
-    sources[2].label = "battery"; sources[2].probe = detect_battery;
+    sources[0].label = "rapl";
+    sources[0].probe = detect_rapl;
+    sources[1].label = "hwmon";
+    sources[1].probe = detect_hwmon;
+    sources[2].label = "battery";
+    sources[2].probe = detect_battery;
 
     for (i = 0; i < sizeof(sources) / sizeof(sources[0]); i++) {
         memset(&m, 0, sizeof(m));
@@ -403,7 +427,9 @@ int pwr_end(PwrMeter *m, double *watts) {
         unsigned long e_end = 0;
         if (elapsed <= 0.0) return 0;
         if (!osr_read_ulong(m->path, &e_end)) return 0;
-        *watts = ((double)pwr_energy_delta(m->e_start, e_end, m->max_range_uj) / 1e6) / elapsed;
+        *watts =
+            ((double)pwr_energy_delta(m->e_start, e_end, m->max_range_uj) / 1e6)
+            / elapsed;
         return 1;
     }
     if (m->samples > 0) {

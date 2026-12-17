@@ -6,7 +6,7 @@
  * - Hyprland rices bind the launcher in the theme's hyprland.conf ($menu).
  * - A GNOME/Wayland session (Ubuntu resolute) has no compositor config to
  * write into, so the Super+R (Win+R) shortcut is registered through
- * gsettings via lib/gnome.sh — the same route modules/cliphist.sh takes for
+ * gsettings via lib/gnome.sh - the same route modules/cliphist.sh takes for
  * Super+V.
  *
  * The package is native on every supported archive (Ubuntu universe carries
@@ -48,7 +48,8 @@ int osrm_wofi(void) {
     str_init(&dst);
     str_addzz(&dst, osr_mod_home(), "/.config/wofi/config", (const char *)NULL);
     (void)osr_install_theme_layer("wofi", "config", str_text(&dst));
-    str_setz(&dst, osr_mod_home(), "/.config/wofi/style.css", (const char *)NULL);
+    str_setz(&dst, osr_mod_home(), "/.config/wofi/style.css",
+             (const char *)NULL);
     (void)osr_install_theme_layer("wofi", "style.css", str_text(&dst));
     str_free(&dst);
     return ok;

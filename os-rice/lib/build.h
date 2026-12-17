@@ -3,12 +3,13 @@
  *
  * A builder installs one program a native package cannot provide on some
  * target (DESIGN section 4), and is named by a pkgmap row:
- * `lsd@jammy = source:provide_lsd_deb`, `wezterm@arm64 = source:provide_wezterm`.
- * In sh those names were shell functions in scope, so lib/pkg.c had to shell
- * out for the whole row; here they are a table, and lib/pkg.c looks the name
- * up first. The same table serves both systems -- a `source:` row in
- * lib/pkgmap/apt.map and one in lib/pkgmap/windows.map reach it the same way,
- * and each entry is compiled for whichever system it has a recipe for.
+ * `lsd@jammy = source:provide_lsd_deb`, `wezterm@arm64 =
+ * source:provide_wezterm`. In sh those names were shell functions in scope, so
+ * lib/pkg.c had to shell out for the whole row; here they are a table, and
+ * lib/pkg.c looks the name up first. The same table serves both systems -- a
+ * `source:` row in lib/pkgmap/apt.map and one in lib/pkgmap/windows.map reach
+ * it the same way, and each entry is compiled for whichever system it has a
+ * recipe for.
  *
  * A builder returns 1 for success. The failure paths lib/build.sh spelled
  * `error ...` are osr_die on the POSIX side, same as there: a half-installed
@@ -50,16 +51,16 @@ int osr_glob_match(const char *pattern, const char *text);
  * "browser_download_url" whose FILENAME matches `pattern` -- never the whole
  * URL, so a pattern cannot be satisfied by the host or the path. Returns 1 and
  * fills `out` on a match, else 0. */
-int osr_pick_release_asset(const char *json, const char *pattern,
-                           char *out, unsigned long out_sz);
+int osr_pick_release_asset(const char *json, const char *pattern, char *out,
+                           unsigned long out_sz);
 
 /* What a downloaded artifact is. */
 typedef enum {
-    OSR_ARTIFACT_AUTO = 0,  /* infer from the filename extension */
-    OSR_ARTIFACT_ZIP,       /* portable archive: unpack, put its dir on PATH */
-    OSR_ARTIFACT_EXE,       /* the program itself: place it, put its dir on PATH */
-    OSR_ARTIFACT_MSI,       /* Windows Installer package: msiexec /qn (admin) */
-    OSR_ARTIFACT_SETUP      /* an installer .exe: run with silent switches (admin) */
+    OSR_ARTIFACT_AUTO = 0, /* infer from the filename extension */
+    OSR_ARTIFACT_ZIP,      /* portable archive: unpack, put its dir on PATH */
+    OSR_ARTIFACT_EXE,  /* the program itself: place it, put its dir on PATH */
+    OSR_ARTIFACT_MSI,  /* Windows Installer package: msiexec /qn (admin) */
+    OSR_ARTIFACT_SETUP /* an installer .exe: run with silent switches (admin) */
 } osr_artifact_kind;
 
 /* osr_artifact_kind_of_file -- the kind implied by a filename's extension, or
@@ -72,10 +73,11 @@ osr_artifact_kind osr_artifact_kind_of_file(const char *filename);
  * arguments (SETUP only) and the source that remains. See osr_install_artifact
  * for the grammar. */
 int osr_parse_artifact_spec(const char *spec, osr_artifact_kind *kind,
-                            char *args, unsigned long args_sz,
-                            char *source, unsigned long source_sz);
+                            char *args, unsigned long args_sz, char *source,
+                            unsigned long source_sz);
 
-/* --- the POSIX toolkit ----------------------------------------------------- */
+/* --- the POSIX toolkit -----------------------------------------------------
+ */
 #ifndef _WIN32
 
 /* osr_install_tarball_bin -- fetch a release tarball, find the named binary
@@ -165,7 +167,8 @@ int osr_find_exe_dir(const char *root, const char *exe_name, int depth,
 
 /* osr_place_binary -- copy `src_file` to `dest_dir\<exe_name>`, creating the
  * directory. Returns 1 on success. */
-int osr_place_binary(const char *src_file, const char *dest_dir, const char *exe_name);
+int osr_place_binary(const char *src_file, const char *dest_dir,
+                     const char *exe_name);
 
 /* osr_add_to_path -- append `dir` to the user's PATH (HKCU) if it is not
  * already there, tell running shells, and add it to this process so a
@@ -195,7 +198,8 @@ int osr_run_install_script(const char *url, const char *name);
  * ZIP and EXE land under %LOCALAPPDATA%\osr\bin\<name> and go on PATH; MSI and
  * SETUP are handed to the vendor's installer. Returns 1 when `test_command`
  * resolves afterwards. */
-int osr_install_artifact(const char *spec, const char *name, const char *test_command);
+int osr_install_artifact(const char *spec, const char *name,
+                         const char *test_command);
 
 /* OSR_CMD_MAX -- how long a command line a builder composes. Paths are
  * OSR_PATH_MAX (lib/common.h); a command line holds two of them plus flags. */

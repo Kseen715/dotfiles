@@ -20,7 +20,8 @@
  *             cannot miss a spike between samples -- but it wraps, and it is
  *             root-only on most kernels since the PLATYPUS side channel.
  *   hwmon     an INSTANTANEOUS reading in microwatts. Has to be sampled
- *             repeatedly and averaged; whatever happens between samples is lost.
+ *             repeatedly and averaged; whatever happens between samples is
+ *             lost.
  *   SMU       package power straight from the Ryzen SMU's PM table. Best on
  *             Granite Ridge, and the driver is already a dependency there.
  *   battery   discharge rate. Laptops only, and only while on battery.
@@ -41,9 +42,9 @@
 
 #include "../common.h"
 
-#define BENCH_PATH_MAX 256
-#define BENCH_LABEL 16
-#define BENCH_TEXT_MAX 160
+#define BENCH_PATH_MAX        256
+#define BENCH_LABEL           16
+#define BENCH_TEXT_MAX        160
 #define BENCH_DEFAULT_SECONDS 20
 
 /* --- shared helpers (lib/bench/util.c) ------------------------------------
@@ -66,10 +67,10 @@ int bench_is_wsl(void);
 
 typedef enum {
     PWR_NONE = 0,
-    PWR_RAPL,      /* energy counter, microjoules, wraps */
-    PWR_HWMON,     /* instantaneous, microwatts */
-    PWR_SMU,       /* ryzen_smu PM table, package watts */
-    PWR_BATTERY,   /* discharge rate, microwatts */
+    PWR_RAPL,    /* energy counter, microjoules, wraps */
+    PWR_HWMON,   /* instantaneous, microwatts */
+    PWR_SMU,     /* ryzen_smu PM table, package watts */
+    PWR_BATTERY, /* discharge rate, microwatts */
     PWR_SOURCE_MAX
 } PwrSource;
 
@@ -77,10 +78,10 @@ const char *pwr_source_name(PwrSource s);
 
 typedef struct {
     PwrSource source;
-    char path[BENCH_PATH_MAX];      /* the file actually sampled */
-    char detail[BENCH_TEXT_MAX];    /* how it was found, or why it was not */
+    char path[BENCH_PATH_MAX];   /* the file actually sampled */
+    char detail[BENCH_TEXT_MAX]; /* how it was found, or why it was not */
 
-    unsigned long max_range_uj;     /* RAPL wrap point; 0 when unknown */
+    unsigned long max_range_uj; /* RAPL wrap point; 0 when unknown */
 
     /* instantaneous sources accumulate; energy counters use the endpoints */
     double sum_w;
@@ -116,7 +117,8 @@ int pwr_end(PwrMeter *m, double *watts);
  * RAPL counters are 32-bit-ish and roll over every few minutes under load, so
  * a naive subtraction produces a huge negative jump exactly when the machine is
  * busiest. Pure, and tested. max_range of 0 means "assume no wrap". */
-unsigned long pwr_energy_delta(unsigned long a, unsigned long b, unsigned long max_range);
+unsigned long pwr_energy_delta(unsigned long a, unsigned long b,
+                               unsigned long max_range);
 
 /* --- results -------------------------------------------------------------- */
 
@@ -155,9 +157,9 @@ void bench_json(const BenchResult *r, Str *out);
 /* --- running -------------------------------------------------------------- */
 
 typedef struct {
-    int seconds;   /* per phase */
-    int verbose;   /* let the workload's own output through */
-    int announce;  /* name each phase as it starts */
+    int seconds;  /* per phase */
+    int verbose;  /* let the workload's own output through */
+    int announce; /* name each phase as it starts */
 } BenchOpts;
 
 /* bench_opts_init -- set defaults before parsing optional run flags. */
@@ -173,7 +175,8 @@ int bench_deps_missing(Str *out);
  * now" is not answerable from a single line printed at the top.
  *
  * Returns 1 when at least the throughput phases ran; a machine with no power
- * sensor still produces a useful result, so a missing meter is not a failure. */
+ * sensor still produces a useful result, so a missing meter is not a failure.
+ */
 int bench_cpu(const BenchOpts *opts, BenchResult *r);
 
 /* bench_sensors_report -- `osr benchmark sensors`: every probe pwr_detect and

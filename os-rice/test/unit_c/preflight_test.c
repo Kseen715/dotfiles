@@ -34,7 +34,8 @@ static OsrSandbox sb;
 /* met -- ask one predicate; 1 when it holds. */
 static int met(const char *pred) {
     osr_sb_reset(&sb);
-    return osr_sb_run_core(&sb, "preflight", "check", pred, (const char *)NULL) == 0;
+    return osr_sb_run_core(&sb, "preflight", "check", pred, (const char *)NULL)
+           == 0;
 }
 
 /* holds / fails -- one predicate, one named promise. Two functions rather
@@ -92,10 +93,12 @@ int main(void) {
     /* --- 2. alternation ---------------------------------------------------
      * `|` is the only combinator, because two require: lines already mean
      * AND. "this manifest resolves on these package managers" is a set. */
-    holds("distro:void|debian|ubuntu", "alternation: the host is the first branch");
+    holds("distro:void|debian|ubuntu",
+          "alternation: the host is the first branch");
     holds("distro:debian|void", "alternation: the host is the last branch");
     fails("distro:debian|ubuntu", "alternation: no branch matches");
-    holds("arch:aarch64|amd64", "alternation: a branch matches the second variable");
+    holds("arch:aarch64|amd64",
+          "alternation: a branch matches the second variable");
     holds("init:systemd|openrc|runit", "alternation: over inits");
     holds("cmd:definitely-not-here|sh", "alternation: over commands");
 
@@ -126,7 +129,8 @@ int main(void) {
      * Warns and PASSES. Failing closed would mean a manifest written against
      * a newer harness cannot be installed by an older one at all, where the
      * honest outcome is "I do not know how to check this" plus the install. */
-    holds("nonsense:whatever", "an unknown predicate passes rather than failing closed");
+    holds("nonsense:whatever",
+          "an unknown predicate passes rather than failing closed");
     osr_assert_err(&sb, "unknown require predicate",
                    "an unknown predicate says so");
     holds("bareword", "a predicate with no colon at all also passes");
@@ -137,13 +141,14 @@ int main(void) {
      * is to fail before mutating anything. */
     osr_sb_reset(&sb);
     osr_assert_rc(osr_sb_run_core(&sb, "preflight", "distro:void", "init:runit",
-                                  (const char *)NULL), 0,
-                  "a run with every predicate met succeeds");
+                                  (const char *)NULL),
+                  0, "a run with every predicate met succeeds");
 
     osr_sb_reset(&sb);
     osr_assert_true(osr_sb_run_core(&sb, "preflight", "distro:void",
                                     "distro:debian", "init:runit",
-                                    (const char *)NULL) != 0,
+                                    (const char *)NULL)
+                        != 0,
                     "a run with an unmet predicate fails");
     osr_assert_err(&sb, "rice needs 'distro:debian'",
                    "and it names the predicate that was not met");
@@ -152,15 +157,16 @@ int main(void) {
      * arbitrary branch, so the log says what the rice actually asked for. */
     osr_sb_reset(&sb);
     osr_assert_true(osr_sb_run_core(&sb, "preflight", "distro:debian|ubuntu",
-                                    (const char *)NULL) != 0,
+                                    (const char *)NULL)
+                        != 0,
                     "a run with an unmet alternation fails");
     osr_assert_err(&sb, "rice needs 'distro:debian|ubuntu'",
                    "an unmet alternation reports every branch it tried");
 
     osr_sb_reset(&sb);
     osr_assert_rc(osr_sb_run_core(&sb, "preflight", "", "distro:void",
-                                  (const char *)NULL), 0,
-                  "an empty predicate is skipped, not failed");
+                                  (const char *)NULL),
+                  0, "an empty predicate is skipped, not failed");
 
     hs_free(&p);
     osr_sb_free(&sb);

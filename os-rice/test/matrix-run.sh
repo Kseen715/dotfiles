@@ -1,5 +1,6 @@
 #!/bin/sh
-# test/matrix-run.sh -- the in-container half of the idempotency test (DESIGN §9).
+# test/matrix-run.sh -- the in-container half of the idempotency test
+# (DESIGN §9).
 #
 # Runs INSIDE a distro container, against the checkout mounted read-only at
 # /dotfiles with a writable tmpfs over os-rice/build. It installs the rice, then
@@ -28,7 +29,9 @@ if sh "$I" "$RICE" 2>&1; then r1=OK; fi
 echo "--- second install (idempotent?) ---"
 if sh "$I" "$RICE" >/tmp/i2 2>&1; then
     cat /tmp/i2
-    if ! grep -q "\[ERROR\]" /tmp/i2 && grep -q "skipping" /tmp/i2; then r2=OK; fi
+    if ! grep -q "\[ERROR\]" /tmp/i2 && grep -q "skipping" /tmp/i2; then
+        r2=OK
+    fi
 else
     cat /tmp/i2
 fi
@@ -39,7 +42,8 @@ Z="$HOME/.config/osr/zsh/rc.d/00-env.zsh"
 SH_BIN=$(command -v zsh || command -v sh)
 if [ -f "$Z" ]; then
     P=$("$SH_BIN" -c ". \"$Z\"; . \"$Z\"; printf %s \"\$PATH\"" 2>/dev/null)
-    DUP=$(printf "%s" "$P" | tr ":" "\n" | sort | uniq -d | grep -v "^$" || true)
+    DUP=$(printf "%s" "$P" | tr ":" "\n" | sort | uniq -d |
+        grep -v "^$" || true)
     if [ -z "$DUP" ]; then rp=OK; else echo "duplicate PATH entries: $DUP"; fi
 fi
 

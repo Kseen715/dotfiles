@@ -123,7 +123,8 @@ static void h_write(const char *path, const char *contents, int mode) {
     FILE *f = fopen(path, "wb");
     if (f == NULL) h_die(path);
     if (contents != NULL && *contents != '\0') {
-        if (fwrite(contents, 1, strlen(contents), f) != strlen(contents)) h_die(path);
+        if (fwrite(contents, 1, strlen(contents), f) != strlen(contents))
+            h_die(path);
     }
     if (fchmod(fileno(f), (mode_t)mode) != 0) h_die(path);
     if (fclose(f) != 0) h_die(path);
@@ -159,7 +160,8 @@ static void h_mkdir_p(const char *path) {
         if (n > 0) {
             size_t i;
             for (i = 0; i < n; i++) hs_addc(&acc, p[i]);
-            if (mkdir(hs_text(&acc), 0755) != 0 && errno != EEXIST) h_die(hs_text(&acc));
+            if (mkdir(hs_text(&acc), 0755) != 0 && errno != EEXIST)
+                h_die(hs_text(&acc));
             hs_addc(&acc, '/');
         }
         if (slash == NULL) break;
@@ -188,7 +190,8 @@ static void h_rm_rf(const char *path) {
     if (d == NULL) return;
     while ((e = readdir(d)) != NULL) {
         HStr child;
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
         hs_init(&child);
         hs_path(&child, path, e->d_name);
         h_rm_rf(hs_text(&child));
@@ -223,19 +226,21 @@ static void h_tree_root(HStr *out) {
  * `command -v` answers a BUILTIN with its bare name (test, printf, true), so a
  * bare answer is looked up on disk instead: linking the bare name would make a
  * dangling symlink and every use of it would fail as 127, an agreement that
- * proves nothing. `test` really is called as a program here, by `as_user test -x`.
+ * proves nothing. `test` really is called as a program here, by `as_user test
+ * -x`.
  */
 static const char *h_real_tools[] = {
-    "sh", "env", "cat", "cut", "grep", "sed", "awk", "tr", "head", "tail",
-    "printf", "id", "mktemp", "rm", "cp", "mv", "ln", "mkdir", "rmdir",
-    "tee", "sort", "uniq", "od", "wc", "dirname", "basename", "sleep",
-    "kill", "chmod", "touch", "test", "true", "false", "date", "find",
-    "readlink", "stat", "diff", "xargs", "tar", "gzip", "install", NULL
+    "sh",       "env",   "cat",  "cut",     "grep",     "sed",    "awk",
+    "tr",       "head",  "tail", "printf",  "id",       "mktemp", "rm",
+    "cp",       "mv",    "ln",   "mkdir",   "rmdir",    "tee",    "sort",
+    "uniq",     "od",    "wc",   "dirname", "basename", "sleep",  "kill",
+    "chmod",    "touch", "test", "true",    "false",    "date",   "find",
+    "readlink", "stat",  "diff", "xargs",   "tar",      "gzip",   "install",
+    NULL
 };
 
-static const char *h_search_dirs[] = {
-    "/usr/bin", "/bin", "/usr/local/bin", "/usr/sbin", "/sbin", NULL
-};
+static const char *h_search_dirs[] = { "/usr/bin",  "/bin",  "/usr/local/bin",
+                                       "/usr/sbin", "/sbin", NULL };
 
 void osr_sb_real(OsrSandbox *sb, const char *name) {
     HStr src;
@@ -248,7 +253,8 @@ void osr_sb_real(OsrSandbox *sb, const char *name) {
         hs_path(&src, h_search_dirs[i], name);
         if (access(hs_text(&src), X_OK) == 0) {
             unlink(hs_text(&dst));
-            if (symlink(hs_text(&src), hs_text(&dst)) != 0) h_die(hs_text(&dst));
+            if (symlink(hs_text(&src), hs_text(&dst)) != 0)
+                h_die(hs_text(&dst));
             break;
         }
     }
@@ -282,7 +288,8 @@ void osr_sb_env(OsrSandbox *sb, const char *name, const char *value) {
  * Every test here composes such a path a dozen times to hand to a stub or an
  * assertion, and a per-call HStr means an init and a free around each one. The
  * ring holds the last four, which is enough for the several arguments of a
- * single call; a fifth overwrites the first, so do not hold one across calls. */
+ * single call; a fifth overwrites the first, so do not hold one across calls.
+ */
 const char *osr_sb_at(OsrSandbox *sb, const char *rel) {
     static HStr ring[4];
     static int ready = 0;
@@ -370,9 +377,9 @@ void osr_sb_init(OsrSandbox *sb) {
      * apt-get` in the frozen shell and osr_run_root() in C leave the same two
      * lines. It is a stub rather than the real thing for the obvious reason. */
     osr_sb_stub_body(sb, "sudo",
-        "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
-        "[ \"$1\" = \"-u\" ] && shift 2\n"
-        "exec \"$@\"\n");
+                     "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
+                     "[ \"$1\" = \"-u\" ] && shift 2\n"
+                     "exec \"$@\"\n");
 
     /* The baseline environment. Everything the harness core reads about the
      * box is pinned here, so a scenario states only what it changes. */
@@ -464,7 +471,8 @@ void osr_sb_mkdir(OsrSandbox *sb, const char *rel) {
     hs_free(&p);
 }
 
-void osr_sb_write(OsrSandbox *sb, const char *rel, const char *contents, int mode) {
+void osr_sb_write(OsrSandbox *sb, const char *rel, const char *contents,
+                  int mode) {
     HStr p;
     HStr dir;
     const char *slash;
@@ -483,9 +491,7 @@ void osr_sb_write(OsrSandbox *sb, const char *rel, const char *contents, int mod
     hs_free(&dir);
 }
 
-void osr_sb_reset(OsrSandbox *sb) {
-    h_write(hs_text(&sb->log), "", 0644);
-}
+void osr_sb_reset(OsrSandbox *sb) { h_write(hs_text(&sb->log), "", 0644); }
 
 /* --- running ---------------------------------------------------------- */
 
@@ -500,7 +506,10 @@ static HStr h_stdin_file;
 static int h_stdin_ready = 0;
 
 void osr_sb_stdin(OsrSandbox *sb, const char *text) {
-    if (!h_stdin_ready) { hs_init(&h_stdin_file); h_stdin_ready = 1; }
+    if (!h_stdin_ready) {
+        hs_init(&h_stdin_file);
+        h_stdin_ready = 1;
+    }
     osr_sb_write(sb, ".stdin", text, 0644);
     hs_reset(&h_stdin_file);
     hs_path(&h_stdin_file, hs_text(&sb->root), ".stdin");
@@ -521,7 +530,8 @@ static int h_run(OsrSandbox *sb, char **argv) {
         /* stdin is /dev/null unless the scenario fed something in: a verb that
          * reads stdin must never reach the terminal running the suite. */
         if (h_stdin_ready && hs_text(&h_stdin_file)[0] != '\0') {
-            if (freopen(hs_text(&h_stdin_file), "rb", stdin) == NULL) _exit(127);
+            if (freopen(hs_text(&h_stdin_file), "rb", stdin) == NULL)
+                _exit(127);
         } else {
             if (freopen("/dev/null", "rb", stdin) == NULL) _exit(127);
         }
@@ -529,13 +539,14 @@ static int h_run(OsrSandbox *sb, char **argv) {
         _exit(127);
     }
     if (waitpid(pid, &status, 0) < 0) h_die("waitpid");
-    if (h_stdin_ready) hs_reset(&h_stdin_file);   /* one run, one feeding */
+    if (h_stdin_ready) hs_reset(&h_stdin_file); /* one run, one feeding */
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     return 1;
 }
 
 /* h_collect -- a NULL-terminated va_list into argv, after `argv0`. */
-static void h_collect(char **argv, int *n, int max, const char *argv0, va_list ap) {
+static void h_collect(char **argv, int *n, int max, const char *argv0,
+                      va_list ap) {
     const char *a;
     *n = 0;
     argv[(*n)++] = (char *)argv0;
@@ -737,10 +748,14 @@ int osr_finish(void) {
 }
 
 void osr_assert_true(int cond, const char *label) {
-    if (cond) osr_ok(label); else osr_fail(label, "expected true");
+    if (cond)
+        osr_ok(label);
+    else
+        osr_fail(label, "expected true");
 }
 
-void osr_assert_eq(const char *expected, const char *actual, const char *label) {
+void osr_assert_eq(const char *expected, const char *actual,
+                   const char *label) {
     if (expected != NULL && actual != NULL && strcmp(expected, actual) == 0) {
         osr_ok(label);
     } else {
@@ -757,24 +772,31 @@ void osr_assert_eq(const char *expected, const char *actual, const char *label) 
 }
 
 void osr_assert_log(OsrSandbox *sb, const char *needle, const char *label) {
-    if (strstr(osr_sb_log(sb), needle) != NULL) osr_ok(label);
-    else osr_fail(label, needle);
+    if (strstr(osr_sb_log(sb), needle) != NULL)
+        osr_ok(label);
+    else
+        osr_fail(label, needle);
 }
 
 void osr_refute_log(OsrSandbox *sb, const char *needle, const char *label) {
-    if (strstr(osr_sb_log(sb), needle) == NULL) osr_ok(label);
-    else osr_fail(label, needle);
+    if (strstr(osr_sb_log(sb), needle) == NULL)
+        osr_ok(label);
+    else
+        osr_fail(label, needle);
 }
 
 void osr_assert_out(OsrSandbox *sb, const char *needle, const char *label) {
-    if (strstr(osr_sb_capture(sb), needle) != NULL) osr_ok(label);
-    else osr_fail(label, needle);
+    if (strstr(osr_sb_capture(sb), needle) != NULL)
+        osr_ok(label);
+    else
+        osr_fail(label, needle);
 }
 
 /* --- scrub + goldens -------------------------------------------------- */
 
 /* h_replace_all -- every occurrence of `from` becomes `to`. */
-static void h_replace_all(HStr *dst, const char *text, const char *from, const char *to) {
+static void h_replace_all(HStr *dst, const char *text, const char *from,
+                          const char *to) {
     size_t flen = strlen(from);
     const char *p = text;
     hs_reset(dst);
@@ -849,14 +871,16 @@ const char *osr_sb_scrub(OsrSandbox *sb, const char *text) {
  * Freezes what a run LEFT BEHIND, which for some verbs is the whole of what
  * they did: the runit branch of enable_service makes one symlink and runs
  * nothing at all, so an argv log alone would call it a no-op. */
-static void h_tree_walk(OsrSandbox *sb, const char *abs, const char *shown, HStr *out);
+static void h_tree_walk(OsrSandbox *sb, const char *abs, const char *shown,
+                        HStr *out);
 
 /* h_strcmp_p -- qsort over an array of char*. */
 static int h_strcmp_p(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-static void h_tree_walk(OsrSandbox *sb, const char *abs, const char *shown, HStr *out) {
+static void h_tree_walk(OsrSandbox *sb, const char *abs, const char *shown,
+                        HStr *out) {
     DIR *d;
     struct dirent *e;
     char *names[512];
@@ -869,7 +893,8 @@ static void h_tree_walk(OsrSandbox *sb, const char *abs, const char *shown, HStr
     d = opendir(abs);
     if (d == NULL) return;
     while ((e = readdir(d)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
         if (n >= 512) break;
         names[n++] = h_dup(e->d_name);
     }
@@ -886,13 +911,15 @@ static void h_tree_walk(OsrSandbox *sb, const char *abs, const char *shown, HStr
         hs_path(&child_shown, shown, names[i]);
         if (lstat(hs_text(&child_abs), &st) == 0 && S_ISLNK(st.st_mode)) {
             char target[4096];
-            ssize_t k = readlink(hs_text(&child_abs), target, sizeof(target) - 1);
+            ssize_t k =
+                readlink(hs_text(&child_abs), target, sizeof(target) - 1);
             target[k > 0 ? (size_t)k : 0] = '\0';
             hs_add(out, hs_text(&child_shown));
             hs_add(out, " -> ");
             hs_add(out, target);
             hs_addc(out, '\n');
-        } else if (lstat(hs_text(&child_abs), &st) == 0 && S_ISDIR(st.st_mode)) {
+        } else if (lstat(hs_text(&child_abs), &st) == 0
+                   && S_ISDIR(st.st_mode)) {
             h_tree_walk(sb, hs_text(&child_abs), hs_text(&child_shown), out);
         } else {
             hs_add(out, hs_text(&child_shown));
@@ -919,7 +946,6 @@ const char *osr_sb_tree(OsrSandbox *sb, const char *rel) {
     hs_free(&abs);
     return hs_text(&tree);
 }
-
 
 /* --- seeding a scenario's state -------------------------------------- */
 
@@ -991,22 +1017,28 @@ static void h_cmp(const char *expected, const char *actual, const char *label) {
     }
 }
 
-void osr_assert_log_is(OsrSandbox *sb, const char *expected, const char *label) {
+void osr_assert_log_is(OsrSandbox *sb, const char *expected,
+                       const char *label) {
     h_cmp(expected, osr_sb_log(sb), label);
 }
 
 void osr_assert_log_empty(OsrSandbox *sb, const char *label) {
     const char *got = osr_sb_log(sb);
-    if (*got == '\0') osr_ok(label);
-    else h_cmp("", got, label);
+    if (*got == '\0')
+        osr_ok(label);
+    else
+        h_cmp("", got, label);
 }
 
 void osr_assert_err(OsrSandbox *sb, const char *needle, const char *label) {
-    if (strstr(osr_sb_scrub(sb, osr_sb_capture_err(sb)), needle) != NULL) osr_ok(label);
-    else osr_fail(label, needle);
+    if (strstr(osr_sb_scrub(sb, osr_sb_capture_err(sb)), needle) != NULL)
+        osr_ok(label);
+    else
+        osr_fail(label, needle);
 }
 
-void osr_assert_out_is(OsrSandbox *sb, const char *expected, const char *label) {
+void osr_assert_out_is(OsrSandbox *sb, const char *expected,
+                       const char *label) {
     HStr held;
     hs_init(&held);
     hs_add(&held, osr_sb_scrub(sb, osr_sb_capture(sb)));
@@ -1021,8 +1053,10 @@ void osr_assert_silent(OsrSandbox *sb, const char *label) {
     hs_add(&held, osr_sb_capture(sb));
     hs_add(&held, osr_sb_capture_err(sb));
     quiet = hs_text(&held)[0] == '\0';
-    if (quiet) osr_ok(label);
-    else osr_fail(label, hs_text(&held));
+    if (quiet)
+        osr_ok(label);
+    else
+        osr_fail(label, hs_text(&held));
     hs_free(&held);
 }
 
@@ -1063,8 +1097,10 @@ void osr_assert_absent(OsrSandbox *sb, const char *rel, const char *label) {
     hs_path(&path, hs_text(&sb->root), rel);
     /* lstat, not stat: a dangling symlink is something left behind, and a
      * check that followed it would call the leftover "absent". */
-    if (lstat(hs_text(&path), &st) != 0) osr_ok(label);
-    else osr_fail(label, "the path exists");
+    if (lstat(hs_text(&path), &st) != 0)
+        osr_ok(label);
+    else
+        osr_fail(label, "the path exists");
     hs_free(&path);
 }
 

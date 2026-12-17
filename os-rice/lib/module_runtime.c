@@ -25,23 +25,24 @@
 #include <unistd.h>
 
 #define OSR_MODULE_RUNTIME_ABI "1"
-#define COMPILER_WORDS 16
-#define COMPILE_ARGS 32
-#define LOCK_TRIES 600
-#define LOCK_STALE_SECONDS 300
+#define COMPILER_WORDS         16
+#define COMPILE_ARGS           32
+#define LOCK_TRIES             600
+#define LOCK_STALE_SECONDS     300
 
-static const char *const module_cflags[] = {
-    "-std=c89", "-Wall", "-Wextra", "-pedantic", "-O2",
-    "-Wno-unused-function", "-fPIC", "-shared"
-};
+static const char *const module_cflags[] = { "-std=c89", "-Wall",
+                                             "-Wextra",  "-pedantic",
+                                             "-O2",      "-Wno-unused-function",
+                                             "-fPIC",    "-shared" };
 #define MODULE_CFLAGS_COUNT (sizeof(module_cflags) / sizeof(module_cflags[0]))
 
 static int valid_name(const char *name) {
     const unsigned char *p = (const unsigned char *)name;
     if (*p == '\0') return 0;
     for (; *p != '\0'; p++) {
-        if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') ||
-            *p == '-' || *p == '_') continue;
+        if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-'
+            || *p == '_')
+            continue;
         return 0;
     }
     return 1;
@@ -77,7 +78,10 @@ static int mkdir_private(const char *path) {
     for (p = copy + 1; *p != '\0'; p++) {
         if (*p != '/') continue;
         *p = '\0';
-        if (mkdir(copy, 0700) != 0 && errno != EEXIST) { ok = 0; break; }
+        if (mkdir(copy, 0700) != 0 && errno != EEXIST) {
+            ok = 0;
+            break;
+        }
         *p = '/';
     }
     if (ok && mkdir(copy, 0700) != 0 && errno != EEXIST) ok = 0;
@@ -120,12 +124,17 @@ static int compile_module(const char *compiler, const char *root,
     if (compiler_copy == NULL) osr_die_oom();
     strcpy(compiler_copy, compiler);
     n = split_words(compiler_copy, words, COMPILER_WORDS);
-    if (n == 0) { free(compiler_copy); osr_warn("empty module compiler command"); return 0; }
+    if (n == 0) {
+        free(compiler_copy);
+        osr_warn("empty module compiler command");
+        return 0;
+    }
     for (i = 0; i < n; i++) argv[argc++] = words[i];
 
     str_init(&include);
     str_addzz(&include, "-I", root, "/lib", (const char *)NULL);
-    for (i = 0; i < MODULE_CFLAGS_COUNT; i++) argv[argc++] = (char *)module_cflags[i];
+    for (i = 0; i < MODULE_CFLAGS_COUNT; i++)
+        argv[argc++] = (char *)module_cflags[i];
     argv[argc++] = include.p;
     argv[argc++] = (char *)"-o";
     argv[argc++] = (char *)output;
@@ -136,8 +145,10 @@ static int compile_module(const char *compiler, const char *root,
     ok = osr_run_capture_err(argv, &diagnostics);
     if (!ok) {
         str_trim_trailing(&diagnostics, '\n');
-        if (diagnostics.len > 0) osr_warnf("module compilation failed: %s", str_text(&diagnostics));
-        else osr_warnf("module compilation failed with %s", compiler);
+        if (diagnostics.len > 0)
+            osr_warnf("module compilation failed: %s", str_text(&diagnostics));
+        else
+            osr_warnf("module compilation failed with %s", compiler);
     }
     str_freev(&diagnostics, &include, (Str *)NULL);
     free(compiler_copy);
@@ -203,38 +214,48 @@ int osr_module_runtime_run(const char *name) {
     void *address;
     int (*run)(void) = NULL;
 
-    if (!valid_name(name)) { osr_warn("invalid C module name"); return 0; }
+    if (!valid_name(name)) {
+        osr_warn("invalid C module name");
+        return 0;
+    }
 
-    str_initv(&source, &header, &common_header, &cache, &object, &lock, &temporary, &symbol,
-        (Str *)NULL);
+    str_initv(&source, &header, &common_header, &cache, &object, &lock,
+              &temporary, &symbol, (Str *)NULL);
     add_path(&source, root, "modules/");
     str_addzz(&source, name, ".c", (const char *)NULL);
     add_path(&header, root, "lib/module.h");
     add_path(&common_header, root, "lib/common.h");
-    if (!hash_file(&hash, str_text(&source)) ||
-        !hash_file(&hash, str_text(&header)) ||
-        !hash_file(&hash, str_text(&common_header))) {
+    if (!hash_file(&hash, str_text(&source))
+        || !hash_file(&hash, str_text(&header))
+        || !hash_file(&hash, str_text(&common_header))) {
         osr_warnf("cannot read runtime module source: %s", str_text(&source));
         goto fail;
     }
     hash = hash_bytes(hash, compiler, strlen(compiler));
     for (i = 0; i < MODULE_CFLAGS_COUNT; i++)
         hash = hash_bytes(hash, module_cflags[i], strlen(module_cflags[i]));
-    hash = hash_bytes(hash, OSR_MODULE_RUNTIME_ABI, strlen(OSR_MODULE_RUNTIME_ABI));
+    hash = hash_bytes(hash, OSR_MODULE_RUNTIME_ABI,
+                      strlen(OSR_MODULE_RUNTIME_ABI));
     if (uname(&uts) == 0) {
         hash = hash_bytes(hash, uts.sysname, strlen(uts.sysname));
         hash = hash_bytes(hash, uts.machine, strlen(uts.machine));
     }
     sprintf(key, "%08lx", hash);
 
-    if (*cache_root != '\0') str_addz(&cache, cache_root);
-    else { str_addz(&cache, osr_mod_home()); str_addz(&cache, "/.cache"); }
-    str_addzz(&cache, "/os-rice/modules/abi-", OSR_MODULE_RUNTIME_ABI, (const char *)NULL);
+    if (*cache_root != '\0')
+        str_addz(&cache, cache_root);
+    else {
+        str_addz(&cache, osr_mod_home());
+        str_addz(&cache, "/.cache");
+    }
+    str_addzz(&cache, "/os-rice/modules/abi-", OSR_MODULE_RUNTIME_ABI,
+              (const char *)NULL);
     if (!mkdir_private(str_text(&cache))) {
         osr_warnf("cannot create module cache: %s", str_text(&cache));
         goto fail;
     }
-    str_addzz(&object, str_text(&cache), "/", name, "-", key, ".so", (const char *)NULL);
+    str_addzz(&object, str_text(&cache), "/", name, "-", key, ".so",
+              (const char *)NULL);
 
     if (!file_exists(str_text(&object))) {
         str_addzz(&lock, str_text(&object), ".lock", (const char *)NULL);
@@ -244,11 +265,17 @@ int osr_module_runtime_run(const char *name) {
         }
         have_lock = 1;
         if (!file_exists(str_text(&object))) {
-            str_addzz(&temporary, str_text(&object), ".tmp.XXXXXX", (const char *)NULL);
+            str_addzz(&temporary, str_text(&object), ".tmp.XXXXXX",
+                      (const char *)NULL);
             fd = mkstemp(temporary.p);
-            if (fd < 0) { osr_warn("cannot create temporary module output"); goto fail; }
+            if (fd < 0) {
+                osr_warn("cannot create temporary module output");
+                goto fail;
+            }
             close(fd);
-            if (!compile_module(compiler, root, str_text(&source), str_text(&temporary))) goto fail;
+            if (!compile_module(compiler, root, str_text(&source),
+                                str_text(&temporary)))
+                goto fail;
             if (rename(str_text(&temporary), str_text(&object)) != 0) {
                 osr_warn("cannot publish compiled module");
                 unlink(str_text(&temporary));
@@ -274,20 +301,21 @@ int osr_module_runtime_run(const char *name) {
     address = dlsym(handle, str_text(&symbol));
     if (address == NULL) {
         const char *error = dlerror();
-        osr_warnf("module %s has no %s entry point%s%s", name, str_text(&symbol),
-                  error != NULL ? ": " : "", error != NULL ? error : "");
+        osr_warnf("module %s has no %s entry point%s%s", name,
+                  str_text(&symbol), error != NULL ? ": " : "",
+                  error != NULL ? error : "");
         dlclose(handle);
         goto fail;
     }
     memcpy(&run, &address, sizeof(run));
-    str_freev(&source, &header, &common_header, &cache, &object, &lock, &temporary, &symbol,
-        (Str *)NULL);
+    str_freev(&source, &header, &common_header, &cache, &object, &lock,
+              &temporary, &symbol, (Str *)NULL);
     return run();
 
 fail:
     if (have_lock) rmdir(str_text(&lock));
     if (temporary.len > 0) unlink(str_text(&temporary));
-    str_freev(&source, &header, &common_header, &cache, &object, &lock, &temporary, &symbol,
-        (Str *)NULL);
+    str_freev(&source, &header, &common_header, &cache, &object, &lock,
+              &temporary, &symbol, (Str *)NULL);
     return 0;
 }

@@ -26,15 +26,15 @@
  * initialization" is why this is a named type rather than a long argument
  * list that grows a parameter every time a call site needs one more thing. */
 typedef struct {
-    const char *archive;    /* the file to open; required */
-    const char *dest_dir;   /* where members land; required, created if absent */
-    int strip_components;   /* drop this many leading path components */
-    int as_root;            /* write with root privilege */
-    int as_user;            /* write as OSR_USER: members land under the riced
-                             * user's home, so root-owned files there would be
-                             * files that user cannot later replace (SS8) */
-    int quiet;              /* no per-archive progress line */
-    int allow_system;       /* 0 forces the vendored path; the tests use it */
+    const char *archive;  /* the file to open; required */
+    const char *dest_dir; /* where members land; required, created if absent */
+    int strip_components; /* drop this many leading path components */
+    int as_root;          /* write with root privilege */
+    int as_user;          /* write as OSR_USER: members land under the riced
+                           * user's home, so root-owned files there would be
+                           * files that user cannot later replace (SS8) */
+    int quiet;            /* no per-archive progress line */
+    int allow_system;     /* 0 forces the vendored path; the tests use it */
 } OsrExtract;
 
 void osr_extract_init(OsrExtract *o);

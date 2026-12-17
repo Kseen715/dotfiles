@@ -1,4 +1,4 @@
-# any.map — logical name -> spec, shared across all package managers.
+# any.map - logical name -> spec, shared across all package managers.
 # Rows here are for provider-tagged (non-native) installs (§4). A per-distro map
 # (apt.map, pacman.map, ...) overrides a row here when a distro differs.
 #
@@ -11,13 +11,13 @@
 # it passes through to the native package (updatable). Only the distros/releases
 # that lack it carry a `script:` fallback row: dnf.map (Fedora) and apt.map
 # (Ubuntu jammy/noble). Keeping it native-by-default honors §1's "no identity
-# rows" — the exception is tagged, not the common case.
+# rows" - the exception is tagged, not the common case.
 
 # wezterm is built from source on EVERY target (no AppImage, no flatpak): one
 # recipe, one binary, everywhere. Upstream's ./get-deps installs the per-distro
 # build deps, so this row needs no distro variants; the toolchain does not come
 # for free, so list `rust` before `wezterm` in a rice (§4). Verified on Ubuntu
-# (apt) — see test/unit/wezterm_module.sh + DESIGN §9.
+# (apt) - see test/unit/wezterm_module.sh + DESIGN §9.
 wezterm = source:provide_wezterm
 
 # yazi: upstream prebuilt binary (sxyazi/yazi releases), `cargo install` as the
@@ -28,7 +28,7 @@ amneziavpn = source:provide_amneziavpn
 
 # proteus is the theme/wallpaper picker; it reads this repo's theme directory and
 # has no meaning apart from these dotfiles, so a source build (from ../proteus)
-# is the only route on every target — same class as wezterm.
+# is the only route on every target - same class as wezterm.
 proteus = source:provide_proteus
 
 # datagrip: JetBrains publishes a Linux .tar.gz and nothing else (no repo, no

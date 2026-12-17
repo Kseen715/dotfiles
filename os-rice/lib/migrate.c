@@ -111,7 +111,8 @@ static void norm(Str *out, const char *buf, size_t len) {
 }
 
 /* find_sub -- index() over embedded NULs' worth of bytes. The regions are text,
- * but the file is read as bytes and a stray NUL must not truncate the search. */
+ * but the file is read as bytes and a stray NUL must not truncate the search.
+ */
 static long find_sub(const Str *hay, const Str *needle) {
     size_t i;
     if (needle->len == 0 || needle->len > hay->len) return -1;
@@ -162,8 +163,8 @@ int osr_migrate_replace(const char *file, const char *label, const char *old,
         {
             FILE *f = fopen(str_text(&tmp), "wb");
             if (f != NULL) {
-                if (fwrite(str_text(&out), 1, out.len, f) == out.len &&
-                    fclose(f) == 0) {
+                if (fwrite(str_text(&out), 1, out.len, f) == out.len
+                    && fclose(f) == 0) {
                     char *argv[4];
                     backup_once(file);
                     argv[0] = (char *)"cp";
@@ -195,14 +196,16 @@ int osr_migrate_stale(const char *file, const char *detect_ere,
 
     /* '^[[:space:]]*[^#[:space:]].*(<ere>)' -- code lines only. */
     str_init(&pat);
-    str_addzz(&pat, "^[[:space:]]*[^#[:space:]].*(", detect_ere, ")", (const char *)NULL);
+    str_addzz(&pat, "^[[:space:]]*[^#[:space:]].*(", detect_ere, ")",
+              (const char *)NULL);
     hit = file_matches(file, str_text(&pat));
     str_free(&pat);
 
     if (hit)
-        osr_warnf("%s still has %s, edited so it cannot be patched automatically"
-                  " - see config/zsh/rc.d/ in the dotfiles repo for the current version",
-                  file, what);
+        osr_warnf(
+            "%s still has %s, edited so it cannot be patched automatically"
+            " - see config/zsh/rc.d/ in the dotfiles repo for the current version",
+            file, what);
     return 1;
 }
 
@@ -215,9 +218,14 @@ static void read_all(Str *out, FILE *f) {
 
 static int migrate_usage(void) {
     fputs("usage: osr migrate <subcommand> [args]\n\n", stderr);
-    fputs("  append <file> <ere> <label>          append stdin unless <ere> matches\n", stderr);
-    fputs("  replace <file> <label> <old> <new>   swap an exact region\n", stderr);
-    fputs("  stale <file> <ere> <what>            warn about an unpatchable legacy\n", stderr);
+    fputs(
+        "  append <file> <ere> <label>          append stdin unless <ere> matches\n",
+        stderr);
+    fputs("  replace <file> <label> <old> <new>   swap an exact region\n",
+          stderr);
+    fputs(
+        "  stale <file> <ere> <what>            warn about an unpatchable legacy\n",
+        stderr);
     return 2;
 }
 

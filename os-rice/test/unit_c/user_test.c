@@ -59,7 +59,8 @@ static const char *abs_of(const char *rel) {
     return hs_text(p);
 }
 
-static int user_cmd(const char *a, const char *b, const char *c, const char *d) {
+static int user_cmd(const char *a, const char *b, const char *c,
+                    const char *d) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "user", a, b, c, d, (const char *)NULL);
 }
@@ -81,9 +82,10 @@ int main(void) {
     osr_sb_env(&sb, "OSR_PASSWD_FILE", abs_of("etc/passwd"));
     osr_sb_env(&sb, "OSR_SHELLS_FILE", abs_of("etc/shells"));
     osr_sb_write(&sb, "etc/passwd",
-        "root:x:0:0:root:/root:/bin/bash\n"
-        "tester:x:1000:1000:Me:/home/tester:/bin/sh\n"
-        "svc:x:999:999::/:/usr/sbin/nologin\n", 0644);
+                 "root:x:0:0:root:/root:/bin/bash\n"
+                 "tester:x:1000:1000:Me:/home/tester:/bin/sh\n"
+                 "svc:x:999:999::/:/usr/sbin/nologin\n",
+                 0644);
     osr_sb_write(&sb, "etc/shells", "/bin/sh\n/bin/bash\n", 0644);
 
     /* ================================================================
@@ -91,14 +93,15 @@ int main(void) {
      * ================================================================ */
     user_cmd("passwd", "tester", NULL, NULL);
     osr_assert_out_is(&sb, "tester:x:1000:1000:Me:/home/tester:/bin/sh\n",
-        "passwd: the account's whole line comes back");
+                      "passwd: the account's whole line comes back");
     osr_assert_rc(user_cmd("passwd", "nosuchuser", NULL, NULL), 1,
-        "passwd: an account that does not exist reports failure");
+                  "passwd: an account that does not exist reports failure");
 
     user_cmd("shell", "tester", NULL, NULL);
     osr_assert_out_is(&sb, "/bin/sh\n", "shell: field 7 is the login shell");
     user_cmd("shell", "nosuchuser", NULL, NULL);
-    osr_assert_out_is(&sb, "",
+    osr_assert_out_is(
+        &sb, "",
         "shell: an unknown account has no shell, and that is not an error -- "
         "the caller asks this before deciding whether to act");
 
@@ -111,10 +114,11 @@ int main(void) {
      * on a box where chsh prompts means asking for a password every install.
      * ================================================================ */
     osr_assert_rc(user_cmd("shell-is", "tester", "/bin/sh", NULL), 0,
-        "shell-is: an exact match is a match");
+                  "shell-is: an exact match is a match");
     osr_assert_true(user_cmd("shell-is", "tester", "/nope/zsh", NULL) != 0,
-        "shell-is: a different shell is not");
-    osr_assert_true(user_cmd("shell-is", "nosuchuser", "/bin/sh", NULL) != 0,
+                    "shell-is: a different shell is not");
+    osr_assert_true(
+        user_cmd("shell-is", "nosuchuser", "/bin/sh", NULL) != 0,
         "shell-is: an account with no passwd entry is not logged in with "
         "anything");
 
@@ -133,7 +137,8 @@ int main(void) {
         osr_sb_write(&sb, "etc/passwd", hs_text(&line), 0644);
         hs_free(&line);
     }
-    osr_assert_rc(user_cmd("shell-is", "tester", abs_of("bin2/zsh"), NULL), 0,
+    osr_assert_rc(
+        user_cmd("shell-is", "tester", abs_of("bin2/zsh"), NULL), 0,
         "shell-is: two paths that canonicalise to the same file are the same "
         "shell -- otherwise every run would 'fix' a shell that was correct");
 
@@ -142,20 +147,23 @@ int main(void) {
      * shell there is ~/.termux/shell, which the app execs at startup -- so
      * that link, not the passwd line, is what the probe has to read. */
     osr_sb_env(&sb, "TERMUX_VERSION", "0.118.0");
-    osr_assert_true(user_cmd("shell-is", "tester", abs_of("usr/bin/zsh"), NULL) != 0,
+    osr_assert_true(
+        user_cmd("shell-is", "tester", abs_of("usr/bin/zsh"), NULL) != 0,
         "shell-is: on Termux with no ~/.termux/shell, zsh is not the login "
         "shell -- however the passwd line reads");
     osr_sb_mkdir(&sb, "home/.termux");
     osr_sb_symlink(&sb, "usr/bin/zsh", "home/.termux/shell");
-    osr_assert_rc(user_cmd("shell-is", "tester", abs_of("bin2/zsh"), NULL), 0,
+    osr_assert_rc(
+        user_cmd("shell-is", "tester", abs_of("bin2/zsh"), NULL), 0,
         "shell-is: on Termux the link IS the answer, canonicalised like every "
         "other path so a rerun does not relink");
     osr_sb_env(&sb, "TERMUX_VERSION", "");
 
     osr_sb_write(&sb, "etc/passwd",
-        "root:x:0:0:root:/root:/bin/bash\n"
-        "tester:x:1000:1000:Me:/home/tester:/bin/sh\n"
-        "svc:x:999:999::/:/usr/sbin/nologin\n", 0644);
+                 "root:x:0:0:root:/root:/bin/bash\n"
+                 "tester:x:1000:1000:Me:/home/tester:/bin/sh\n"
+                 "svc:x:999:999::/:/usr/sbin/nologin\n",
+                 0644);
 
     /* ================================================================
      * 3. shell-registered -- /etc/shells
@@ -165,10 +173,12 @@ int main(void) {
      * anything tries to set it.
      * ================================================================ */
     osr_assert_rc(user_cmd("shell-registered", "/bin/sh", NULL, NULL), 0,
-        "shell-registered: a listed shell is registered");
-    osr_assert_true(user_cmd("shell-registered", "/usr/bin/zsh", NULL, NULL) != 0,
-        "shell-registered: an unlisted one is not");
-    osr_assert_rc(user_cmd("shell-registered", "", NULL, NULL), 0,
+                  "shell-registered: a listed shell is registered");
+    osr_assert_true(user_cmd("shell-registered", "/usr/bin/zsh", NULL, NULL)
+                        != 0,
+                    "shell-registered: an unlisted one is not");
+    osr_assert_rc(
+        user_cmd("shell-registered", "", NULL, NULL), 0,
         "shell-registered: an empty shell is not a question worth failing on");
 
     /* ================================================================
@@ -178,8 +188,10 @@ int main(void) {
      * Everything except field 7 of one line must come back verbatim: this
      * file is how the machine logs anyone in.
      * ================================================================ */
-    user_cmd("passwd-shell-file", abs_of("etc/passwd"), "tester", "/usr/bin/zsh");
-    osr_assert_out_is(&sb,
+    user_cmd("passwd-shell-file", abs_of("etc/passwd"), "tester",
+             "/usr/bin/zsh");
+    osr_assert_out_is(
+        &sb,
         "root:x:0:0:root:/root:/bin/bash\n"
         "tester:x:1000:1000:Me:/home/tester:/usr/bin/zsh\n"
         "svc:x:999:999::/:/usr/sbin/nologin\n",
@@ -188,7 +200,8 @@ int main(void) {
 
     osr_assert_true(
         user_cmd("passwd-shell-file", abs_of("etc/passwd"), "nosuchuser",
-                 "/usr/bin/zsh") != 0,
+                 "/usr/bin/zsh")
+            != 0,
         "passwd-shell: an account that is not there fails rather than "
         "rewriting nothing and reporting success");
 
@@ -200,25 +213,26 @@ int main(void) {
      * is what keeps a rerun from stacking near-duplicates in a user's rc file.
      * ================================================================ */
     osr_sb_write(&sb, "rc", "unrelated\nlines here\n", 0644);
-    osr_assert_rc(user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin",
-                           NULL), 0,
+    osr_assert_rc(
+        user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin", NULL), 0,
         "needs-line: an absent line needs appending");
 
-    osr_sb_write(&sb, "rc", "unrelated\nexport PATH=/opt/bin:$PATH\nmore\n", 0644);
-    osr_assert_true(user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin",
-                             NULL) != 0,
+    osr_sb_write(&sb, "rc", "unrelated\nexport PATH=/opt/bin:$PATH\nmore\n",
+                 0644);
+    osr_assert_true(
+        user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin", NULL) != 0,
         "needs-line: a line already there does not need appending (SS2)");
 
     osr_sb_write(&sb, "rc", "# export PATH=/opt/bin (commented out)\n", 0644);
-    osr_assert_true(user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin",
-                             NULL) != 0,
+    osr_assert_true(
+        user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin", NULL) != 0,
         "needs-line: a COMMENTED-OUT occurrence still counts as present -- the "
         "match is a substring, and a user who commented our line out did so "
         "deliberately (G2)");
 
     osr_sb_rm(&sb, "rc");
     osr_assert_rc(user_cmd("needs-line", abs_of("rc"), "anything", NULL), 0,
-        "needs-line: a file that does not exist needs the line");
+                  "needs-line: a file that does not exist needs the line");
 
     /* ================================================================
      * 6. compose-block -- the SS5 owned region
@@ -229,7 +243,8 @@ int main(void) {
      * ================================================================ */
     osr_sb_write(&sb, "zshrc", "before\nafter\n", 0644);
     block("zshrc", "loader", "SOURCE THE RC DIR\n");
-    file_is("zshrc",
+    file_is(
+        "zshrc",
         "before\n"
         "after\n"
         "# >>> os-rice:loader >>>\n"
@@ -241,7 +256,8 @@ int main(void) {
     /* A rerun with the same body changes nothing at all -- not even the
      * marker positions. */
     block("zshrc", "loader", "SOURCE THE RC DIR\n");
-    file_is("zshrc",
+    file_is(
+        "zshrc",
         "before\n"
         "after\n"
         "# >>> os-rice:loader >>>\n"
@@ -250,14 +266,16 @@ int main(void) {
         "block: a rerun with the same body leaves the file byte-identical (SS2)");
 
     osr_sb_write(&sb, "zshrc",
-        "before\n"
-        "# >>> os-rice:loader >>>\n"
-        "OLD BODY\n"
-        "stale\n"
-        "# <<< os-rice:loader <<<\n"
-        "after\n", 0644);
+                 "before\n"
+                 "# >>> os-rice:loader >>>\n"
+                 "OLD BODY\n"
+                 "stale\n"
+                 "# <<< os-rice:loader <<<\n"
+                 "after\n",
+                 0644);
     block("zshrc", "loader", "NEW BODY\n");
-    file_is("zshrc",
+    file_is(
+        "zshrc",
         "before\n"
         "after\n"
         "# >>> os-rice:loader >>>\n"
@@ -270,11 +288,13 @@ int main(void) {
     /* A block belonging to something else is not ours to touch. Several
      * modules own a block in the same file. */
     osr_sb_write(&sb, "zshrc",
-        "# >>> os-rice:other >>>\n"
-        "X\n"
-        "# <<< os-rice:other <<<\n", 0644);
+                 "# >>> os-rice:other >>>\n"
+                 "X\n"
+                 "# <<< os-rice:other <<<\n",
+                 0644);
     block("zshrc", "loader", "MINE\n");
-    file_is("zshrc",
+    file_is(
+        "zshrc",
         "# >>> os-rice:other >>>\n"
         "X\n"
         "# <<< os-rice:other <<<\n"
@@ -287,21 +307,23 @@ int main(void) {
     /* An indented marker is not a marker. Someone quoting our block inside a
      * comment or a heredoc must not have it rewritten out from under them. */
     osr_sb_write(&sb, "zshrc",
-        "  # >>> os-rice:loader >>>\n"
-        "indented marker is not a marker\n", 0644);
+                 "  # >>> os-rice:loader >>>\n"
+                 "indented marker is not a marker\n",
+                 0644);
     block("zshrc", "loader", "MINE\n");
     file_is("zshrc",
-        "  # >>> os-rice:loader >>>\n"
-        "indented marker is not a marker\n"
-        "# >>> os-rice:loader >>>\n"
-        "MINE\n"
-        "# <<< os-rice:loader <<<\n",
-        "block: an INDENTED marker is not a marker -- someone quoting our "
-        "block in a comment keeps their text");
+            "  # >>> os-rice:loader >>>\n"
+            "indented marker is not a marker\n"
+            "# >>> os-rice:loader >>>\n"
+            "MINE\n"
+            "# <<< os-rice:loader <<<\n",
+            "block: an INDENTED marker is not a marker -- someone quoting our "
+            "block in a comment keeps their text");
 
     osr_sb_write(&sb, "zshrc", "before\nno newline at eof", 0644);
     block("zshrc", "loader", "MINE\n");
-    file_is("zshrc",
+    file_is(
+        "zshrc",
         "before\n"
         "no newline at eof\n"
         "# >>> os-rice:loader >>>\n"
@@ -312,7 +334,8 @@ int main(void) {
 
     osr_sb_rm(&sb, "zshrc");
     block("zshrc", "loader", "MINE\n");
-    file_is("zshrc",
+    file_is(
+        "zshrc",
         "# >>> os-rice:loader >>>\n"
         "MINE\n"
         "# <<< os-rice:loader <<<\n",
@@ -324,10 +347,11 @@ int main(void) {
     osr_sb_write(&sb, "a", "same\n", 0644);
     osr_sb_write(&sb, "b", "same\n", 0644);
     osr_assert_rc(user_cmd("same-content", abs_of("a"), abs_of("b"), NULL), 0,
-        "same-content: identical files compare equal");
+                  "same-content: identical files compare equal");
     osr_sb_write(&sb, "b", "different\n", 0644);
-    osr_assert_true(user_cmd("same-content", abs_of("a"), abs_of("b"), NULL) != 0,
-        "same-content: different files do not");
+    osr_assert_true(user_cmd("same-content", abs_of("a"), abs_of("b"), NULL)
+                        != 0,
+                    "same-content: different files do not");
     osr_assert_true(
         user_cmd("same-content", abs_of("a"), abs_of("nope"), NULL) != 0,
         "same-content: a missing file is not equal to anything -- so the copy "
@@ -344,11 +368,12 @@ int main(void) {
     osr_sb_env(&sb, "USER", "fromuser");
     user_cmd("resolve", "explicit", NULL, NULL);
     osr_assert_out(&sb, "OSR_USER='explicit'",
-        "resolve: an explicit --user wins over everything");
+                   "resolve: an explicit --user wins over everything");
 
     osr_sb_env(&sb, "SUDO_USER", "fromsudo");
     user_cmd("resolve", NULL, NULL, NULL);
-    osr_assert_out(&sb, "OSR_USER='fromsudo'",
+    osr_assert_out(
+        &sb, "OSR_USER='fromsudo'",
         "resolve: $SUDO_USER wins over $USER -- `sudo osr install` must rice "
         "the person who typed it, not root");
 
@@ -356,19 +381,21 @@ int main(void) {
      * says nothing about who is being riced. */
     osr_sb_env(&sb, "SUDO_USER", "root");
     user_cmd("resolve", NULL, NULL, NULL);
-    osr_assert_out(&sb, "OSR_USER='fromuser'",
+    osr_assert_out(
+        &sb, "OSR_USER='fromuser'",
         "resolve: SUDO_USER=root is ignored -- it names nobody in particular, "
         "so $USER is the better answer");
 
     osr_sb_env(&sb, "SUDO_USER", "");
     user_cmd("resolve", NULL, NULL, NULL);
     osr_assert_out(&sb, "OSR_USER='fromuser'",
-        "resolve: $USER is the fallback");
+                   "resolve: $USER is the fallback");
 
     /* The home directory travels with the user: everything a module writes is
      * relative to it, so resolving one without the other would put files in
      * the wrong place while reporting the right account. */
-    osr_assert_out(&sb, "OSR_HOME=",
+    osr_assert_out(
+        &sb, "OSR_HOME=",
         "resolve: and a home directory is always published alongside it");
 
     osr_sb_free(&sb);

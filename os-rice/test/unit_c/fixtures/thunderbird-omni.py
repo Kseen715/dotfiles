@@ -1,12 +1,14 @@
 """Write a minimal Thunderbird archive with the release's LDAP patch sites."""
 
-from pathlib import Path
 import runpy
 import sys
 import zipfile
+from pathlib import Path
 
-
-patcher = Path(__file__).resolve().parents[3] / "modules/src/thunderbird-ldap-photos.py"
+patcher = (
+    Path(__file__).resolve().parents[3]
+    / "modules/src/thunderbird-ldap-photos.py"
+)
 patch = runpy.run_path(str(patcher))
 with zipfile.ZipFile(sys.argv[1], "w") as archive:
     for name, edits in patch["EDITS"].items():

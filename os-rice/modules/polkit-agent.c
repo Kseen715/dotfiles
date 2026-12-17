@@ -1,7 +1,7 @@
 /* modules/polkit-agent.c -- the polkit authentication agent (i3-sugg §3.1).
  * Mandatory and silent when missing: with no agent running, every GUI action
- * that needs root — mounting an internal disk, printer setup, virt-manager,
- * blueman pairing, timeshift — fails with no dialog and no error.
+ * that needs root - mounting an internal disk, printer setup, virt-manager,
+ * blueman pairing, timeshift - fails with no dialog and no error.
  *
  * i3 starts no agent by itself; the i3 config execs the binary path below.
  * polkit-gnome is the classic single-binary choice (mate-polkit and

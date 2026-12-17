@@ -1,4 +1,4 @@
-# lib/pkgmap/windows.map — logical package name -> the ONE provider that
+# lib/pkgmap/windows.map - logical package name -> the ONE provider that
 # installs it on this machine.
 #
 # This file sits beside apt.map and pacman.map and is read by the same
@@ -29,7 +29,7 @@
 # exactly where its name is still free to claim. A row that listed several
 # providers would mean "try them until one works", which turns "the intended
 # source is missing on this machine" into "install whatever the next namespace
-# has under this name" — a different publisher's software, silently. So a row
+# has under this name" - a different publisher's software, silently. So a row
 # names one provider, osr uses that provider, and a row that names two is a
 # map error (OSR_WINPKG_BAD_ROW), not a chain. Same rule, same reason, and the
 # same provider vocabulary as lib/pkgmap/*.map on the Linux side.
@@ -39,7 +39,7 @@
 # get.scoop.sh (per-user, no elevation), choco from
 # community.chocolatey.org/install.ps1, winget from asheroto/winget-install.
 # The last two need Administrator, so the run elevates once, up front, and
-# continues elevated — the Windows equivalent of install.sh's `sudo -v`
+# continues elevated - the Windows equivalent of install.sh's `sudo -v`
 # warm-up. That is why this file needs no fallbacks: the provider a row names
 # can always be made to exist.
 #
@@ -53,8 +53,8 @@
 #   name             unqualified fallback
 #
 # A qualified row REPLACES the bare row; it does not merge with it. That is
-# how a package changes provider per machine — deliberately, in advance, and
-# visible in one place — instead of by a runtime scramble. See wezterm below
+# how a package changes provider per machine - deliberately, in advance, and
+# visible in one place - instead of by a runtime scramble. See wezterm below
 # for the worked example.
 #
 # The facets come from `osr detect`, out of the registry and a couple of system
@@ -68,7 +68,7 @@
 # a version, pick an asset per architecture, install its own build dependencies
 # through this very map, clone with submodules, run a compiler, and place
 # several binaries at the end. Reach for it whenever the install is more than a
-# fetch — and note the cost, because it is why managers stay preferred: a
+# fetch - and note the cost, because it is why managers stay preferred: a
 # manager can upgrade and remove what it installed, while a builder's output is
 # only ever overwritten in place.
 #
@@ -78,12 +78,12 @@
 # say so, so that the run elevates once up front instead of failing mid-script.
 #
 # WHICH MANAGER A ROW NAMES is decided by the project's own Windows install
-# page, not by preference — the manager upstream ships to is the one whose id
+# page, not by preference - the manager upstream ships to is the one whose id
 # upstream actually controls. Where upstream ranks its options, the first one
 # wins; where it lists several without ranking, the tie goes to the
 # publisher-qualified id (`Starship.Starship` can only be claimed by starship;
 # a bare `starship` can be claimed by anyone). Every row cites the page it came
-# from — re-check that page before changing a row.
+# from - re-check that page before changing a row.
 #
 # A scoop id may carry its bucket as `scoop:extras/wezterm`; osr runs
 # `scoop bucket add extras` before installing. A bare scoop id must therefore
@@ -91,16 +91,16 @@
 
 # Microsoft, "Install PowerShell 7 on Windows": WinGet is listed as the
 # "Recommended way to install PowerShell on Windows clients", and the doc's
-# "Supported installation methods" section covers only the methods it lists —
+# "Supported installation methods" section covers only the methods it lists -
 # scoop and choco are neither listed nor supported by Microsoft.
 pwsh       = winget:Microsoft.PowerShell
 
-# wezterm — the worked example of a provider that changes per architecture.
+# wezterm - the worked example of a provider that changes per architecture.
 #
 # wezterm.org/install/windows.html lists winget first, then scoop (extras
 # bucket), then choco; its scoop route would be scoop:extras/wezterm. But every
-# one of those ships x64 ONLY — checked against wez.wezterm's winget installer
-# manifest, which declares a single x64 installer — and upstream publishes no
+# one of those ships x64 ONLY - checked against wez.wezterm's winget installer
+# manifest, which declares a single x64 installer - and upstream publishes no
 # Windows arm64 release asset at all, so there is no artifact for arm64 to
 # download from anywhere. What is left is what upstream documents for exactly
 # this case: build it (wezterm.org/install/source.html). provide_wezterm in
@@ -124,7 +124,7 @@ oh-my-posh = winget:JanDeDobbeleer.OhMyPosh
 starship   = winget:Starship.Starship
 
 # fastfetch's README lists scoop first, and fastfetch is in scoop's *main*
-# bucket (ScoopInstaller/Main), which scoop adds on install — no bucket prefix
+# bucket (ScoopInstaller/Main), which scoop adds on install - no bucket prefix
 # needed. This is the one row that is not winget: upstream ranks scoop first.
 fastfetch  = scoop:fastfetch
 

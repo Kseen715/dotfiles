@@ -39,16 +39,29 @@ static int usage(void) {
     fputs("  --json          machine-readable output\n", stderr);
     fputs("  --verbose       let the workload's own output through\n", stderr);
     fputs("  --save NAME     store the result as a named baseline\n", stderr);
-    fputs("  --compare NAME  print the delta against a stored baseline\n", stderr);
-    fputs("  --install-deps  install the optional tools too, before running\n", stderr);
-    fputs("\nMeasures single-core and all-core throughput, package power under\n", stderr);
-    fputs("load and at idle, peak temperature and peak clock. Power needs a\n", stderr);
-    fputs("RAPL, hwmon or battery sensor; without one the rest still works.\n", stderr);
-    fputs("\nThe workload (stress-ng) is installed automatically when missing.\n", stderr);
-    fputs("--install-deps additionally pulls in the optional cross-check tools\n", stderr);
+    fputs("  --compare NAME  print the delta against a stored baseline\n",
+          stderr);
+    fputs("  --install-deps  install the optional tools too, before running\n",
+          stderr);
+    fputs(
+        "\nMeasures single-core and all-core throughput, package power under\n",
+        stderr);
+    fputs("load and at idle, peak temperature and peak clock. Power needs a\n",
+          stderr);
+    fputs("RAPL, hwmon or battery sensor; without one the rest still works.\n",
+          stderr);
+    fputs(
+        "\nThe workload (stress-ng) is installed automatically when missing.\n",
+        stderr);
+    fputs(
+        "--install-deps additionally pulls in the optional cross-check tools\n",
+        stderr);
     fputs("(lm_sensors, turbostat/perf), which nothing here calls.\n", stderr);
-    fputs("\n`osr benchmark sensors` reports which power and temperature sources\n", stderr);
-    fputs("this machine has, and what to do about the ones it does not.\n", stderr);
+    fputs(
+        "\n`osr benchmark sensors` reports which power and temperature sources\n",
+        stderr);
+    fputs("this machine has, and what to do about the ones it does not.\n",
+          stderr);
     return 2;
 }
 
@@ -67,7 +80,7 @@ static void safe_name(Str *out, const char *name) {
     for (; *name; name++) {
         char c = *name;
         int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-              || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+                 || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
         str_addc(out, ok ? c : '-');
     }
 }
@@ -89,10 +102,14 @@ static int mkdir_parents(const char *path) {
     for (i = 1; i < p.len; i++) {
         if (p.p[i] != '/') continue;
         p.p[i] = '\0';
-        if (!dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p)) { ok = 0; break; }
+        if (!dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p)) {
+            ok = 0;
+            break;
+        }
         p.p[i] = '/';
     }
-    if (ok && !dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p)) ok = 0;
+    if (ok && !dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p))
+        ok = 0;
     str_free(&p);
     return ok;
 }
@@ -117,13 +134,15 @@ static int save_baseline(const BenchResult *r, const char *name) {
     if (ok) {
         Str msg;
         str_init(&msg);
-        str_addzz(&msg, "saved baseline to ", str_text(&path), (const char *)NULL);
+        str_addzz(&msg, "saved baseline to ", str_text(&path),
+                  (const char *)NULL);
         osr_info(str_text(&msg));
         str_free(&msg);
     } else {
         Str msg;
         str_init(&msg);
-        str_addzz(&msg, "could not write ", str_text(&path), (const char *)NULL);
+        str_addzz(&msg, "could not write ", str_text(&path),
+                  (const char *)NULL);
         osr_warn(str_text(&msg));
         str_free(&msg);
     }
@@ -136,7 +155,8 @@ static int save_baseline(const BenchResult *r, const char *name) {
  * A hand-rolled scan rather than a JSON parser: this reads only files this
  * program wrote, the schema is flat, and pulling in a parser for six numbers
  * would be the larger risk. Returns 0 when the key is absent. */
-static int json_get_num(const char *buf, size_t len, const char *key, double *out) {
+static int json_get_num(const char *buf, size_t len, const char *key,
+                        double *out) {
     Str pat;
     const char *p, *end;
     size_t klen;
@@ -156,7 +176,8 @@ static int json_get_num(const char *buf, size_t len, const char *key, double *ou
             size_t n = 0;
             char *endp;
             while (p < end && n + 1 < sizeof(num)
-                   && (*p == '-' || *p == '+' || *p == '.' || (*p >= '0' && *p <= '9'))) {
+                   && (*p == '-' || *p == '+' || *p == '.'
+                       || (*p >= '0' && *p <= '9'))) {
                 num[n++] = *p++;
             }
             num[n] = '\0';
@@ -174,7 +195,8 @@ static int json_get_num(const char *buf, size_t len, const char *key, double *ou
 /* delta_row -- "all-core   31240 ops/s   (+3.2% vs stock)".
  *
  * The percentage is what the undervolt perf gate is really asking about, so the
- * comparison is expressed the same way here: relative to the baseline, signed. */
+ * comparison is expressed the same way here: relative to the baseline, signed.
+ */
 static void delta_row(Str *out, const char *label, int have_now, double now,
                       const char *base_buf, size_t base_len, const char *key,
                       const char *unit) {
@@ -185,7 +207,10 @@ static void delta_row(Str *out, const char *label, int have_now, double now,
     if (!have_now) return;
     n = strlen(label);
     str_addzz(out, "  ", label, (const char *)NULL);
-    while (n < 16) { str_addc(out, ' '); n++; }
+    while (n < 16) {
+        str_addc(out, ' ');
+        n++;
+    }
 
     sprintf(buf, "%.0f", now);
     str_addzz(out, buf, " ", unit, (const char *)NULL);
@@ -216,10 +241,13 @@ static int compare_baseline(const BenchResult *r, const char *name) {
 
     str_init(&out);
     str_addc(&out, '\n');
-    delta_row(&out, "single-core", r->have_single, r->single_ops, buf, len, "single_ops", "ops/s");
-    delta_row(&out, "all-core", r->have_all, r->all_ops, buf, len, "all_ops", "ops/s");
+    delta_row(&out, "single-core", r->have_single, r->single_ops, buf, len,
+              "single_ops", "ops/s");
+    delta_row(&out, "all-core", r->have_all, r->all_ops, buf, len, "all_ops",
+              "ops/s");
     if (r->have_power && r->load_w > 0.0) {
-        delta_row(&out, "package power", 1, r->load_w, buf, len, "load_watts", "W");
+        delta_row(&out, "package power", 1, r->load_w, buf, len, "load_watts",
+                  "W");
         if (r->have_all) {
             delta_row(&out, "efficiency", 1, r->all_ops / r->load_w, buf, len,
                       "ops_per_watt", "ops/s per watt");
@@ -263,7 +291,8 @@ static int cmd_cpu(int argc, char **argv) {
              * that calling build/osr directly is not a confusing error. */
             continue;
         } else {
-            fprintf(stderr, "osr benchmark cpu: unknown option '%s'\n", argv[i]);
+            fprintf(stderr, "osr benchmark cpu: unknown option '%s'\n",
+                    argv[i]);
             return usage();
         }
     }
@@ -273,10 +302,12 @@ static int cmd_cpu(int argc, char **argv) {
         /* Not an error line: through the `osr` front end this is about to be
          * fixed automatically, and shouting about a condition that resolves
          * itself two seconds later trains people to ignore the output. Someone
-         * running build/osr directly still gets the name and the exit status. */
+         * running build/osr directly still gets the name and the exit status.
+         */
         Str msg;
         str_init(&msg);
-        str_addzz(&msg, "not installed: ", str_text(&missing), (const char *)NULL);
+        str_addzz(&msg, "not installed: ", str_text(&missing),
+                  (const char *)NULL);
         osr_info(str_text(&msg));
         str_freev(&msg, &missing, (Str *)NULL);
         return BENCH_EXIT_DEPS;
@@ -336,6 +367,7 @@ int osr_benchmark_main(int argc, char **argv) {
     if (argc < 2) return usage();
     if (strcmp(argv[1], "cpu") == 0) return cmd_cpu(argc - 2, argv + 2);
     if (strcmp(argv[1], "sensors") == 0) return cmd_sensors();
-    fprintf(stderr, "osr benchmark: unknown object '%s' (try: cpu, sensors)\n", argv[1]);
+    fprintf(stderr, "osr benchmark: unknown object '%s' (try: cpu, sensors)\n",
+            argv[1]);
     return usage();
 }

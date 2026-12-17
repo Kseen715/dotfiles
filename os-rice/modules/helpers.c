@@ -31,8 +31,8 @@
  *
  * Written in C rather than as a .sh module because it is a new module and C is
  * the tier this harness is moving to (lib/modules.c); every package it installs
- * resolves natively on both of this rice's targets, which is what osr_pkg_install
- * requires -- no cargo:/source: row can reach it.
+ * resolves natively on both of this rice's targets, which is what
+ * osr_pkg_install requires -- no cargo:/source: row can reach it.
  *
  * Both files are SEEDED, not installed as layers (§5): which terminal opens is
  * a preference, and the user editing helpers.rc must be the last word.
@@ -75,10 +75,12 @@ int osrm_helpers(void) {
     ok = osr_pkg_install_step("Installing desktop helper resolution", pkgs);
 
     str_init(&path);
-    str_addzz(&path, osr_mod_home(), "/.config/xfce4/helpers.rc", (const char *)NULL);
+    str_addzz(&path, osr_mod_home(), "/.config/xfce4/helpers.rc",
+              (const char *)NULL);
     if (!osr_seed_file(str_text(&path), helpers_rc)) {
-        osr_warnf("could not seed %s - Thunar's \"Open Terminal Here\" will do nothing",
-                  str_text(&path));
+        osr_warnf(
+            "could not seed %s - Thunar's \"Open Terminal Here\" will do nothing",
+            str_text(&path));
         ok = 0;
     }
     str_free(&path);
@@ -95,11 +97,13 @@ int osrm_helpers(void) {
      * short-circuits and the test asserting the write fails. Same override
      * trick as OSR_DESKTOP_DIRS in yandex-browser. */
     str_init(&path);
-    str_addzz(&path, env_str("OSR_XFCE_HELPERS_DIR", "/usr/share/xfce4/helpers"),
-        "/osr-term.desktop", (const char *)NULL);
+    str_addzz(&path,
+              env_str("OSR_XFCE_HELPERS_DIR", "/usr/share/xfce4/helpers"),
+              "/osr-term.desktop", (const char *)NULL);
     if (!osr_seed_file_root(str_text(&path), osrterm_helper)) {
-        osr_warnf("could not write the osr-term helper entry - "
-                  "set TerminalEmulator in ~/.config/xfce4/helpers.rc to a packaged terminal");
+        osr_warnf(
+            "could not write the osr-term helper entry - "
+            "set TerminalEmulator in ~/.config/xfce4/helpers.rc to a packaged terminal");
         ok = 0;
     }
     str_free(&path);

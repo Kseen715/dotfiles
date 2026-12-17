@@ -53,9 +53,15 @@
  * /sys/class/drm. Setting OSR_PASSWD_FILE also turns NSS off: a sandbox that
  * says "this box has one user called tester" must not be answered from the
  * real machine's directory service. */
-static const char *passwd_path(void) { return env_str("OSR_PASSWD_FILE", "/etc/passwd"); }
-static const char *shells_path(void) { return env_str("OSR_SHELLS_FILE", "/etc/shells"); }
-static int nss_allowed(void) { return env_str("OSR_PASSWD_FILE", NULL) == NULL; }
+static const char *passwd_path(void) {
+    return env_str("OSR_PASSWD_FILE", "/etc/passwd");
+}
+static const char *shells_path(void) {
+    return env_str("OSR_SHELLS_FILE", "/etc/shells");
+}
+static int nss_allowed(void) {
+    return env_str("OSR_PASSWD_FILE", NULL) == NULL;
+}
 
 /* passwd_line -- what `getent passwd <user>` prints, or the matching line of
  * /etc/passwd when there is no NSS entry. getpwnam IS the NSS lookup getent
@@ -69,15 +75,17 @@ static int passwd_line(Str *out, const char *user) {
     size_t ulen;
 
     if (pw != NULL) {
-        str_addzz(out, pw->pw_name, ":", pw->pw_passwd != NULL ? pw->pw_passwd : "x", ":",
-            (const char *)NULL);
+        str_addzz(out, pw->pw_name, ":",
+                  pw->pw_passwd != NULL ? pw->pw_passwd : "x", ":",
+                  (const char *)NULL);
         str_addl(out, (long)pw->pw_uid);
         str_addc(out, ':');
         str_addl(out, (long)pw->pw_gid);
         str_addc(out, ':');
         str_addzz(out, pw->pw_gecos != NULL ? pw->pw_gecos : "", ":",
-            pw->pw_dir != NULL ? pw->pw_dir : "", ":", pw->pw_shell != NULL ? pw->pw_shell : "",
-            "\n", (const char *)NULL);
+                  pw->pw_dir != NULL ? pw->pw_dir : "", ":",
+                  pw->pw_shell != NULL ? pw->pw_shell : "", "\n",
+                  (const char *)NULL);
         return 1;
     }
 
@@ -86,7 +94,8 @@ static int passwd_line(Str *out, const char *user) {
     if (buf == NULL) return 0;
     ulen = strlen(user);
     while (next_line(buf, len, &pos, &line)) {
-        if (line.len > ulen && strncmp(line.start, user, ulen) == 0 && line.start[ulen] == ':') {
+        if (line.len > ulen && strncmp(line.start, user, ulen) == 0
+            && line.start[ulen] == ':') {
             str_add(out, line.start, line.len);
             str_addc(out, '\n');
             free(buf);
@@ -107,10 +116,13 @@ static int passwd_field(Str *out, const char *user, int field) {
     int n = 1;
 
     str_init(&line);
-    if (!passwd_line(&line, user)) { str_free(&line); return 0; }
+    if (!passwd_line(&line, user)) {
+        str_free(&line);
+        return 0;
+    }
     str_trim_trailing(&line, '\n');
     start = str_text(&line);
-    for (p = start; ; p++) {
+    for (p = start;; p++) {
         if (*p == ':' || *p == '\0') {
             if (n == field) {
                 str_add(out, start, (size_t)(p - start));
@@ -167,8 +179,14 @@ static int cmd_shell_is(const char *user, const char *shell) {
 
     str_init(&cur);
     passwd_field(&cur, user, 7);
-    if (cur.len == 0) { str_free(&cur); return 1; }
-    if (strcmp(str_text(&cur), shell) == 0) { str_free(&cur); return 0; }
+    if (cur.len == 0) {
+        str_free(&cur);
+        return 1;
+    }
+    if (strcmp(str_text(&cur), shell) == 0) {
+        str_free(&cur);
+        return 0;
+    }
 
     str_initv(&a, &b, (Str *)NULL);
     canon(&a, str_text(&cur));
@@ -188,13 +206,16 @@ static void resolve_user(Str *user, Str *home, const char *explicit_user) {
 
     if (explicit_user != NULL && *explicit_user != '\0') {
         str_addz(user, explicit_user);
-    } else if ((sudo_user = env_str("SUDO_USER", NULL)) != NULL && strcmp(sudo_user, "root") != 0) {
+    } else if ((sudo_user = env_str("SUDO_USER", NULL)) != NULL
+               && strcmp(sudo_user, "root") != 0) {
         str_addz(user, sudo_user);
     } else if (env_str("USER", NULL) != NULL) {
         str_addz(user, env_str("USER", ""));
     } else {
-        struct passwd *pw = nss_allowed() ? getpwuid(getuid()) : NULL; /* sh: id -un */
-        str_addz(user, (pw != NULL && pw->pw_name != NULL) ? pw->pw_name : "root");
+        struct passwd *pw =
+            nss_allowed() ? getpwuid(getuid()) : NULL; /* sh: id -un */
+        str_addz(user,
+                 (pw != NULL && pw->pw_name != NULL) ? pw->pw_name : "root");
     }
 
     /* The real home (field 6); handles /root and non-standard homes. */
@@ -209,7 +230,8 @@ static void resolve_user(Str *user, Str *home, const char *explicit_user) {
 }
 
 /* osr_resolve_user -- the same, into this process's environment, for the runner
- * and every child it forks. `export` is what the shim bought; setenv is that. */
+ * and every child it forks. `export` is what the shim bought; setenv is that.
+ */
 void osr_resolve_user(const char *explicit_user) {
     Str user, home;
     str_initv(&user, &home, (Str *)NULL);
@@ -243,11 +265,12 @@ static int cmd_shell_registered(const char *shell) {
     size_t slen = strlen(shell);
     int found = 0;
 
-    if (*shell == '\0') return 0;               /* sh: `[ -n "$1" ] || return 0` */
+    if (*shell == '\0') return 0; /* sh: `[ -n "$1" ] || return 0` */
     buf = slurp(shells_path(), &len);
     if (buf == NULL) return 1;
     while (!found && next_line(buf, len, &pos, &line)) {
-        if (line.len == slen && strncmp(line.start, shell, slen) == 0) found = 1;
+        if (line.len == slen && strncmp(line.start, shell, slen) == 0)
+            found = 1;
     }
     free(buf);
     return found ? 0 : 1;
@@ -271,7 +294,8 @@ static int compose_passwd_shell(Str *out, const char *path, const char *user,
     if (buf == NULL) return 0;
 
     while (next_line(buf, len, &pos, &line)) {
-        if (line.len > ulen && strncmp(line.start, user, ulen) == 0 && line.start[ulen] == ':') {
+        if (line.len > ulen && strncmp(line.start, user, ulen) == 0
+            && line.start[ulen] == ':') {
             /* rewrite the 7th field, keep the first six as they are */
             size_t i;
             int colons = 0;
@@ -280,7 +304,10 @@ static int compose_passwd_shell(Str *out, const char *path, const char *user,
             for (i = 0; i < line.len; i++) {
                 if (line.start[i] == ':') {
                     colons++;
-                    if (colons == 6) { cut = i + 1; break; }
+                    if (colons == 6) {
+                        cut = i + 1;
+                        break;
+                    }
                 }
             }
             str_add(out, line.start, cut);
@@ -298,7 +325,8 @@ static int compose_passwd_shell(Str *out, const char *path, const char *user,
 /* cmd_passwd_shell -- the same, to stdout, for lib/user.sh's `osr user
  * passwd-shell`. Exit 1 -- and no output -- when the user does not live in
  * /etc/passwd at all. */
-static int cmd_passwd_shell(const char *path, const char *user, const char *shell) {
+static int cmd_passwd_shell(const char *path, const char *user,
+                            const char *shell) {
     Str out;
     int found;
     str_init(&out);
@@ -310,13 +338,13 @@ static int cmd_passwd_shell(const char *path, const char *user, const char *shel
 
 /* --- the login shell, changed for real ------------------------------------
  *
- * lib/user.sh's osr_register_shell / osr_passwd_set_shell / osr_set_login_shell.
- * They stayed in sh only because they WRITE, and a write had to go through the
- * as_root shell function; module.h's osr_run_root is that same escalation
- * without a shell, so a C module can have them. `chsh` is not universal --
- * busybox has no applet and a minimal Fedora keeps it in util-linux-user -- so
- * each mechanism is tried and the RESULT verified rather than an exit code
- * trusted: chsh -> usermod -> a direct /etc/passwd rewrite.
+ * lib/user.sh's osr_register_shell / osr_passwd_set_shell /
+ * osr_set_login_shell. They stayed in sh only because they WRITE, and a write
+ * had to go through the as_root shell function; module.h's osr_run_root is that
+ * same escalation without a shell, so a C module can have them. `chsh` is not
+ * universal -- busybox has no applet and a minimal Fedora keeps it in
+ * util-linux-user -- so each mechanism is tried and the RESULT verified rather
+ * than an exit code trusted: chsh -> usermod -> a direct /etc/passwd rewrite.
  */
 
 /* termux_shell_link -- $HOME/.termux/shell, which IS the login shell on
@@ -395,16 +423,23 @@ static int osr_passwd_set_shell(const char *user, const char *shell) {
     int fd, ok = 0;
 
     str_init(&body);
-    if (!compose_passwd_shell(&body, passwd_path(), user, shell) || body.len == 0) {
+    if (!compose_passwd_shell(&body, passwd_path(), user, shell)
+        || body.len == 0) {
         str_free(&body);
         return 0;
     }
     fd = mkstemp(tmpl);
-    if (fd < 0) { str_free(&body); return 0; }
+    if (fd < 0) {
+        str_free(&body);
+        return 0;
+    }
     if ((size_t)write(fd, str_text(&body), body.len) == body.len) {
         close(fd);
-        argv[0] = (char *)"cp"; argv[1] = (char *)"-f"; argv[2] = tmpl;
-        argv[3] = (char *)passwd_path(); argv[4] = NULL;
+        argv[0] = (char *)"cp";
+        argv[1] = (char *)"-f";
+        argv[2] = tmpl;
+        argv[3] = (char *)passwd_path();
+        argv[4] = NULL;
         ok = osr_run_root(argv) == 0;
     } else {
         close(fd);
@@ -431,16 +466,23 @@ int osr_set_login_shell(const char *user, const char *shell) {
     (void)osr_register_shell(shell);
 
     if (osr_have_cmd("chsh")) {
-        argv[0] = (char *)"chsh"; argv[1] = (char *)"-s"; argv[2] = (char *)shell;
-        argv[3] = (char *)user; argv[4] = NULL;
+        argv[0] = (char *)"chsh";
+        argv[1] = (char *)"-s";
+        argv[2] = (char *)shell;
+        argv[3] = (char *)user;
+        argv[4] = NULL;
         (void)osr_run_root(argv);
     }
     if (!osr_user_shell_is(user, shell) && osr_have_cmd("usermod")) {
-        argv[0] = (char *)"usermod"; argv[1] = (char *)"-s"; argv[2] = (char *)shell;
-        argv[3] = (char *)user; argv[4] = NULL;
+        argv[0] = (char *)"usermod";
+        argv[1] = (char *)"-s";
+        argv[2] = (char *)shell;
+        argv[3] = (char *)user;
+        argv[4] = NULL;
         (void)osr_run_root(argv);
     }
-    if (!osr_user_shell_is(user, shell)) (void)osr_passwd_set_shell(user, shell);
+    if (!osr_user_shell_is(user, shell))
+        (void)osr_passwd_set_shell(user, shell);
 
     return osr_user_shell_is(user, shell);
 }
@@ -455,9 +497,9 @@ static int cmd_needs_line(const char *path, const char *needle) {
     int found = 0;
 
     buf = slurp(path, &len);
-    if (buf == NULL) return 0;                  /* no file -> yes, append */
+    if (buf == NULL) return 0; /* no file -> yes, append */
     if (*needle == '\0') {
-        found = 1;                              /* grep -F "" matches anything */
+        found = 1; /* grep -F "" matches anything */
     } else {
         size_t nlen = strlen(needle);
         size_t i;
@@ -501,7 +543,10 @@ static int cmd_same_content(const char *a, const char *b) {
     ba = slurp(a, &la);
     if (ba == NULL) return 1;
     bb = slurp(b, &lb);
-    if (bb == NULL) { free(ba); return 1; }
+    if (bb == NULL) {
+        free(ba);
+        return 1;
+    }
     same = (la == lb) && (la == 0 || memcmp(ba, bb, la) == 0);
     free(ba);
     free(bb);
@@ -512,15 +557,28 @@ static int usage(void) {
     fputs("usage: osr user <subcommand> [args]\n\n", stderr);
     fputs("  passwd <user>              the account's passwd line\n", stderr);
     fputs("  shell <user>               its login shell\n", stderr);
-    fputs("  realpath <path>            canonical path (readlink -f)\n", stderr);
-    fputs("  shell-is <user> <shell>    exit 0 when it already logs in with it\n", stderr);
-    fputs("  resolve [user]             OSR_USER/OSR_HOME as shell assignments\n", stderr);
-    fputs("  shell-registered <shell>   exit 0 when /etc/shells lists it\n", stderr);
-    fputs("  passwd-shell <user> <sh>   /etc/passwd with field 7 rewritten\n", stderr);
-    fputs("  passwd-shell-file <f> <u> <sh>  the same, against a named file\n", stderr);
-    fputs("  needs-line <file> <line>   exit 0 when the line must be appended\n", stderr);
-    fputs("  compose-block <file> <name>  marked region rewritten (body: stdin)\n", stderr);
-    fputs("  same-content <a> <b>       exit 0 when the files are identical\n", stderr);
+    fputs("  realpath <path>            canonical path (readlink -f)\n",
+          stderr);
+    fputs(
+        "  shell-is <user> <shell>    exit 0 when it already logs in with it\n",
+        stderr);
+    fputs(
+        "  resolve [user]             OSR_USER/OSR_HOME as shell assignments\n",
+        stderr);
+    fputs("  shell-registered <shell>   exit 0 when /etc/shells lists it\n",
+          stderr);
+    fputs("  passwd-shell <user> <sh>   /etc/passwd with field 7 rewritten\n",
+          stderr);
+    fputs("  passwd-shell-file <f> <u> <sh>  the same, against a named file\n",
+          stderr);
+    fputs(
+        "  needs-line <file> <line>   exit 0 when the line must be appended\n",
+        stderr);
+    fputs(
+        "  compose-block <file> <name>  marked region rewritten (body: stdin)\n",
+        stderr);
+    fputs("  same-content <a> <b>       exit 0 when the files are identical\n",
+          stderr);
     return 2;
 }
 
@@ -539,7 +597,8 @@ int osr_user_main(int argc, char **argv) {
     if (strcmp(argv[1], "shell") == 0 && argc == 3) {
         Str out;
         str_init(&out);
-        if (passwd_field(&out, argv[2], 7)) str_addc(&out, '\n'); /* cut's line */
+        if (passwd_field(&out, argv[2], 7))
+            str_addc(&out, '\n'); /* cut's line */
         out_flush(&out);
         str_free(&out);
         return 0;
@@ -560,7 +619,8 @@ int osr_user_main(int argc, char **argv) {
     if (strcmp(argv[1], "resolve") == 0 && argc <= 3) {
         return cmd_resolve(argc == 3 ? argv[2] : "");
     }
-    if (strcmp(argv[1], "shell-registered") == 0 && argc == 3) return cmd_shell_registered(argv[2]);
+    if (strcmp(argv[1], "shell-registered") == 0 && argc == 3)
+        return cmd_shell_registered(argv[2]);
     if (strcmp(argv[1], "passwd-shell") == 0 && argc == 4) {
         return cmd_passwd_shell(passwd_path(), argv[2], argv[3]);
     }
@@ -569,9 +629,12 @@ int osr_user_main(int argc, char **argv) {
     if (strcmp(argv[1], "passwd-shell-file") == 0 && argc == 5) {
         return cmd_passwd_shell(argv[2], argv[3], argv[4]);
     }
-    if (strcmp(argv[1], "needs-line") == 0 && argc == 4) return cmd_needs_line(argv[2], argv[3]);
-    if (strcmp(argv[1], "compose-block") == 0 && argc == 4) return cmd_compose_block(argv[2], argv[3]);
-    if (strcmp(argv[1], "same-content") == 0 && argc == 4) return cmd_same_content(argv[2], argv[3]);
+    if (strcmp(argv[1], "needs-line") == 0 && argc == 4)
+        return cmd_needs_line(argv[2], argv[3]);
+    if (strcmp(argv[1], "compose-block") == 0 && argc == 4)
+        return cmd_compose_block(argv[2], argv[3]);
+    if (strcmp(argv[1], "same-content") == 0 && argc == 4)
+        return cmd_same_content(argv[2], argv[3]);
     return usage();
 }
 
@@ -602,7 +665,8 @@ int osr_user_main(int argc, char **argv) {
  * prefers what an elevation handed us over the profile answering the prompt. */
 static void resolve_user(Str *user, Str *home, const char *explicit_user) {
     const char *want = (explicit_user != NULL && *explicit_user != '\0')
-                       ? explicit_user : env_str("USERNAME", "");
+                           ? explicit_user
+                           : env_str("USERNAME", "");
 
     str_addz(user, want);
     str_addz(home, osr_home());
@@ -618,7 +682,8 @@ void osr_resolve_user(const char *explicit_user) {
 }
 
 int osr_user_shell_is(const char *user, const char *shell) {
-    (void)user; (void)shell;
+    (void)user;
+    (void)shell;
     return 0;
 }
 
@@ -629,8 +694,10 @@ int osr_register_shell(const char *shell) {
 
 int osr_set_login_shell(const char *user, const char *shell) {
     (void)user;
-    osr_warnf("a login shell is not an account property here -- '%s' is started "
-              "by whatever launches it", shell);
+    osr_warnf(
+        "a login shell is not an account property here -- '%s' is started "
+        "by whatever launches it",
+        shell);
     return 0;
 }
 

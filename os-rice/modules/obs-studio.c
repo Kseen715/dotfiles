@@ -1,4 +1,5 @@
-/* modules/obs-studio.c -- OBS Studio. ONE copy, POSIX (was .../apps/obs-studio.sh).
+/* modules/obs-studio.c -- OBS Studio. ONE copy, POSIX (was
+ * .../apps/obs-studio.sh).
  *
  * Was modules/obs-studio.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.

@@ -51,9 +51,16 @@
 static int self_path(Str *out) {
     char buf[OSR_PATH_MAX];
     long n = (long)readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (n > 0) { buf[n] = '\0'; str_addz(out, buf); return 1; }
+    if (n > 0) {
+        buf[n] = '\0';
+        str_addz(out, buf);
+        return 1;
+    }
 
-    if (env_is_set("OSR_BIN")) { str_addz(out, env_str("OSR_BIN", "")); return 1; }
+    if (env_is_set("OSR_BIN")) {
+        str_addz(out, env_str("OSR_BIN", ""));
+        return 1;
+    }
     return 0;
 }
 
@@ -94,11 +101,12 @@ static const char *asset_arch(void) {
  * account, which §8 resolves OSR_USER through, would stop existing.
  */
 static const char *asset_libc(void) {
-    static const struct { const char *arch; const char *loader; } musl[] = {
-        { "x86_64",  "/lib/ld-musl-x86_64.so.1"  },
-        { "aarch64", "/lib/ld-musl-aarch64.so.1" },
-        { "x86",     "/lib/ld-musl-i386.so.1"    }
-    };
+    static const struct {
+        const char *arch;
+        const char *loader;
+    } musl[] = { { "x86_64", "/lib/ld-musl-x86_64.so.1" },
+                 { "aarch64", "/lib/ld-musl-aarch64.so.1" },
+                 { "x86", "/lib/ld-musl-i386.so.1" } };
     const char *a = asset_arch();
     size_t i;
     for (i = 0; i < sizeof musl / sizeof musl[0]; i++) {
@@ -112,7 +120,8 @@ static const char *asset_libc(void) {
 static int asset_name(Str *out, const char *tag) {
     const char *a = asset_arch();
     if (*a == '\0') {
-        osr_warnf("update: no release is built for %s", env_str("OSR_ARCH", "?"));
+        osr_warnf("update: no release is built for %s",
+                  env_str("OSR_ARCH", "?"));
         return 0;
     }
     str_addzz(out, "osr-", tag, "-linux-", a, asset_libc(), (const char *)NULL);
@@ -153,7 +162,8 @@ static int update_from_release(const char *self) {
         osr_warnf("update: %s is built from the checkout at %s, and the "
                   "launcher rebuilds it on every run - a downloaded binary "
                   "would be replaced by the next command. Use `osr update "
-                  "--src`.", self, str_text(&tree));
+                  "--src`.",
+                  self, str_text(&tree));
         goto out;
     }
 
@@ -197,8 +207,12 @@ static int fetch_sources(Str *root) {
     if (root->len > 0) {
         char repo[OSR_PATH_MAX];
         osr_dirname(str_text(root), repo, sizeof(repo));
-        argv[0] = (char *)"git";  argv[1] = (char *)"-C"; argv[2] = repo;
-        argv[3] = (char *)"pull"; argv[4] = (char *)"--ff-only"; argv[5] = NULL;
+        argv[0] = (char *)"git";
+        argv[1] = (char *)"-C";
+        argv[2] = repo;
+        argv[3] = (char *)"pull";
+        argv[4] = (char *)"--ff-only";
+        argv[5] = NULL;
         ok = osr_run_step_user("Updating the checkout", argv);
         if (!ok)
             osr_warnf("update: `git pull --ff-only` in %s did not run clean - "
@@ -208,14 +222,17 @@ static int fetch_sources(Str *root) {
     }
 
     if (!osr_dotfiles_dest(dest, sizeof(dest))) return 0;
-    argv[0] = (char *)"--depth"; argv[1] = (char *)"1"; argv[2] = NULL;
+    argv[0] = (char *)"--depth";
+    argv[1] = (char *)"1";
+    argv[2] = NULL;
     if (!osr_have_cmd("git")) {
         static const char *const git_pkg[] = { "git", NULL };
         (void)osr_pkg_install_step("Installing git", git_pkg);
     }
     osr_resolve_user(NULL);
-    if (!osr_git_repo("os-rice dotfiles", env_str("OSR_REPO_URL", OSR_DOTFILES_REPO_URL),
-                      dest, argv))
+    if (!osr_git_repo("os-rice dotfiles",
+                      env_str("OSR_REPO_URL", OSR_DOTFILES_REPO_URL), dest,
+                      argv))
         return 0;
     str_addzz(root, dest, "/os-rice", (const char *)NULL);
     return 1;
@@ -238,7 +255,10 @@ static int build_tree(const char *root, Str *out_bin) {
     str_addzz(out_bin, root, "/build/osr", (const char *)NULL);
 
     if (getcwd(cwd, sizeof(cwd)) == NULL) goto out;
-    if (chdir(root) != 0) { osr_warnf("update: cannot enter %s", root); goto out; }
+    if (chdir(root) != 0) {
+        osr_warnf("update: cannot enter %s", root);
+        goto out;
+    }
 
     if (!file_exists(str_text(&nob))) {
         Str build;
@@ -247,11 +267,16 @@ static int build_tree(const char *root, Str *out_bin) {
         (void)osr_mkdir_p(str_text(&build));
         str_free(&build);
         argv[0] = (char *)env_str("CC", "cc");
-        argv[1] = (char *)"-o"; argv[2] = nob.p; argv[3] = src.p; argv[4] = NULL;
+        argv[1] = (char *)"-o";
+        argv[2] = nob.p;
+        argv[3] = src.p;
+        argv[4] = NULL;
         if (!osr_run_step_user("Bootstrapping nob", argv)) goto back;
     }
 
-    argv[0] = nob.p; argv[1] = (char *)"static"; argv[2] = NULL;
+    argv[0] = nob.p;
+    argv[1] = (char *)"static";
+    argv[2] = NULL;
     ok = osr_run_step_user("Building osr", argv);
 
 back:
@@ -274,7 +299,8 @@ static int update_from_source(const char *self) {
      * worst. Standing alone, the freshly built binary has to be moved to where
      * the old one is, which is the whole point of the route. */
     ok = 1;
-    if (strcmp(str_text(&built), self) != 0) ok = put_binary(str_text(&built), self);
+    if (strcmp(str_text(&built), self) != 0)
+        ok = put_binary(str_text(&built), self);
     if (ok) osr_successf("osr rebuilt from %s", str_text(&root));
 
 out:
@@ -288,7 +314,8 @@ int osr_update_main(int argc, char **argv) {
 
     /* argv[0] is the verb itself (osr.c dispatches argc-1/argv+1). */
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--src") == 0) src = 1;
+        if (strcmp(argv[i], "--src") == 0)
+            src = 1;
         else {
             fprintf(stderr, "usage: osr update [--src]\n");
             return 2;

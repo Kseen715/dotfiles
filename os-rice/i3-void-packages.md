@@ -10,7 +10,7 @@ tags:
   - os/void
 ---
 
-# i3wm on Void Linux — where every component in `i3-sugg.md` actually comes from
+# i3wm on Void Linux - where every component in `i3-sugg.md` actually comes from
 
 > [!info] Reference, and a dated snapshot
 > Companion to [[os-rice/i3-sugg|i3-sugg]] (the distro-agnostic checklist).
@@ -57,14 +57,14 @@ Void naming rules that explain most of the diffs:
 | Input driver | `xf86-input-libinput` | `xorg-input-drivers` is the metapackage |
 | Video drivers | `mesa-dri` + `xf86-video-*` | `xorg-video-drivers` metapackage; `mesa-intel-dri`, `mesa-ati-dri`, `mesa-nouveau-dri` are split out |
 | Fonts for X | `xorg-fonts` `font-misc-misc` | avoids the "no fixed font" startup failure on a bare server |
-| WM | `i3` | 4.24+, gaps merged upstream — `i3-gaps` also exists but is redundant |
+| WM | `i3` | 4.24+, gaps merged upstream - `i3-gaps` also exists but is redundant |
 | WM companions | `i3status` `autotiling` `python3-i3ipc` | `i3-resurrect` is **MISSING** (pip only) |
-| Compositor | `picom` | v13, has `--backend glx` + dual_kawase. The animation forks (ftlabs/pijulius) are **MISSING** — no AUR equivalent, you would package them yourself |
+| Compositor | `picom` | v13, has `--backend glx` + dual_kawase. The animation forks (ftlabs/pijulius) are **MISSING** - no AUR equivalent, you would package them yourself |
 | Display manager | `lightdm` + `lightdm-gtk-greeter` | also `lightdm-slick-greeter`, `lightdm-mini-greeter`, `lightdm-webkit2-greeter`, and `sddm` |
 | Session bus | `dbus` (+`dbus-x11`) | `dbus-elogind` is the alternate build; do **not** install both |
 | Seat/session | `elogind` `seatd` | `polkit-elogind` is the matching polkit build |
 
-`ly` / `emptty` / `greetd`: **MISSING** on Void — `lightdm` or `sddm` or plain
+`ly` / `emptty` / `greetd`: **MISSING** on Void - `lightdm` or `sddm` or plain
 `startx`.
 
 ---
@@ -73,18 +73,18 @@ Void naming rules that explain most of the diffs:
 
 | Legacy `[wl]` | X11 pick | xbps package |
 |---|---|---|
-| `waybar` | **polybar** | `polybar` (3.7.2) — also `yambar`, `xmobar`, `tint2`, `i3status`, `dmenu`-fed bars |
+| `waybar` | **polybar** | `polybar` (3.7.2) - also `yambar`, `xmobar`, `tint2`, `i3status`, `dmenu`-fed bars |
 | `wofi` | **rofi** | `rofi` + `rofi-emoji` `rofi-calc` `rofi-pass` `rofi-rbw` `rofimoji`; also `dmenu`, `j4-dmenu-desktop` |
 | `mako` | **dunst** | `dunst` |
 | `hyprlock`/`swaylock` | **betterlockscreen** | `betterlockscreen` + `i3lock-color` + `xss-lock` |
 | `hypridle` | **xautolock + xss-lock** | `xautolock`, `xss-lock`. **`xidlehook` is MISSING** → `cargo:xidlehook` (needs `rust` + xcb headers) if you want its `--not-when-audio` |
 | `hyprpaper` | **feh** | `feh`; also `nitrogen`, `xwallpaper`, `hsetroot` |
 | `hyprpicker` | **xcolor** | `xcolor`; also `gpick`, `gcolor3` |
-| `cliphist` | **CopyQ** | `CopyQ` — capital C and Q. `greenclip` is **MISSING**; `clipmenu` is packaged |
+| `cliphist` | **CopyQ** | `CopyQ` - capital C and Q. `greenclip` is **MISSING**; `clipmenu` is packaged |
 | `wleave`/`wlogout` | rofi script | no package needed (ships in this rice as `rofi-powermenu.sh`) |
 | `nwg-displays` | **arandr + autorandr** | `arandr`, `autorandr` |
 | `luminance` | **redshift** | `redshift` |
-| `hyprcursor` | XCursor | `xcursor-themes`, `xcursor-vanilla-dmz`, `xcursor-vanilla-dmz-aa`. **Bibata and Capitaine are MISSING** — download the release tarball into `~/.local/share/icons/` |
+| `hyprcursor` | XCursor | `xcursor-themes`, `xcursor-vanilla-dmz`, `xcursor-vanilla-dmz-aa`. **Bibata and Capitaine are MISSING** - download the release tarball into `~/.local/share/icons/` |
 | `grim`+`slurp` | **flameshot** | `flameshot`; also `maim` + `slop`, `scrot`, `xfce4-screenshooter` |
 | `wf-recorder` | **obs** | package is `obs`, not `obs-studio` |
 | `foot` | **ghostty** | `ghostty` is native on Void; also `wezterm`, `alacritty`, `kitty`, `xterm` |
@@ -96,7 +96,7 @@ Void naming rules that explain most of the diffs:
 
 ### 3.1 Polkit
 
-`polkit` (or `polkit-elogind`) + an agent: **`polkit-gnome`** — also `mate-polkit`,
+`polkit` (or `polkit-elogind`) + an agent: **`polkit-gnome`** - also `mate-polkit`,
 `lxqt-policykit`, `polkit-kde-agent`, `xfce-polkit`, `pantheon-agent-polkit`.
 On Void polkit is D-Bus-activated; there is no runit service to enable.
 
@@ -104,14 +104,14 @@ On Void polkit is D-Bus-activated; there is no runit service to enable.
 
 `xdg-desktop-portal` + `xdg-desktop-portal-gtk`. Both packaged. You still must
 export `XDG_CURRENT_DESKTOP=i3` and pin the backend in
-`~/.config/xdg-desktop-portal/i3-portals.conf` — the portal has no idea what i3 is.
+`~/.config/xdg-desktop-portal/i3-portals.conf` - the portal has no idea what i3 is.
 
 ### 3.3 Mounting / trash
 
 | Need | xbps |
 |---|---|
 | VFS | `gvfs` + `gvfs-mtp` `gvfs-gphoto2` `gvfs-smb` `gvfs-afc` `gvfs-afp` `gvfs-cdda` `gvfs-goa` |
-| **`gvfs-nfs`** | **does not exist** — Void ships no NFS gvfs backend; mount with `nfs-utils` instead |
+| **`gvfs-nfs`** | **does not exist** - Void ships no NFS gvfs backend; mount with `nfs-utils` instead |
 | Block daemon | `udisks2` |
 | Automount | `udiskie` |
 | MTP | `gvfs-mtp`, `jmtpfs`, `simple-mtpfs`, `android-file-transfer-linux` (**not** `android-file-transfer`) |
@@ -123,7 +123,7 @@ export `XDG_CURRENT_DESKTOP=i3` and pin the backend in
 ### 3.4 XDG basics
 
 `xdg-user-dirs`, `xdg-user-dirs-gtk`, `shared-mime-info`, `desktop-file-utils`,
-`xdg-utils` — all packaged under exactly those names.
+`xdg-utils` - all packaged under exactly those names.
 
 ### 3.5 Keyring
 
@@ -143,7 +143,7 @@ previews through gdk-pixbuf instead.
 
 `gstreamer1` `gst-plugins-base1` `gst-plugins-good1` `gst-plugins-bad1`
 `gst-plugins-ugly1` `gst-libav` + `ffmpeg`.
-**`gst-plugin-pipewire` is MISSING as a package** — Void builds the PipeWire
+**`gst-plugin-pipewire` is MISSING as a package** - Void builds the PipeWire
 GStreamer element into `pipewire` itself.
 
 Hardware decode: `libva` + `libva-intel-driver` / `intel-media-driver` /
@@ -155,7 +155,7 @@ Verify with `libva-utils` (`vainfo`) and `vdpauinfo`.
 ### 3.8 Autostart
 
 `dex` is packaged. runit has no user-service concept, so
-`graphical-session.target`-style supervision does not exist — use `exec` lines in
+`graphical-session.target`-style supervision does not exist - use `exec` lines in
 the i3 config (what this rice does) or a per-user `runsvdir`.
 
 ---
@@ -166,12 +166,12 @@ the i3 config (what this rice does) or a per-user `runsvdir`.
 |---|---|
 | Settings daemon | `xsettingsd` |
 | GTK config GUI | `lxappearance`, `nwg-look` |
-| GTK theme | `gnome-themes-extra` (Adwaita-dark), `arc-theme`, `gtk-engine-murrine`. **`adw-gtk3`, Catppuccin, Materia are MISSING** — drop them in `~/.themes/` by hand |
+| GTK theme | `gnome-themes-extra` (Adwaita-dark), `arc-theme`, `gtk-engine-murrine`. **`adw-gtk3`, Catppuccin, Materia are MISSING** - drop them in `~/.themes/` by hand |
 | Qt | `qt5ct`, `qt6ct`, `kvantum`, `qt5-styleplugins` |
 | Icons | `papirus-icon-theme`, `adwaita-icon-theme`, `hicolor-icon-theme` |
 | Cursors | `xcursor-themes`, `xcursor-vanilla-dmz` (Bibata: **MISSING**, install by hand) |
 | Fonts | `noto-fonts-ttf` `noto-fonts-emoji` `noto-fonts-cjk` `liberation-fonts-ttf` `dejavu-fonts-ttf` `font-awesome6` `nerd-fonts-symbols-ttf` (`nerd-fonts` / `nerd-fonts-ttf` / `nerd-fonts-otf` are the huge metapackages) |
-| MS fonts | **MISSING** — not even in nonfree; use `liberation-fonts-ttf` |
+| MS fonts | **MISSING** - not even in nonfree; use `liberation-fonts-ttf` |
 
 After any font install: `xbps-reconfigure -f font-<name>` or `fc-cache -f`.
 
@@ -184,7 +184,7 @@ After any font install: `xbps-reconfigure -f font-<name>` or `fc-cache -f`.
 | Touchpad/mouse | `xf86-input-libinput` | |
 | Gestures | `libinput-gestures` | needs the user in the `input` group. **`fusuma` is MISSING** (Ruby gem only) |
 | Layout | `setxkbmap`, `xkeyboard-config`, `xkb-switch`, `kbdd` | `kbdd` = per-window layout memory |
-| Dual-role keys | `xcape` (X11), `keyd` (kernel-level) | `interception-tools` and `kmonad` are also packaged — run **one** of the three, they fight over the same evdev grabs |
+| Dual-role keys | `xcape` (X11), `keyd` (kernel-level) | `interception-tools` and `kmonad` are also packaged - run **one** of the three, they fight over the same evdev grabs |
 | Legacy remap | `xmodmap` | Void drops the `xorg-` prefix here too |
 | Numlock | `numlockx` | |
 | Pointer hiding | `unclutter`, `unclutter-xfixes`, `xbanish` | |
@@ -192,7 +192,7 @@ After any font install: `xbps-reconfigure -f font-<name>` or `fc-cache -f`.
 | Emoji | `rofimoji` | also `ibus` emoji table |
 
 The three env vars (`GTK_IM_MODULE`/`QT_IM_MODULE`/`XMODIFIERS`) matter as much
-as the packages — without them a toolkit falls back to raw XIM and shows no
+as the packages - without them a toolkit falls back to raw XIM and shows no
 candidate window, which reads exactly like "fcitx5 is broken".
 
 ## 6. Audio (§6)
@@ -206,11 +206,11 @@ candidate window, which reads exactly like "fcitx5 is broken".
 | Patchbay / EQ | `qpwgraph`, `helvum`, `easyeffects` |
 | MPRIS | `playerctl`; `mpris-proxy` (headset buttons) ships **inside `bluez`** |
 | BT codecs | `sbc`, `libfreeaptx`, **`ldacBT`** (Void's name for `libldac`) |
-| Tray volume | **`volumeicon`/`pasystray` MISSING** — `volctl` is packaged and is what the reference dotfiles use |
+| Tray volume | **`volumeicon`/`pasystray` MISSING** - `volctl` is packaged and is what the reference dotfiles use |
 
 There is no `pipewire-audio` metapackage and no `gst-plugin-pipewire`: both are
 inside `pipewire`. `wireplumber-elogind` exists as an alternative build for
-elogind session tracking — install one or the other, never both.
+elogind session tracking - install one or the other, never both.
 
 ## 7. Network, Bluetooth, power, printing (§7)
 
@@ -222,7 +222,7 @@ elogind session tracking — install one or the other, never both.
 | Discovery | `avahi` + `nss-mdns` | the NSS half is the one people skip: without an `mdns` entry in `/etc/nsswitch.conf` the printer appears in CUPS but its name never resolves |
 | Sharing | `samba`, `nfs-utils`, `kdeconnect` | **`localsend` is MISSING** → Flatpak |
 | Bluetooth | `bluez` + `bluez-obex` + `blueman` | also `bluetuith`, `bluetui` (TUI). Service is `/etc/sv/bluetoothd` |
-| Power | `tlp` + `tlp-rdw`, `power-profiles-daemon` | never both — `modules/power.sh` removes the daemon before installing tlp. **`auto-cpufreq` MISSING** |
+| Power | `tlp` + `tlp-rdw`, `power-profiles-daemon` | never both - `modules/power.sh` removes the daemon before installing tlp. **`auto-cpufreq` MISSING** |
 | Battery/thermal | `upower`, `acpid`, `thermald` (Intel), `cpupower`, `powertop`, `batsignal`, `cbatticon`, `poweralertd` | |
 | Hybrid GPU | `switcheroo-control` | **`optimus-manager`, `envycontrol`, `nvidia-prime` all MISSING** |
 | Backlight/sensors | `brightnessctl`, `light`, `xbacklight`, `ddcutil`, `lm_sensors` | |
@@ -245,14 +245,14 @@ Archives: `xarchiver`, `file-roller`, `engrampa`, backed by `p7zip`, `unrar`
 `Thunar` + `thunar-volman` + `thunar-archive-plugin` + `thunar-media-tags-plugin`;
 `pcmanfm`, `nautilus`; archives `xarchiver`, `file-roller`, `engrampa`.
 
-Apps that need something other than a plain `xbps-install <name>` — either a
+Apps that need something other than a plain `xbps-install <name>` - either a
 different name, or a route that is not xbps at all:
 
 | Wanted | Do this |
 |---|---|
 | `discord` | `flatpak install flathub com.discordapp.Discord` |
 | `gradia` | `flatpak install flathub be.alexandervanhee.Gradia` |
-| `MangoHud` | packaged as `MangoHud` (+ `MangoHud-mangoapp`) — capitalised |
+| `MangoHud` | packaged as `MangoHud` (+ `MangoHud-mangoapp`) - capitalised |
 | `obs-studio` | packaged as `obs` |
 | `copyq` | packaged as `CopyQ` |
 | `thunar` | packaged as `Thunar` |
@@ -261,21 +261,21 @@ different name, or a route that is not xbps at all:
 | `i3-resurrect` | `pip install --user i3-resurrect` |
 | `onlyoffice` | `flatpak install flathub org.onlyoffice.desktopeditors` |
 | `localsend` | `flatpak install flathub org.localsend.localsend_app` |
-| `vscode-insiders` | AUR-only. Void ships **`vscode`** (Code - OSS) — `modules/vscode.sh` installs it and does **not** manage its config (Settings Sync owns that file) |
+| `vscode-insiders` | AUR-only. Void ships **`vscode`** (Code - OSS) - `modules/vscode.sh` installs it and does **not** manage its config (Settings Sync owns that file) |
 | `fusuma`, `auto-cpufreq`, `peazip` | not packaged; `libinput-gestures` / `tlp` / `xarchiver` are the packaged equivalents |
 | `greenclip` | use `CopyQ` or `clipmenu` |
 
 `telegram-desktop`, `evolution` (+ `evolution-data-server`, `evolution-ews` for
-Exchange/Office365 — the usual reason an account cannot be added at all),
+Exchange/Office365 - the usual reason an account cannot be added at all),
 `thunderbird`, `qbittorrent`, `keepassxc`,
 `syncthing`, `firefox`, `chromium`, `vlc`, `mpv`, `celluloid`, `zathura` +
 `zathura-pdf-mupdf`, `nsxiv`, `imv`, `vscode`, `steam` (needs
 `void-repo-nonfree` + `void-repo-multilib`), `lutris`, `gamemode`, `MangoHud`,
-`flatpak`, `kdeconnect` — all packaged under exactly those names.
+`flatpak`, `kdeconnect` - all packaged under exactly those names.
 
 ### 8.1 Firefox on a low-RAM machine
 
-Nothing to install — it is prefs. `modules/firefox.sh` writes
+Nothing to install - it is prefs. `modules/firefox.sh` writes
 `dotfiles config/firefox/user.js` into every profile; the two knobs that actually move
 the needle are `dom.ipc.processCount` (default 8, each process is a fixed
 ~80-150 MB floor even idle) and `browser.sessionhistory.max_total_viewers`
@@ -289,7 +289,7 @@ exit and anything put there is lost.
 ## S. Services (runit, not systemd)
 
 Void names its runit services differently from systemd units. Enable with
-`ln -s /etc/sv/<name> /var/service/` — which is exactly what `enable_service`
+`ln -s /etc/sv/<name> /var/service/` - which is exactly what `enable_service`
 already does for `OSR_INIT=runit`.
 
 | logical | systemd unit | Void `/etc/sv/` |
@@ -305,7 +305,7 @@ already does for `OSR_INIT=runit`.
 | sshd | `sshd.service` | `sshd` |
 
 The two that actually differ are handled by rows in `lib/servicemap/runit.map`
-(`bluetooth = bluetoothd`, `cups = cupsd`) — the same "most specific file wins"
+(`bluetooth = bluetoothd`, `cups = cupsd`) - the same "most specific file wins"
 split `pkgmap/` already uses, so no module grows an init `case`.
 
 `dbus` and `elogind` must be enabled **before** a graphical session, or polkit,
@@ -315,9 +315,9 @@ udisks automount, screen locking on lid-close and portals all fail silently.
 
 ## 9. What this produced in the repo
 
-- `lib/pkgmap/xbps.map` — every row above that differs from the logical name.
-- `lib/servicemap/` + `lib/service.sh` — a map file per init, `bluetooth`/`cups`.
-- `modules/` — 37 new distro-agnostic modules (`xorg`, `picom`, `polybar`,
+- `lib/pkgmap/xbps.map` - every row above that differs from the logical name.
+- `lib/servicemap/` + `lib/service.sh` - a map file per init, `bluetooth`/`cups`.
+- `modules/` - 37 new distro-agnostic modules (`xorg`, `picom`, `polybar`,
   `rofi`, `dunst`, `i3lock`, `feh`, `flameshot`, `copyq`, `arandr`, `redshift`,
   `xdg`, `polkit-agent`, `gvfs`, `keyring`, `thumbnails`, `codecs`, `theming`,
   `lightdm`, `audio`, `blueman`, `brightnessctl`, `thunar`, `input`, `fcitx5`,
@@ -328,5 +328,5 @@ udisks automount, screen locking on lid-close and portals all fail silently.
   first line, enforced by `test/lint.sh`, so
   `grep -l '^# session: wayland' modules/*.sh` answers "what does moving this
   rice to X11 break" without opening 110 files.
-- `rices/i3-rosemary/` — the rose-muted dark rice (palette derived from
+- `rices/i3-rosemary/` - the rose-muted dark rice (palette derived from
   `dcindallas/dots-new`).

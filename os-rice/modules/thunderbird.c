@@ -28,12 +28,17 @@ static int thunderbird_create_profile(const char *root, const char *config) {
     str_initv(&profiles, &binary, &home, &xdg, (Str *)NULL);
     osr_mozilla_profiles(&profiles, root);
     if (profiles.len == 0) {
-        str_setz(&binary, osr_thunderbird_prefix(), "/thunderbird", (const char *)NULL);
+        str_setz(&binary, osr_thunderbird_prefix(), "/thunderbird",
+                 (const char *)NULL);
         str_setz(&home, "HOME=", osr_mod_home(), (const char *)NULL);
         str_setz(&xdg, "XDG_CONFIG_HOME=", config, (const char *)NULL);
-        argv[0] = (char *)"env"; argv[1] = home.p; argv[2] = xdg.p;
-        argv[3] = (char *)"MOZ_HEADLESS=1"; argv[4] = binary.p;
-        argv[5] = (char *)"-CreateProfile"; argv[6] = (char *)"default-release";
+        argv[0] = (char *)"env";
+        argv[1] = home.p;
+        argv[2] = xdg.p;
+        argv[3] = (char *)"MOZ_HEADLESS=1";
+        argv[4] = binary.p;
+        argv[5] = (char *)"-CreateProfile";
+        argv[6] = (char *)"default-release";
         argv[7] = NULL;
         ok = osr_run_step_user("Creating the Thunderbird profile", argv);
     }
@@ -56,9 +61,12 @@ static void thunderbird_invalidate_old_caches(const char *root) {
         str_reset(&path);
         str_add(&path, line.start, line.len);
         str_addz(&path, "/compatibility.ini");
-        if (stat(path.p, &compatibility) == 0 && compatibility.st_mtime <= archive.st_mtime &&
-            !osr_ensure_line(path.p, "\nInvalidateCaches=1"))
-            osr_warnf("could not invalidate the Thunderbird startup cache under %s", root);
+        if (stat(path.p, &compatibility) == 0
+            && compatibility.st_mtime <= archive.st_mtime
+            && !osr_ensure_line(path.p, "\nInvalidateCaches=1"))
+            osr_warnf(
+                "could not invalidate the Thunderbird startup cache under %s",
+                root);
     }
     str_freev(&path, &profiles, (Str *)NULL);
 }
@@ -68,7 +76,8 @@ static void thunderbird_invalidate_old_caches(const char *root) {
  * it up on the next launch. Not osr_install_layer: its one-time .bak copy would
  * sit beside the XPI and look to Thunderbird like a second, broken add-on. */
 static void thunderbird_install_addon(const char *root) {
-    static const char *const files[] = { "manifest.json", "schema.json", "implementation.js" };
+    static const char *const files[] = { "manifest.json", "schema.json",
+                                         "implementation.js" };
     Str src, xpi, profiles, dst, paths[3];
     char pid[32];
     char *argv[9];
@@ -77,17 +86,23 @@ static void thunderbird_install_addon(const char *root) {
     int ok = 1;
 
     str_initv(&src, &xpi, &profiles, &dst, (Str *)NULL);
-    str_setz(&src, osr_mod_dotfiles(), "/thunderbird/ews-quota", (const char *)NULL);
+    str_setz(&src, osr_mod_dotfiles(), "/thunderbird/ews-quota",
+             (const char *)NULL);
     if (!dir_exists(src.p)) goto done;
     if (!osr_have_cmd("python3")) {
-        osr_warn("python3 is missing - skipping the Thunderbird Exchange quota add-on");
+        osr_warn(
+            "python3 is missing - skipping the Thunderbird Exchange quota add-on");
         goto done;
     }
     sprintf(pid, "%ld", (long)getpid());
-    str_setz(&xpi, osr_tmpdir(), "/osr-ews-quota-", pid, ".xpi", (const char *)NULL);
+    str_setz(&xpi, osr_tmpdir(), "/osr-ews-quota-", pid, ".xpi",
+             (const char *)NULL);
     /* `zipfile -c` names each entry by its basename, as an XPI needs. */
-    argv[0] = (char *)"python3"; argv[1] = (char *)"-m"; argv[2] = (char *)"zipfile";
-    argv[3] = (char *)"-c"; argv[4] = xpi.p;
+    argv[0] = (char *)"python3";
+    argv[1] = (char *)"-m";
+    argv[2] = (char *)"zipfile";
+    argv[3] = (char *)"-c";
+    argv[4] = xpi.p;
     for (i = 0; i < 3; i++) {
         str_init(&paths[i]);
         str_setz(&paths[i], src.p, "/", files[i], (const char *)NULL);
@@ -104,14 +119,62 @@ static void thunderbird_install_addon(const char *root) {
         osr_mkdir_p(dst.p);
         str_addz(&dst, "/ews-quota@os-rice.xpi");
         if (file_exists(dst.p) && osr_files_equal(xpi.p, dst.p)) continue;
-        argv[0] = (char *)"cp"; argv[1] = (char *)"-f"; argv[2] = xpi.p;
-        argv[3] = dst.p; argv[4] = NULL;
+        argv[0] = (char *)"cp";
+        argv[1] = (char *)"-f";
+        argv[2] = xpi.p;
+        argv[3] = dst.p;
+        argv[4] = NULL;
         ok = osr_run_user(argv) == 0;
     }
     if (xpi.len > 0) (void)unlink(xpi.p);
-    if (!ok) osr_warn("could not install the Thunderbird Exchange quota add-on");
+    if (!ok)
+        osr_warn("could not install the Thunderbird Exchange quota add-on");
 done:
     str_freev(&src, &xpi, &profiles, &dst, (Str *)NULL);
+}
+
+/* TbSync's Exchange add-on is the user's own install, so the patcher rewrites
+ * whatever version is there. The new file is staged in the profile, not in
+ * extensions/ where it would look like a second add-on, and renamed over the
+ * old one: a running Thunderbird keeps reading the old file until restart. */
+static void thunderbird_patch_tbsync(const char *root) {
+    Str script, profiles, xpi, staged, ini;
+    char *argv[5];
+    size_t pos = 0;
+    Line line;
+    int ok;
+
+    str_initv(&script, &profiles, &xpi, &staged, &ini, (Str *)NULL);
+    str_setz(&script, osr_mod_root(), "/modules/src/thunderbird-eas-retry.py",
+             (const char *)NULL);
+    osr_mozilla_profiles(&profiles, root);
+    while (next_line(str_text(&profiles), profiles.len, &pos, &line)) {
+        str_reset(&xpi);
+        str_add(&xpi, line.start, line.len);
+        str_setz(&staged, xpi.p, "/.osr-eas4tbsync.xpi", (const char *)NULL);
+        str_setz(&ini, xpi.p, "/compatibility.ini", (const char *)NULL);
+        str_addz(&xpi, "/extensions/eas4tbsync@jobisoft.de.xpi");
+        if (!file_exists(xpi.p)) continue;
+
+        (void)unlink(staged.p);
+        argv[0] = (char *)"python3";
+        argv[1] = script.p;
+        argv[2] = xpi.p;
+        argv[3] = staged.p;
+        argv[4] = NULL;
+        ok = osr_have_cmd("python3") && osr_run_user(argv) == 0;
+        if (ok && file_exists(staged.p)) {
+            ok = rename(staged.p, xpi.p) == 0;
+            if (ok && file_exists(ini.p))
+                ok = osr_ensure_line(ini.p, "\nInvalidateCaches=1");
+            if (ok) osr_info("applied the TbSync Exchange login retry patch");
+        }
+        if (!ok) {
+            (void)unlink(staged.p);
+            osr_warn("could not apply the TbSync Exchange login retry patch");
+        }
+    }
+    str_freev(&script, &profiles, &xpi, &staged, &ini, (Str *)NULL);
 }
 
 static void thunderbird_warn_old(void) {
@@ -126,17 +189,18 @@ static void thunderbird_warn_old(void) {
         while (*p != '\0' && (*p < '0' || *p > '9')) p++;
         major = atol(p);
         if (major > 0 && major < 140)
-            osr_warnf("Thunderbird %ld is older than 140 - Exchange/EWS accounts "
-                      "are unavailable in this package", major);
+            osr_warnf(
+                "Thunderbird %ld is older than 140 - Exchange/EWS accounts "
+                "are unavailable in this package",
+                major);
     }
     str_free(&raw);
 }
 
 int osrm_thunderbird(void) {
     static const char *const pkgs[] = { "thunderbird", NULL };
-    static const char *const apt_runtime[] = {
-        "thunderbird-runtime", "libx11-xcb1", "python3", NULL
-    };
+    static const char *const apt_runtime[] = { "thunderbird-runtime",
+                                               "libx11-xcb1", "python3", NULL };
     static const char *const patch_runtime[] = { "python3", NULL };
     Str spec, js, css, legacy, config, xdg;
     const char *root;
@@ -153,8 +217,12 @@ int osrm_thunderbird(void) {
         if (vendor) {
             if (strcmp(env_str("OSR_ARCH", ""), "x86_64") == 0)
                 ok = osr_pkg_install_step("Installing the Thunderbird runtime",
-                    strcmp(osr_mod_pkg(), "apt") == 0 ? apt_runtime : patch_runtime);
-            if (ok) ok = osr_step("Installing Thunderbird", build_thunderbird, NULL);
+                                          strcmp(osr_mod_pkg(), "apt") == 0
+                                              ? apt_runtime
+                                              : patch_runtime);
+            if (ok)
+                ok =
+                    osr_step("Installing Thunderbird", build_thunderbird, NULL);
         } else {
             ok = osr_pkg_install_step("Installing Thunderbird", pkgs);
             if (ok) thunderbird_warn_old();
@@ -169,13 +237,16 @@ int osrm_thunderbird(void) {
     else
         str_setz(&config, osr_mod_home(), "/.config", (const char *)NULL);
     str_setz(&xdg, config.p, "/thunderbird", (const char *)NULL);
-    /* Recent releases use XDG for new profiles and keep existing legacy roots. */
+    /* Recent releases use XDG for new profiles and keep existing legacy roots.
+     */
     root = dir_exists(legacy.p) ? legacy.p : xdg.p;
-    if (vendor && !osr_theme_only() && ok) thunderbird_invalidate_old_caches(root);
+    if (vendor && !osr_theme_only() && ok)
+        thunderbird_invalidate_old_caches(root);
     {
         Str base;
         str_init(&base);
-        str_addzz(&base, osr_mod_dotfiles(), "/thunderbird/user.js", (const char *)NULL);
+        str_addzz(&base, osr_mod_dotfiles(), "/thunderbird/user.js",
+                  (const char *)NULL);
         if (file_exists(str_text(&base))) str_addz(&js, str_text(&base));
         str_free(&base);
     }
@@ -185,10 +256,15 @@ int osrm_thunderbird(void) {
             ok = thunderbird_create_profile(root, config.p);
             root = dir_exists(legacy.p) ? legacy.p : xdg.p;
         }
-        ok = osr_install_mozilla_layer(root, str_text(&js), str_text(&css)) && ok;
+        ok = osr_install_mozilla_layer(root, str_text(&js), str_text(&css))
+             && ok;
     }
-    /* Optional like the LDAP patch: a failure warns, Thunderbird still installs. */
-    if (!osr_theme_only()) thunderbird_install_addon(root);
+    /* Optional like the LDAP patch: a failure warns, Thunderbird still
+     * installs. */
+    if (!osr_theme_only()) {
+        thunderbird_install_addon(root);
+        thunderbird_patch_tbsync(root);
+    }
     if (is_temp && css.len > 0) (void)unlink(str_text(&css));
 
     str_freev(&js, &css, &legacy, &config, &xdg, (Str *)NULL);

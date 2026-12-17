@@ -22,11 +22,8 @@
 /* The four schemas that can hold a chord upstream. list-recursively prints
  * "<schema> <key> <value>" per key, so field 2 is the key name. */
 static const char *const KEY_SCHEMAS[] = {
-    "org.gnome.shell.keybindings",
-    "org.gnome.desktop.wm.keybindings",
-    "org.gnome.mutter.keybindings",
-    "org.gnome.mutter.wayland.keybindings",
-    NULL
+    "org.gnome.shell.keybindings", "org.gnome.desktop.wm.keybindings",
+    "org.gnome.mutter.keybindings", "org.gnome.mutter.wayland.keybindings", NULL
 };
 
 const char *osr_gsettings(void) {
@@ -38,9 +35,10 @@ const char *osr_gsettings(void) {
      * reads dconf -- never hears about any of it. */
     static const char *const foreign[] = {
         "/home/linuxbrew/.linuxbrew/", "/opt/homebrew/", "/nix/store/",
-        "/var/lib/flatpak/", "/snap/", NULL
+        "/var/lib/flatpak/",           "/snap/",         NULL
     };
-    static const char *const sys[] = { "/usr/bin/gsettings", "/bin/gsettings", NULL };
+    static const char *const sys[] = { "/usr/bin/gsettings", "/bin/gsettings",
+                                       NULL };
     static char chosen[512];
     Str found;
     size_t i;
@@ -52,7 +50,8 @@ const char *osr_gsettings(void) {
     if (osr_path_lookup("gsettings", &found)) {
         for (i = 0; foreign[i] != NULL; i++) {
             size_t n = strlen(foreign[i]);
-            if (found.len < n || strncmp(str_text(&found), foreign[i], n) != 0) continue;
+            if (found.len < n || strncmp(str_text(&found), foreign[i], n) != 0)
+                continue;
             /* PATH points at one of those. Take the distro's, if there is one;
              * with none, the foreign binary is still the only gsettings here
              * and a keyfile write beats no write at all. */
@@ -72,15 +71,16 @@ const char *osr_gsettings(void) {
 static int has_gnome(const char *value) {
     const char *p;
     for (p = value; *p != '\0'; p++) {
-        if ((*p == 'G' && strncmp(p, "GNOME", 5) == 0) ||
-            (*p == 'g' && strncmp(p, "gnome", 5) == 0)) return 1;
+        if ((*p == 'G' && strncmp(p, "GNOME", 5) == 0)
+            || (*p == 'g' && strncmp(p, "gnome", 5) == 0))
+            return 1;
     }
     return 0;
 }
 
 int osr_gnome_is_session(void) {
-    return has_gnome(env_str("XDG_CURRENT_DESKTOP", "")) ||
-           has_gnome(env_str("XDG_SESSION_DESKTOP", ""));
+    return has_gnome(env_str("XDG_CURRENT_DESKTOP", ""))
+           || has_gnome(env_str("XDG_SESSION_DESKTOP", ""));
 }
 
 /* ci_contains -- a case-insensitive substring search over n bytes, which is
@@ -201,8 +201,9 @@ int osr_gnome_free_binding(const char *binding) {
     }
 
     if (!freed)
-        osr_infof("  %s was not bound to a known GNOME Shell key -- nothing to unbind",
-                  binding);
+        osr_infof(
+            "  %s was not bound to a known GNOME Shell key -- nothing to unbind",
+            binding);
     str_free(&quoted);
     return 1;
 }
@@ -215,7 +216,9 @@ int osr_gnome_keybind(const char *id, const char *name, const char *binding,
     char *argv[6];
 
     str_init(&path);
-    str_addzz(&path, "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/", id,
+    str_addzz(
+        &path,
+        "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/", id,
         "/", (const char *)NULL);
 
     str_init(&child);
@@ -281,7 +284,8 @@ int osr_gnome_keybind(const char *id, const char *name, const char *binding,
         str_free(&value);
     }
 
-    osr_infof("  %s %s shortcut registered at %s", id, binding, str_text(&path));
+    osr_infof("  %s %s shortcut registered at %s", id, binding,
+              str_text(&path));
     str_freev(&path, &child, &existing, (Str *)NULL);
     return 1;
 }
@@ -303,7 +307,9 @@ int osr_gnome_unkeybind(const char *id) {
     char *argv[6];
 
     str_init(&path);
-    str_addzz(&path, "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/", id,
+    str_addzz(
+        &path,
+        "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/", id,
         "/", (const char *)NULL);
 
     str_init(&existing);
@@ -328,9 +334,9 @@ int osr_gnome_unkeybind(const char *id) {
         start = p + 1;
         close = memchr(start, '\'', (size_t)(end - start));
         if (close == NULL) break;
-        if ((size_t)(close - start) == path.len &&
-            memcmp(start, str_text(&path), path.len) == 0) {
-            found = 1;                      /* the one being removed */
+        if ((size_t)(close - start) == path.len
+            && memcmp(start, str_text(&path), path.len) == 0) {
+            found = 1; /* the one being removed */
         } else {
             if (count > 0) str_addz(&kept, ", ");
             str_addc(&kept, '\'');
@@ -407,11 +413,13 @@ static void shell_major(Str *out) {
  * XDG_DATA_HOME would be root's.
  */
 static void ext_data_home(Str *out) {
-    str_addzz(out, "XDG_DATA_HOME=", osr_mod_home(), "/.local/share", (const char *)NULL);
+    str_addzz(out, "XDG_DATA_HOME=", osr_mod_home(), "/.local/share",
+              (const char *)NULL);
 }
 
 /* ext_fetch -- the body of the step: ask the API for the build that matches
- * this Shell, download the zip, hand it to gnome-extensions. ctx is the UUID. */
+ * this Shell, download the zip, hand it to gnome-extensions. ctx is the UUID.
+ */
 static int ext_fetch(void *ctx) {
     const char *uuid = (const char *)ctx;
     Str major, json, url, zip, query, data_home;
@@ -423,13 +431,15 @@ static int ext_fetch(void *ctx) {
     ext_data_home(&data_home);
 
     str_addz(&query, "https://extensions.gnome.org/extension-info/?uuid=");
-    str_addzz(&query, uuid, "&shell_version=", str_text(&major), (const char *)NULL);
+    str_addzz(&query, uuid, "&shell_version=", str_text(&major),
+              (const char *)NULL);
 
-    str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", uuid, ".zip", (const char *)NULL);
+    str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", uuid, ".zip",
+              (const char *)NULL);
 
-    if (osr_fetch_buffer(&json, str_text(&query)) &&
-        osr_json_string_field(&url, str_text(&json), "download_url") &&
-        url.len > 0) {
+    if (osr_fetch_buffer(&json, str_text(&query))
+        && osr_json_string_field(&url, str_text(&json), "download_url")
+        && url.len > 0) {
         Str dl;
         str_init(&dl);
         str_addz(&dl, "https://extensions.gnome.org");
@@ -508,7 +518,8 @@ static void ext_enable(const char *uuid) {
     argv[4] = (char *)str_text(&value);
     argv[5] = NULL;
     if (osr_run_user(argv) != 0)
-        osr_warnf("%s installed but not enabled - enable it in Extensions", uuid);
+        osr_warnf("%s installed but not enabled - enable it in Extensions",
+                  uuid);
     str_freev(&existing, &quoted, &value, (Str *)NULL);
 }
 
@@ -528,9 +539,14 @@ int osr_gnome_extension_install(const char *desc, const char *uuid) {
 
 static int gnome_usage(void) {
     fputs("usage: osr gnome <subcommand> [args]\n\n", stderr);
-    fputs("  is-session                     exit 0 in a GNOME session\n", stderr);
-    fputs("  free-binding <chord>           unbind it from every GNOME Shell key\n", stderr);
-    fputs("  keybind <id> <name> <chord> <command>   register a custom shortcut\n", stderr);
+    fputs("  is-session                     exit 0 in a GNOME session\n",
+          stderr);
+    fputs(
+        "  free-binding <chord>           unbind it from every GNOME Shell key\n",
+        stderr);
+    fputs(
+        "  keybind <id> <name> <chord> <command>   register a custom shortcut\n",
+        stderr);
     return 2;
 }
 

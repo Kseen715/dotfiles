@@ -19,7 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #ifndef _WIN32
-#include <unistd.h>   /* symlink(), for the nofollow case */
+#include <unistd.h> /* symlink(), for the nofollow case */
 #endif
 
 /* dest_for -- a fresh directory per case, under the temp directory.
@@ -42,7 +42,7 @@ static int unpack(const char *archive, const char *dest, int strip) {
     o.dest_dir = dest;
     o.strip_components = strip;
     o.quiet = 1;
-    o.allow_system = 0;   /* the vendored path is the point of the test */
+    o.allow_system = 0; /* the vendored path is the point of the test */
     return osr_extract(&o);
 }
 
@@ -103,8 +103,8 @@ static void case_tree(const char *fixture, const char *tag) {
         struct stat st;
         char exe[OSR_PATH_MAX];
         sprintf(label, "%s: p/run.sh keeps its execute bit", fixture);
-        if (osr_path_join(exe, sizeof(exe), dest, "p/run.sh") &&
-            stat(exe, &st) == 0 && (st.st_mode & 0111) != 0) {
+        if (osr_path_join(exe, sizeof(exe), dest, "p/run.sh")
+            && stat(exe, &st) == 0 && (st.st_mode & 0111) != 0) {
             osr_t_ok(label);
         } else {
             osr_t_fail_msg(label, "not executable");
@@ -139,30 +139,33 @@ int main(void) {
     /* strip_components drops the leading directory, which is what every
      * `tar --strip-components=1` call site in lib/build.c wants. */
     dest = dest_for("strip");
-    if (unpack("fixtures/archives/plain.tar", dest, 1) &&
-        file_is(dest, "hello.txt", "hello\n")) {
+    if (unpack("fixtures/archives/plain.tar", dest, 1)
+        && file_is(dest, "hello.txt", "hello\n")) {
         osr_t_ok("strip_components drops the leading component");
     } else {
-        osr_t_fail_msg("strip_components drops the leading component", "hello.txt not at the root");
+        osr_t_fail_msg("strip_components drops the leading component",
+                       "hello.txt not at the root");
     }
 
     /* A compressed stream that is not a container is the file itself, named
      * after the archive minus its suffix -- what gunzip does. */
     dest = dest_for("single");
-    if (unpack("fixtures/archives/single.gz", dest, 0) &&
-        file_is(dest, "single", "hello\n")) {
+    if (unpack("fixtures/archives/single.gz", dest, 0)
+        && file_is(dest, "single", "hello\n")) {
         osr_t_ok("a bare .gz lands as the file it holds");
     } else {
-        osr_t_fail_msg("a bare .gz lands as the file it holds", "single missing or wrong");
+        osr_t_fail_msg("a bare .gz lands as the file it holds",
+                       "single missing or wrong");
     }
 
     /* The ar container a .deb is. */
     dest = dest_for("ar");
-    if (unpack("fixtures/archives/plain.a", dest, 0) &&
-        file_is(dest, "debian-binary", "2.0\n")) {
+    if (unpack("fixtures/archives/plain.a", dest, 0)
+        && file_is(dest, "debian-binary", "2.0\n")) {
         osr_t_ok("ar members come out whole");
     } else {
-        osr_t_fail_msg("ar members come out whole", "debian-binary missing or wrong");
+        osr_t_fail_msg("ar members come out whole",
+                       "debian-binary missing or wrong");
     }
 
     /* --- the write path, which is a trust boundary ------------------ */
@@ -175,13 +178,15 @@ int main(void) {
         osr_dirname(dest, parent, sizeof(parent));
         osr_path_join(escaped, sizeof(escaped), parent, "escaped");
         if (file_exists(escaped)) {
-            osr_t_fail_msg("a .. member writes nothing outside dest_dir", escaped);
+            osr_t_fail_msg("a .. member writes nothing outside dest_dir",
+                           escaped);
         } else {
             osr_t_ok("a .. member writes nothing outside dest_dir");
         }
         osr_path_join(escaped, sizeof(escaped), parent, "escaped2");
         if (file_exists(escaped)) {
-            osr_t_fail_msg("a buried .. member writes nothing outside dest_dir", escaped);
+            osr_t_fail_msg("a buried .. member writes nothing outside dest_dir",
+                           escaped);
         } else {
             osr_t_ok("a buried .. member writes nothing outside dest_dir");
         }
@@ -189,13 +194,15 @@ int main(void) {
     if (file_is(dest, "ok.txt", "ok\n")) {
         osr_t_ok("the safe members of that archive still land");
     } else {
-        osr_t_fail_msg("the safe members of that archive still land", "ok.txt missing");
+        osr_t_fail_msg("the safe members of that archive still land",
+                       "ok.txt missing");
     }
 
     dest = dest_for("absolute");
     (void)unpack("fixtures/archives/absolute.tar", dest, 0);
     if (file_exists("/tmp/osr-escaped")) {
-        osr_t_fail_msg("an absolute member is refused", "/tmp/osr-escaped was written");
+        osr_t_fail_msg("an absolute member is refused",
+                       "/tmp/osr-escaped was written");
     } else {
         osr_t_ok("an absolute member is refused");
     }
@@ -209,10 +216,12 @@ int main(void) {
         if (stat(suid, &st) == 0 && (st.st_mode & (S_ISUID | S_ISGID)) == 0) {
             osr_t_ok("setuid and setgid bits are dropped");
         } else {
-            osr_t_fail_msg("setuid and setgid bits are dropped", "the bit survived");
+            osr_t_fail_msg("setuid and setgid bits are dropped",
+                           "the bit survived");
         }
     } else {
-        osr_t_fail_msg("setuid and setgid bits are dropped", "osr_extract failed");
+        osr_t_fail_msg("setuid and setgid bits are dropped",
+                       "osr_extract failed");
     }
 
     /* A symlink already sitting where a member lands is replaced, never
@@ -222,7 +231,8 @@ int main(void) {
         char target[OSR_PATH_MAX];
         char link[OSR_PATH_MAX];
         dest = dest_for("nofollow");
-        osr_path_join(target, sizeof(target), osr_tmpdir(), "osr-archive-test-target");
+        osr_path_join(target, sizeof(target), osr_tmpdir(),
+                      "osr-archive-test-target");
         remove(target);
         osr_path_join(link, sizeof(link), dest, "p");
         osr_mkdir_parents(dest);
@@ -234,11 +244,13 @@ int main(void) {
         }
         remove(link);
         if (symlink(target, link) != 0) {
-            osr_t_fail_msg("an existing symlink is not followed", "could not place the link");
+            osr_t_fail_msg("an existing symlink is not followed",
+                           "could not place the link");
         } else {
             (void)unpack("fixtures/archives/plain.tar", dest, 0);
             if (file_exists(target)) {
-                osr_t_fail_msg("an existing symlink is not followed", "the target was written");
+                osr_t_fail_msg("an existing symlink is not followed",
+                               "the target was written");
             } else {
                 osr_t_ok("an existing symlink is not followed");
             }

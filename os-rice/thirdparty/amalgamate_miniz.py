@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amalgamate_lib as A
 
-PROLOGUE = r'''/*
+PROLOGUE = r"""/*
  * miniz.h -- miniz 3.0.2, the zip reader and inflate, amalgamated into one
  * single-header library for os-rice.
  *
@@ -77,11 +77,11 @@ PROLOGUE = r'''/*
  * stdio and time stay on: the zip reader opens files and reports mtimes. */
 #define MINIZ_NO_DEFLATE_APIS
 #define MINIZ_NO_ZLIB_APIS
-'''
+"""
 
 
-FORCEINLINE = re.compile(r'^#define MZ_FORCEINLINE inline\s*$', re.M)
-PRAGMA_MESSAGE = re.compile(r'^#pragma message\(.*\)\s*$', re.M)
+FORCEINLINE = re.compile(r"^#define MZ_FORCEINLINE inline\s*$", re.M)
+PRAGMA_MESSAGE = re.compile(r"^#pragma message\(.*\)\s*$", re.M)
 PRAGMAS = {}
 
 
@@ -101,43 +101,55 @@ def clean(text, path):
     # The file-I/O note miniz.c prints on every build of lib/miniz.c. No -W
     # flag turns a #pragma message off, so the line itself goes.
     text, pragmas = PRAGMA_MESSAGE.subn(
-        lambda m: '/* amalgamated: silenced */\n/* %s */' % m.group(0), text)
+        lambda m: "/* amalgamated: silenced */\n/* %s */" % m.group(0), text
+    )
     PRAGMAS[os.path.basename(path)] = pragmas
 
-    if os.path.basename(path) != 'miniz.h':
+    if os.path.basename(path) != "miniz.h":
         return text
     text, n = FORCEINLINE.subn(
-        '/* amalgamated: C90 has no `inline` */\n#define MZ_FORCEINLINE', text)
-    assert n == 1, 'miniz.h no longer falls back to plain `inline`'
+        "/* amalgamated: C90 has no `inline` */\n#define MZ_FORCEINLINE", text
+    )
+    assert n == 1, "miniz.h no longer falls back to plain `inline`"
     return text
 
 
 def main():
     src = sys.argv[1]
     out = sys.argv[2]
-    for base in (src, os.path.join(src, 'miniz')):
-        if os.path.isfile(os.path.join(base, 'miniz.c')):
+    for base in (src, os.path.join(src, "miniz")):
+        if os.path.isfile(os.path.join(base, "miniz.c")):
             src = base
             break
     else:
-        raise SystemExit('%s: not an unpacked miniz release (no miniz.c)' % sys.argv[1])
+        raise SystemExit(
+            "%s: not an unpacked miniz release (no miniz.c)" % sys.argv[1]
+        )
 
     text, nh, ns, renames = A.build(
         prologue=PROLOGUE,
-        macro='MINIZ',
-        headers=[os.path.join(src, 'miniz.h')],
-        sources=[os.path.join(src, 'miniz.c')],
+        macro="MINIZ",
+        headers=[os.path.join(src, "miniz.h")],
+        sources=[os.path.join(src, "miniz.c")],
         roots=[src],
         clean=clean,
-        prefix='mz_amalg',
+        prefix="mz_amalg",
     )
     assert sum(PRAGMAS.values()) == 1, (
-        'expected exactly one #pragma message upstream, found %r' % PRAGMAS)
-    open(out, 'w', encoding='utf-8').write(text)
-    print('%s: %d headers, %d sources, %d renamed statics, %d lines'
-          % (out, nh, ns, len(set(n for v in renames.values() for n in v)),
-             text.count('\n')))
+        "expected exactly one #pragma message upstream, found %r" % PRAGMAS
+    )
+    open(out, "w", encoding="utf-8").write(text)
+    print(
+        "%s: %d headers, %d sources, %d renamed statics, %d lines"
+        % (
+            out,
+            nh,
+            ns,
+            len(set(n for v in renames.values() for n in v)),
+            text.count("\n"),
+        )
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

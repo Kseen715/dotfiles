@@ -84,16 +84,12 @@ int osr_preflight_check(const char *predicate) {
 
     if (strncmp(predicate, "arch:", 5) == 0)
         return env_eq("OSR_ARCH", val) || env_eq("OSR_ARCH_DEB", val);
-    if (strncmp(predicate, "init:", 5) == 0)
-        return env_eq("OSR_INIT", val);
-    if (strncmp(predicate, "distro:", 7) == 0)
-        return env_eq("OSR_DISTRO", val);
+    if (strncmp(predicate, "init:", 5) == 0) return env_eq("OSR_INIT", val);
+    if (strncmp(predicate, "distro:", 7) == 0) return env_eq("OSR_DISTRO", val);
     if (strncmp(predicate, "release:", 8) == 0)
         return env_eq("OSR_CODENAME", val) || env_eq("OSR_VERSION_ID", val);
-    if (strncmp(predicate, "cmd:", 4) == 0)
-        return osr_have_cmd(val);
-    if (strcmp(predicate, "gpu:present") == 0)
-        return gpu_present();
+    if (strncmp(predicate, "cmd:", 4) == 0) return osr_have_cmd(val);
+    if (strcmp(predicate, "gpu:present") == 0) return gpu_present();
 
     /* Unknown tag: warn and pass, so a manifest written against a newer
      * predicate set still installs on this build. */
@@ -108,16 +104,19 @@ void osr_preflight(const char *const preds[]) {
         if (osr_preflight_check(preds[i])) {
             osr_infof("require %s - ok", preds[i]);
         } else {
-            osr_die("rice needs '%s' (detected: arch=%s init=%s distro=%s gpu=%s)",
-                    preds[i], env_str("OSR_ARCH", ""), env_str("OSR_INIT", ""),
-                    env_str("OSR_DISTRO", ""), env_str("OSR_GPU_COUNT", "0"));
+            osr_die(
+                "rice needs '%s' (detected: arch=%s init=%s distro=%s gpu=%s)",
+                preds[i], env_str("OSR_ARCH", ""), env_str("OSR_INIT", ""),
+                env_str("OSR_DISTRO", ""), env_str("OSR_GPU_COUNT", "0"));
         }
     }
 }
 
 static int preflight_usage(void) {
     fputs("usage: osr preflight <predicate>...\n", stderr);
-    fputs("       osr preflight check <predicate>   exit 0 when the host satisfies it\n", stderr);
+    fputs(
+        "       osr preflight check <predicate>   exit 0 when the host satisfies it\n",
+        stderr);
     return 2;
 }
 

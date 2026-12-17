@@ -7,10 +7,10 @@
  *
  * Hermetic, and unusually completely so: every probe is either a PATH command
  * (lscpu, lspci, dmidecode, systemd-detect-virt) or a filesystem path the unit
- * lets the caller override ($OSR_MEMINFO, $OSR_DRM, $OSR_ACCEL, $OSR_OS_RELEASE).
- * With both pinned, the whole detector is a pure function from its inputs, and
- * every scenario below is a fixture rather than a fact about the machine
- * running the suite.
+ * lets the caller override ($OSR_MEMINFO, $OSR_DRM, $OSR_ACCEL,
+ * $OSR_OS_RELEASE). With both pinned, the whole detector is a pure function
+ * from its inputs, and every scenario below is a fixture rather than a fact
+ * about the machine running the suite.
  *
  * WHAT IS ASSERTED, AND WHY IT IS THE FALLBACKS
  *
@@ -43,7 +43,10 @@ static const char *field(const char *name) {
     const char *at;
     const char *end;
 
-    if (!ready) { hs_init(&held); ready = 1; }
+    if (!ready) {
+        hs_init(&held);
+        ready = 1;
+    }
     hs_reset(&held);
     hs_init(&needle);
     hs_addc(&needle, '\n');
@@ -53,7 +56,8 @@ static const char *field(const char *name) {
     {
         const char *hay = osr_sb_capture(&sb);
         /* The first assignment has no leading newline of its own. */
-        if (strncmp(hay, hs_text(&needle) + 1, strlen(hs_text(&needle)) - 1) == 0) {
+        if (strncmp(hay, hs_text(&needle) + 1, strlen(hs_text(&needle)) - 1)
+            == 0) {
             at = hay + strlen(hs_text(&needle)) - 1;
         } else {
             at = strstr(hay, hs_text(&needle));
@@ -110,13 +114,14 @@ int main(void) {
      * 1. CPU
      * ================================================================ */
     tool("lscpu",
-        "Architecture:            x86_64\n"
-        "Vendor ID:               GenuineIntel\n"
-        "Model name:              Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz\n"
-        "CPU(s):                  8\n"
-        "Socket(s):               1\n"
-        "Core(s) per socket:      8\n"
-        "Thread(s) per core:      1\n", 0);
+         "Architecture:            x86_64\n"
+         "Vendor ID:               GenuineIntel\n"
+         "Model name:              Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz\n"
+         "CPU(s):                  8\n"
+         "Socket(s):               1\n"
+         "Core(s) per socket:      8\n"
+         "Thread(s) per core:      1\n",
+         0);
     facts("cpu");
     is("OSR_CPU_ARCH", "x86_64", "cpu: the architecture is read from lscpu");
     contains("OSR_CPU_MODEL", "i7-9700K", "cpu: the model name is read");
@@ -127,8 +132,9 @@ int main(void) {
      * Without a fallback the core count comes back empty, and the module that
      * sizes a build job by it then runs `make -j`. */
     tool("lscpu",
-        "Architecture: x86_64\n"
-        "CPU(s):                  4\n", 0);
+         "Architecture: x86_64\n"
+         "CPU(s):                  4\n",
+         0);
     facts("cpu");
     is("OSR_CPU_CORES", "4",
        "cpu: with no topology reported, cores fall back to the thread count");
@@ -137,10 +143,11 @@ int main(void) {
      * to somebody asking what CPU a Pi has is the wrong answer. The device
      * tree names the chip. */
     tool("lscpu",
-        "Architecture:            aarch64\n"
-        "Vendor ID:               ARM\n"
-        "Model name:              Cortex-A72\n"
-        "CPU(s):                  4\n", 0);
+         "Architecture:            aarch64\n"
+         "Vendor ID:               ARM\n"
+         "Model name:              Cortex-A72\n"
+         "CPU(s):                  4\n",
+         0);
     osr_sb_write(&sb, "dt/compatible", "brcm,bcm2711", 0644);
     point("OSR_DEVICETREE", "dt");
     facts("cpu");
@@ -155,10 +162,11 @@ int main(void) {
     point("OSR_DEVICETREE", "dt");
     osr_sb_write(&sb, "dt/compatible", "brcm,bcm2711", 0644);
     tool("lscpu",
-        "Architecture:            aarch64\n"
-        "Vendor ID:               ARM\n"
-        "Model name:              Cortex-A72\n"
-        "CPU(s):                  4\n", 0);
+         "Architecture:            aarch64\n"
+         "Vendor ID:               ARM\n"
+         "Model name:              Cortex-A72\n"
+         "CPU(s):                  4\n",
+         0);
     facts("cpu");
     is("OSR_CPU_MODEL", "BCM2711 Cortex-A72",
        "cpu: the SoC from the device tree names the chip, the core follows it");
@@ -166,10 +174,11 @@ int main(void) {
     /* An ARM core name carries no clock the way an Intel brand string does,
      * so the speed has to come off lscpu's own max. */
     tool("lscpu",
-        "Architecture:            aarch64\n"
-        "Model name:              Cortex-A72\n"
-        "CPU(s):                  4\n"
-        "CPU max MHz:             1800.0000\n", 0);
+         "Architecture:            aarch64\n"
+         "Model name:              Cortex-A72\n"
+         "CPU(s):                  4\n"
+         "CPU max MHz:             1800.0000\n",
+         0);
     facts("cpu");
     is("OSR_CPU_MODEL", "BCM2711 Cortex-A72 @ 1.80GHz",
        "cpu: with no clock in the model name the lscpu max is appended");
@@ -177,33 +186,41 @@ int main(void) {
     /* The Intel brand string already ends in "@ 3.90GHz" -- appending lscpu's
      * turbo max on top of it would print the speed twice. */
     tool("lscpu",
-        "Architecture:            x86_64\n"
-        "Model name:              Intel(R) Core(TM) i3-7100 CPU @ 3.90GHz\n"
-        "CPU(s):                  4\n"
-        "CPU max MHz:             3900.0000\n", 0);
+         "Architecture:            x86_64\n"
+         "Model name:              Intel(R) Core(TM) i3-7100 CPU @ 3.90GHz\n"
+         "CPU(s):                  4\n"
+         "CPU max MHz:             3900.0000\n",
+         0);
     facts("cpu");
     is("OSR_CPU_MODEL", "BCM2711 Intel(R) Core(TM) i3-7100 CPU @ 3.90GHz",
        "cpu: a model name that already states its clock is left alone");
 
     osr_sb_write(&sb, "cpuinfo",
-        "processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\n"
-        "processor\t: 1\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\n"
-        "processor\t: 2\nCPU implementer\t: 0x41\nCPU part\t: 0xd0b\n"
-        "processor\t: 3\nCPU implementer\t: 0x41\nCPU part\t: 0xd0b\n", 0644);
+                 "processor\t: 0\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\n"
+                 "processor\t: 1\nCPU implementer\t: 0x41\nCPU part\t: 0xd05\n"
+                 "processor\t: 2\nCPU implementer\t: 0x41\nCPU part\t: 0xd0b\n"
+                 "processor\t: 3\nCPU implementer\t: 0x41\nCPU part\t: 0xd0b\n",
+                 0644);
     point("OSR_CPUINFO", "cpuinfo");
     /* Two clusters, two policies -- one lscpu "CPU max MHz" would report the
      * big one's speed for the little cores too. */
-    osr_sb_write(&sb, "syscpu/cpu0/cpufreq/cpuinfo_max_freq", "1800000\n", 0644);
-    osr_sb_write(&sb, "syscpu/cpu1/cpufreq/cpuinfo_max_freq", "1800000\n", 0644);
-    osr_sb_write(&sb, "syscpu/cpu2/cpufreq/cpuinfo_max_freq", "2400000\n", 0644);
-    osr_sb_write(&sb, "syscpu/cpu3/cpufreq/cpuinfo_max_freq", "2400000\n", 0644);
+    osr_sb_write(&sb, "syscpu/cpu0/cpufreq/cpuinfo_max_freq", "1800000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu/cpu1/cpufreq/cpuinfo_max_freq", "1800000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu/cpu2/cpufreq/cpuinfo_max_freq", "2400000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu/cpu3/cpufreq/cpuinfo_max_freq", "2400000\n",
+                 0644);
     point("OSR_SYSCPU", "syscpu");
     tool("lscpu",
-        "Architecture:            aarch64\n"
-        "Model name:              Cortex-A55\n"
-        "CPU(s):                  4\n", 0);
+         "Architecture:            aarch64\n"
+         "Model name:              Cortex-A55\n"
+         "CPU(s):                  4\n",
+         0);
     facts("cpu");
-    is("OSR_CPU_MODEL", "BCM2711 2x Cortex-A55 @ 1.80GHz + 2x Cortex-A76 @ 2.40GHz",
+    is("OSR_CPU_MODEL",
+       "BCM2711 2x Cortex-A55 @ 1.80GHz + 2x Cortex-A76 @ 2.40GHz",
        "cpu: a big.LITTLE chip reports both core types, counts and per-cluster clocks");
 
     /* No cpufreq at all (a VM, a kernel with no scaling driver): the core mix
@@ -217,22 +234,31 @@ int main(void) {
     /* Intel hybrid: the brand string says "i7-12700K" and nothing about the
      * eight P-cores and four E-cores, which only the two PMU devices show.
      * Here the mix is appended -- unlike ARM, the brand string IS the model. */
-    osr_sb_write(&sb, "cpuinfo", "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-12700K\n", 0644);
+    osr_sb_write(&sb, "cpuinfo",
+                 "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-12700K\n",
+                 0644);
     osr_sb_write(&sb, "sysdev/cpu_core/cpus", "0-3\n", 0644);
     osr_sb_write(&sb, "sysdev/cpu_atom/cpus", "4-5\n", 0644);
     point("OSR_SYSDEV", "sysdev");
-    osr_sb_write(&sb, "syscpu2/cpu0/cpufreq/cpuinfo_max_freq", "4900000\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu1/cpufreq/cpuinfo_max_freq", "4900000\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu2/cpufreq/cpuinfo_max_freq", "4900000\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu3/cpufreq/cpuinfo_max_freq", "4900000\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu4/cpufreq/cpuinfo_max_freq", "3800000\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu5/cpufreq/cpuinfo_max_freq", "3800000\n", 0644);
+    osr_sb_write(&sb, "syscpu2/cpu0/cpufreq/cpuinfo_max_freq", "4900000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu2/cpu1/cpufreq/cpuinfo_max_freq", "4900000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu2/cpu2/cpufreq/cpuinfo_max_freq", "4900000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu2/cpu3/cpufreq/cpuinfo_max_freq", "4900000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu2/cpu4/cpufreq/cpuinfo_max_freq", "3800000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu2/cpu5/cpufreq/cpuinfo_max_freq", "3800000\n",
+                 0644);
     point("OSR_SYSCPU", "syscpu2");
     osr_sb_env(&sb, "OSR_DEVICETREE", "");
     tool("lscpu",
-        "Architecture:            x86_64\n"
-        "Model name:              Intel(R) Core(TM) i7-12700K\n"
-        "CPU(s):                  6\n", 0);
+         "Architecture:            x86_64\n"
+         "Model name:              Intel(R) Core(TM) i7-12700K\n"
+         "CPU(s):                  6\n",
+         0);
     facts("cpu");
     is("OSR_CPU_MODEL",
        "Intel(R) Core(TM) i7-12700K 4x P-core @ 4.90GHz + 2x E-core @ 3.80GHz",
@@ -250,8 +276,10 @@ int main(void) {
     osr_sb_write(&sb, "syscpu2/cpu5/cache/index3/level", "3\n", 0644);
     osr_sb_write(&sb, "syscpu2/cpu6/cache/index2/level", "2\n", 0644);
     osr_sb_write(&sb, "syscpu2/cpu7/cache/index2/level", "2\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu6/cpufreq/cpuinfo_max_freq", "2500000\n", 0644);
-    osr_sb_write(&sb, "syscpu2/cpu7/cpufreq/cpuinfo_max_freq", "2500000\n", 0644);
+    osr_sb_write(&sb, "syscpu2/cpu6/cpufreq/cpuinfo_max_freq", "2500000\n",
+                 0644);
+    osr_sb_write(&sb, "syscpu2/cpu7/cpufreq/cpuinfo_max_freq", "2500000\n",
+                 0644);
     facts("cpu");
     is("OSR_CPU_MODEL",
        "Intel(R) Core(TM) i7-12700K 4x P-core @ 4.90GHz + 2x E-core @ 3.80GHz"
@@ -267,29 +295,36 @@ int main(void) {
 
     /* x86: no CPU part lines at all, and no device tree. Nothing may touch
      * the model name lscpu gave. */
-    osr_sb_write(&sb, "cpuinfo", "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-9700K\n", 0644);
+    osr_sb_write(&sb, "cpuinfo",
+                 "processor\t: 0\nmodel name\t: Intel(R) Core(TM) i7-9700K\n",
+                 0644);
     osr_sb_env(&sb, "OSR_DEVICETREE", "");
     tool("lscpu",
-        "Architecture:            x86_64\n"
-        "Model name:              Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz\n"
-        "CPU(s):                  8\n", 0);
+         "Architecture:            x86_64\n"
+         "Model name:              Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz\n"
+         "CPU(s):                  8\n",
+         0);
     facts("cpu");
-    contains("OSR_CPU_MODEL", "i7-9700K",
-       "cpu: with no ARM parts and no device tree the lscpu model stands");
+    contains(
+        "OSR_CPU_MODEL", "i7-9700K",
+        "cpu: with no ARM parts and no device tree the lscpu model stands");
     osr_sb_env(&sb, "OSR_CPUINFO", "");
 
     /* ================================================================
      * 2. GPU
      * ================================================================ */
-    tool("lspci",
+    tool(
+        "lspci",
         "00:02.0 \"VGA compatible controller\" \"Intel Corporation\" "
         "\"UHD Graphics 630\" -r02 \"Dell\" \"Device 0704\"\n"
         "01:00.0 \"3D controller\" \"NVIDIA Corporation\" \"GeForce RTX 3080\" "
-        "-ra1 \"Foo\" \"Device 1\"\n", 0);
+        "-ra1 \"Foo\" \"Device 1\"\n",
+        0);
     facts("gpu");
     is("OSR_GPU_COUNT", "2", "gpu: both devices are counted");
     contains("OSR_GPU_VENDOR", "Intel", "gpu: the Intel vendor is normalised");
-    contains("OSR_GPU_VENDOR", "NVIDIA", "gpu: the NVIDIA vendor is normalised");
+    contains("OSR_GPU_VENDOR", "NVIDIA",
+             "gpu: the NVIDIA vendor is normalised");
     is("OSR_GPU_MODEL", "Intel UHD Graphics 630, NVIDIA GeForce RTX 3080",
        "gpu: the models are joined with the vendor prefixed exactly once");
 
@@ -297,9 +332,10 @@ int main(void) {
      * the name a user would recognise in brackets. Reporting "Kaby Lake-S GT2"
      * to somebody asking what graphics they have is not an answer. */
     tool("lspci",
-        "00:02.0 \"VGA compatible controller\" \"Intel Corporation\" "
-        "\"Kaby Lake-S GT2 [HD Graphics 630]\" -r04 -p00 \"Gigabyte\" "
-        "\"Device d000\"\n", 0);
+         "00:02.0 \"VGA compatible controller\" \"Intel Corporation\" "
+         "\"Kaby Lake-S GT2 [HD Graphics 630]\" -r04 -p00 \"Gigabyte\" "
+         "\"Device d000\"\n",
+         0);
     facts("gpu");
     is("OSR_GPU_MODEL", "Intel HD Graphics 630",
        "gpu: the bracketed marketing name is preferred over the codename");
@@ -319,8 +355,10 @@ int main(void) {
      * a sysfs vendor id -- only a device-tree name. A Pi 4 exposes it as two
      * DRM nodes, display and render core, which are one GPU. */
     tool("lspci", "", 1);
-    osr_sb_write(&sb, "soc/card0/device/of_node/compatible", "brcm,2711-v3d", 0644);
-    osr_sb_write(&sb, "soc/card1/device/of_node/compatible", "brcm,bcm2711-vc5", 0644);
+    osr_sb_write(&sb, "soc/card0/device/of_node/compatible", "brcm,2711-v3d",
+                 0644);
+    osr_sb_write(&sb, "soc/card1/device/of_node/compatible", "brcm,bcm2711-vc5",
+                 0644);
     point("OSR_DRM", "soc");
     facts("gpu");
     is("OSR_GPU_VENDOR", "Broadcom",
@@ -331,13 +369,16 @@ int main(void) {
     /* An SoC GPU: no PCI at all, so no vendor id either -- the DRM node is
      * named by its device-tree compatible. The Pi 4 exposes its display and
      * render cores as two nodes of one GPU. */
-    osr_sb_write(&sb, "drm2/card0/device/of_node/compatible", "brcm,2711-v3d\n", 0644);
-    osr_sb_write(&sb, "drm2/card1/device/of_node/compatible", "brcm,bcm2711-vc5\n", 0644);
+    osr_sb_write(&sb, "drm2/card0/device/of_node/compatible", "brcm,2711-v3d\n",
+                 0644);
+    osr_sb_write(&sb, "drm2/card1/device/of_node/compatible",
+                 "brcm,bcm2711-vc5\n", 0644);
     point("OSR_DRM", "drm2");
     facts("gpu");
     is("OSR_GPU_VENDOR", "Broadcom",
        "gpu: an SoC GPU is named from its device-tree compatible");
-    is("OSR_GPU_MODEL", "Broadcom bcm2711-vc5", "gpu: the display node names it");
+    is("OSR_GPU_MODEL", "Broadcom bcm2711-vc5",
+       "gpu: the display node names it");
     is("OSR_GPU_COUNT", "1", "gpu: its two DRM nodes are one GPU");
     osr_sb_env(&sb, "OSR_DRM", "");
 
@@ -349,33 +390,34 @@ int main(void) {
      * DMI, which needs root. So the interesting scenario is the unprivileged
      * one, because that is what a normal `osr install` sees.
      * ================================================================ */
-    osr_sb_write(&sb, "meminfo", "MemTotal:       32756432 kB\nMemFree: 100 kB\n", 0644);
+    osr_sb_write(&sb, "meminfo",
+                 "MemTotal:       32756432 kB\nMemFree: 100 kB\n", 0644);
     point("OSR_MEMINFO", "meminfo");
     tool("dmidecode",
-        "Memory Device\n"
-        "\tSize: 16384 MB\n"
-        "\tLocator: Controller0-ChannelA-DIMM0\n"
-        "\tType: DDR4\n"
-        "\tSpeed: 3200 MT/s\n"
-        "\tConfigured Memory Speed: 3200 MT/s\n"
-        "\n"
-        "Memory Device\n"
-        "\tSize: 16384 MB\n"
-        "\tLocator: Controller0-ChannelB-DIMM0\n"
-        "\tType: DDR4\n"
-        "\tSpeed: 3200 MT/s\n"
-        "\n"
-        "Memory Device\n"
-        "\tSize: No Module Installed\n"
-        "\tLocator: Controller0-ChannelC-DIMM0\n"
-        "\tType: Unknown\n", 0);
+         "Memory Device\n"
+         "\tSize: 16384 MB\n"
+         "\tLocator: Controller0-ChannelA-DIMM0\n"
+         "\tType: DDR4\n"
+         "\tSpeed: 3200 MT/s\n"
+         "\tConfigured Memory Speed: 3200 MT/s\n"
+         "\n"
+         "Memory Device\n"
+         "\tSize: 16384 MB\n"
+         "\tLocator: Controller0-ChannelB-DIMM0\n"
+         "\tType: DDR4\n"
+         "\tSpeed: 3200 MT/s\n"
+         "\n"
+         "Memory Device\n"
+         "\tSize: No Module Installed\n"
+         "\tLocator: Controller0-ChannelC-DIMM0\n"
+         "\tType: Unknown\n",
+         0);
     facts("ram");
     is("OSR_RAM_TOTAL", "31.23GiB",
        "ram: the total keeps its fraction -- 31.23GiB, not 31GiB");
     is("OSR_RAM_TYPE", "DDR4", "ram: the type comes from DMI");
     is("OSR_RAM_SPEED", "3200MT/s", "ram: the speed comes from DMI");
-    is("OSR_RAM_STICKS", "2",
-       "ram: an empty slot is not counted as a stick");
+    is("OSR_RAM_STICKS", "2", "ram: an empty slot is not counted as a stick");
     is("OSR_RAM_CHANNELS", "2",
        "ram: channels are counted from populated slots only");
 
@@ -383,8 +425,9 @@ int main(void) {
      * parser that trusted the exit status would be fine; one that trusted the
      * output would report a machine with one stick of "3.6". */
     tool("dmidecode",
-        "# dmidecode 3.6\n"
-        "Scanning /dev/mem for entry point.\n", 1);
+         "# dmidecode 3.6\n"
+         "Scanning /dev/mem for entry point.\n",
+         1);
     facts("ram");
     is("OSR_RAM_TOTAL", "31.23GiB",
        "ram: the size is still detected without DMI -- it comes from meminfo");
@@ -413,11 +456,14 @@ int main(void) {
     /* EDAC wins over the SoC table where the memory controller has a driver:
      * it is the box's own report, per module, and it also gives the counts. */
     osr_sb_write(&sb, "dt/compatible", "brcm,bcm2711", 0644);
-    osr_sb_write(&sb, "edac/mc0/dimm0/dimm_mem_type", "Unbuffered-DDR4\n", 0644);
-    osr_sb_write(&sb, "edac/mc1/dimm0/dimm_mem_type", "Unbuffered-DDR4\n", 0644);
+    osr_sb_write(&sb, "edac/mc0/dimm0/dimm_mem_type", "Unbuffered-DDR4\n",
+                 0644);
+    osr_sb_write(&sb, "edac/mc1/dimm0/dimm_mem_type", "Unbuffered-DDR4\n",
+                 0644);
     point("OSR_EDAC", "edac");
     facts("ram");
-    is("OSR_RAM_TYPE", "Unbuffered-DDR4", "ram: EDAC names the type without DMI");
+    is("OSR_RAM_TYPE", "Unbuffered-DDR4",
+       "ram: EDAC names the type without DMI");
     is("OSR_RAM_STICKS", "2", "ram: one stick per populated EDAC dimm");
     is("OSR_RAM_CHANNELS", "2", "ram: one channel per EDAC controller");
     is("OSR_RAM_SPEED", "3200MT/s",
@@ -440,9 +486,10 @@ int main(void) {
      * up. lspci still reports the device class. */
     point("OSR_ACCEL", "accel/none");
     tool("lspci",
-        "c5:00.0 \"Processing accelerators\" "
-        "\"Advanced Micro Devices, Inc. [AMD]\" \"AMD IPU Device\" -r10 "
-        "\"AMD\" \"Device 1\"\n", 0);
+         "c5:00.0 \"Processing accelerators\" "
+         "\"Advanced Micro Devices, Inc. [AMD]\" \"AMD IPU Device\" -r10 "
+         "\"AMD\" \"Device 1\"\n",
+         0);
     facts("npu");
     is("OSR_NPU_VENDOR", "AMD",
        "npu: with no accel subsystem, the processing-accelerator class in "
@@ -463,7 +510,8 @@ int main(void) {
      * ================================================================ */
     tool("systemd-detect-virt", "vmware\n", 0);
     facts("virt");
-    is("OSR_VIRT", "vmware", "virt: systemd-detect-virt is believed when it answers");
+    is("OSR_VIRT", "vmware",
+       "virt: systemd-detect-virt is believed when it answers");
 
     /* On bare metal systemd-detect-virt says "none" and exits 1 -- but so does
      * a box where it is simply confused, and lscpu's hypervisor line catches
@@ -486,12 +534,13 @@ int main(void) {
      * are the ones the pkgmap ladder and `require:` are written against.
      * ================================================================ */
     osr_sb_write(&sb, "os-release",
-        "NAME=\"Ubuntu\"\n"
-        "VERSION=\"24.04.1 LTS (Noble Numbat)\"\n"
-        "ID=ubuntu\n"
-        "ID_LIKE=debian\n"
-        "VERSION_ID=\"24.04\"\n"
-        "VERSION_CODENAME=noble\n", 0644);
+                 "NAME=\"Ubuntu\"\n"
+                 "VERSION=\"24.04.1 LTS (Noble Numbat)\"\n"
+                 "ID=ubuntu\n"
+                 "ID_LIKE=debian\n"
+                 "VERSION_ID=\"24.04\"\n"
+                 "VERSION_CODENAME=noble\n",
+                 0644);
     point("OSR_OS_RELEASE", "os-release");
     osr_sb_stub_body(&sb, "apt-get", "exit 0\n");
     facts("all");
@@ -507,13 +556,16 @@ int main(void) {
     /* A distro nothing recognises must SAY so rather than silently picking a
      * package manager: installing with the wrong one is worse than stopping. */
     osr_sb_write(&sb, "os-release",
-        "NAME=\"Nothing\"\nID=nothing-at-all\nVERSION_ID=\"1\"\n", 0644);
+                 "NAME=\"Nothing\"\nID=nothing-at-all\nVERSION_ID=\"1\"\n",
+                 0644);
     osr_sb_rm(&sb, "bin/apt-get");
     facts("all");
-    is("OSR_DISTRO", "nothing-at-all", "distro: an unknown ID is still reported");
+    is("OSR_DISTRO", "nothing-at-all",
+       "distro: an unknown ID is still reported");
     is("OSR_PKG", "", "distro: and no package manager is invented for it");
-    osr_assert_err(&sb, "could not detect a package manager",
-       "distro: an undetectable package manager is warned about by name");
+    osr_assert_err(
+        &sb, "could not detect a package manager",
+        "distro: an undetectable package manager is warned about by name");
 
     osr_sb_free(&sb);
     return osr_finish();

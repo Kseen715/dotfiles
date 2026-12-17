@@ -91,14 +91,13 @@ static const char *LEGACY_ENV_V2 =
  * with the rice's plugin list, so a box that had omz installed by hand loads
  * all of it TWICE - measured at 195 ms per shell against 127 ms with the
  * duplicate gone. */
-static const char *STOCK_OMZ_ZSHRC =
-    "export ZSH=\"$HOME/.oh-my-zsh\"\n"
-    "ZSH_THEME=\"robbyrussell\"\n"
-    "plugins=(git)\n"
-    "\n"
-    "source $ZSH/oh-my-zsh.sh\n"
-    "\n"
-    "alias mine='echo user content'\n";
+static const char *STOCK_OMZ_ZSHRC = "export ZSH=\"$HOME/.oh-my-zsh\"\n"
+                                     "ZSH_THEME=\"robbyrussell\"\n"
+                                     "plugins=(git)\n"
+                                     "\n"
+                                     "source $ZSH/oh-my-zsh.sh\n"
+                                     "\n"
+                                     "alias mine='echo user content'\n";
 
 /* read_rel -- a sandbox file's contents. The caller frees. */
 static char *read_rel(const char *rel) { return osr_sb_slurp(&sb, rel); }
@@ -172,7 +171,8 @@ int main(void) {
      *
      * Nothing here needs root: everything under $OSR_HOME is the user's own,
      * and the escalations in the log are all `sudo -u tester`. */
-    /* apt says everything is installed, so the package step is a no-op (SS2). */
+    /* apt says everything is installed, so the package step is a no-op (SS2).
+     */
     osr_sb_stub_body(&sb, "dpkg", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "zsh", "exit 0\n");
@@ -196,44 +196,47 @@ int main(void) {
     osr_assert_rc(run(), 0, "the module runs to completion on a legacy box");
 
     holds(RCDIR "/00-env.zsh", "_osr_brew",
-        "00-env: the brew probe is rewritten to try absolute paths, so it "
-        "works on a login shell where brew is not yet on $PATH");
+          "00-env: the brew probe is rewritten to try absolute paths, so it "
+          "works on a login shell where brew is not yet on $PATH");
     lacks(RCDIR "/00-env.zsh", "if command -v brew",
-        "00-env: the PATH-dependent probe is gone, not merely shadowed");
+          "00-env: the PATH-dependent probe is gone, not merely shadowed");
     holds(RCDIR "/00-env.zsh", "typeset -U path",
-        "00-env: the additive migration is appended");
+          "00-env: the additive migration is appended");
     holds(RCDIR "/00-env.zsh", "MY_OWN_SETTING",
-        "00-env: content the user added around the region is preserved");
+          "00-env: content the user added around the region is preserved");
 
     lacks(RCDIR "/99-local.zsh", "nvm.sh",
-        "99-local: the eager nvm source is removed -- it ran on every shell "
-        "startup and cost more than nvm itself");
+          "99-local: the eager nvm source is removed -- it ran on every shell "
+          "startup and cost more than nvm itself");
     lacks(RCDIR "/99-local.zsh", "start_agent",
-        "99-local: the leaking ssh-agent is removed -- it spawned a fresh "
-        "agent per shell because it never wrote $SSH_ENV");
+          "99-local: the leaking ssh-agent is removed -- it spawned a fresh "
+          "agent per shell because it never wrote $SSH_ENV");
     holds(RCDIR "/30-tools.zsh", "unfunction nvm",
-        "30-tools.zsh is installed to replace both of them, lazily");
+          "30-tools.zsh is installed to replace both of them, lazily");
 
     /* The duplicate framework init. This is the single largest thing wrong
      * with a hand-installed omz under this rice: the whole framework, its 21
      * lib files and a compinit, all of it twice per shell. */
     lacks("home/.zshrc", "\nsource $ZSH/oh-my-zsh.sh",
-        ".zshrc: the duplicate oh-my-zsh init is commented out - the rice's "
-        "10-omz.zsh is what loads the framework, with the plugin list");
-    holds("home/.zshrc", "# source $ZSH/oh-my-zsh.sh",
+          ".zshrc: the duplicate oh-my-zsh init is commented out - the rice's "
+          "10-omz.zsh is what loads the framework, with the plugin list");
+    holds(
+        "home/.zshrc", "# source $ZSH/oh-my-zsh.sh",
         ".zshrc: and left in place as a comment, because it is the user's file "
         "and uncommenting it is how they take omz back");
     holds("home/.zshrc", "alias mine='echo user content'",
-        ".zshrc: everything else the user put there survives");
+          ".zshrc: everything else the user put there survives");
     holds("home/.zshrc", "os-rice:loader",
-        ".zshrc: and the loader block is still installed");
-    osr_assert_log(&sb, "zcompile",
+          ".zshrc: and the loader block is still installed");
+    osr_assert_log(
+        &sb, "zcompile",
         "the startup files are byte-compiled - zsh reparses every layer on "
         "every start, and one of them is 39 KB of framework glue");
 
     {
         char *backup = read_rel(RCDIR "/00-env.zsh.pre-migrate");
-        osr_assert_true(strstr(backup, "MY_OWN_SETTING") != NULL,
+        osr_assert_true(
+            strstr(backup, "MY_OWN_SETTING") != NULL,
             "a pre-migrate backup of the user's file is kept before anything "
             "is rewritten");
         free(backup);
@@ -248,8 +251,9 @@ int main(void) {
      * ================================================================ */
     run();
     osr_assert_true(strstr(osr_sb_capture_both(&sb), "migrated") == NULL,
-        "a second run migrates nothing (SS2)");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "still has") == NULL,
+                    "a second run migrates nothing (SS2)");
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "still has") == NULL,
         "a second run does not warn about the fix the first run applied");
 
     /* ================================================================
@@ -262,9 +266,9 @@ int main(void) {
     old_install(LEGACY_ENV_V2, LEGACY_LOCAL);
     run();
     holds(RCDIR "/00-env.zsh", "_osr_brew",
-        "the second brew generation is migrated as well");
+          "the second brew generation is migrated as well");
     lacks(RCDIR "/00-env.zsh", "elif command -v brew",
-        "its PATH-dependent fallback branch is gone too");
+          "its PATH-dependent fallback branch is gone too");
 
     /* ================================================================
      * 4. A hand-edited region is reported, never rewritten
@@ -278,7 +282,8 @@ int main(void) {
         char *before;
 
         hs_init(&env_edit);
-        hs_add(&env_edit,
+        hs_add(
+            &env_edit,
             "# 00-env.zsh - user/machine environment.\n"
             "export EDITOR=micro\n"
             "export MY_OWN_SETTING=keepme\n"
@@ -289,29 +294,30 @@ int main(void) {
             "fi\n");
         hs_init(&local_edit);
         hs_add(&local_edit,
-            "export NVM_DIR=\"$HOME/custom-nvm\"\n"
-            "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"\n");
+               "export NVM_DIR=\"$HOME/custom-nvm\"\n"
+               "[ -s \"$NVM_DIR/nvm.sh\" ] && \\. \"$NVM_DIR/nvm.sh\"\n");
 
         old_install(hs_text(&env_edit), hs_text(&local_edit));
         before = read_rel(RCDIR "/99-local.zsh");
         run();
 
-        osr_assert_err(&sb, "still has",
+        osr_assert_err(
+            &sb, "still has",
             "an edited region is REPORTED, so the user is told there is a fix "
             "they have to apply by hand");
         holds(RCDIR "/00-env.zsh", "# mine",
-            "the user's edit survives untouched");
+              "the user's edit survives untouched");
         {
             char *after = read_rel(RCDIR "/99-local.zsh");
             osr_assert_eq(before, after,
-                "an edited 99-local is byte-identical after the run");
+                          "an edited 99-local is byte-identical after the run");
             free(after);
         }
         /* Additive migrations are not destructive, so they apply either way --
          * refusing them because some OTHER region was edited would leave the
          * box missing a fix for no reason. */
         holds(RCDIR "/00-env.zsh", "typeset -U path",
-            "an additive migration still applies to an edited file");
+              "an additive migration still applies to an edited file");
 
         free(before);
         hs_free(&env_edit);
@@ -348,9 +354,12 @@ int main(void) {
          * network and are fatal on failure, and none of them is the point. */
         old_install(LEGACY_ENV_V1, LEGACY_LOCAL);
         osr_sb_write(&sb, "home/.oh-my-zsh/oh-my-zsh.sh", "core\n", 0644);
-        osr_sb_mkdir(&sb, "home/.oh-my-zsh/custom/plugins/zsh-autosuggestions/.git");
-        osr_sb_mkdir(&sb, "home/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting/.git");
-        osr_sb_mkdir(&sb, "home/.oh-my-zsh/custom/plugins/zsh-autocomplete/.git");
+        osr_sb_mkdir(&sb,
+                     "home/.oh-my-zsh/custom/plugins/zsh-autosuggestions/.git");
+        osr_sb_mkdir(
+            &sb, "home/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting/.git");
+        osr_sb_mkdir(&sb,
+                     "home/.oh-my-zsh/custom/plugins/zsh-autocomplete/.git");
         /* The account starts on /bin/sh, so there is something to change. */
         {
             HStr line;
@@ -365,12 +374,13 @@ int main(void) {
         osr_sb_write(&sb, "home/.shells", "/bin/sh\n/bin/bash\n", 0644);
         osr_sb_stub_body(&sb, "chsh", rewriter);
         run();
-        holds("home/.passwd", hs_text(&zsh_path),
+        holds(
+            "home/.passwd", hs_text(&zsh_path),
             "login shell: the account is moved to zsh when it was on /bin/sh");
         holds("home/.shells", hs_text(&zsh_path),
-            "login shell: zsh is registered in /etc/shells FIRST -- an "
-            "unregistered shell makes chsh refuse for a non-root user, and "
-            "makes some login managers treat the account as broken");
+              "login shell: zsh is registered in /etc/shells FIRST -- an "
+              "unregistered shell makes chsh refuse for a non-root user, and "
+              "makes some login managers treat the account as broken");
 
         /* SS2: an account already on zsh is left alone. On a box where chsh
          * prompts, doing it anyway would ask for a password every install. */
@@ -384,10 +394,13 @@ int main(void) {
          * that did not change is a worse shell, not a broken install. */
         osr_sb_rm(&sb, "bin/chsh");
         osr_sb_rm(&sb, "bin/usermod");
-        osr_sb_write(&sb, "home/.passwd", "root:x:0:0:root:/root:/bin/sh\n", 0644);
-        osr_assert_rc(run(), 0,
+        osr_sb_write(&sb, "home/.passwd", "root:x:0:0:root:/root:/bin/sh\n",
+                     0644);
+        osr_assert_rc(
+            run(), 0,
             "login shell: with no mechanism that works, the run still succeeds");
-        osr_assert_err(&sb, "could not set the login shell",
+        osr_assert_err(
+            &sb, "could not set the login shell",
             "login shell: and says so, rather than reporting a shell it did "
             "not set");
 
@@ -419,7 +432,8 @@ int main(void) {
         /* Then the broken one, verbatim in the shape a missing libssh2 gives:
          * the loader writes to stderr and nothing reaches stdout, so a probe
          * reading stdout sees exactly what it sees for an absent binary. */
-        osr_sb_stub_body(&sb, "lsd",
+        osr_sb_stub_body(
+            &sb, "lsd",
             "printf 'lsd: error while loading shared libraries: "
             "libssh2.so.1: cannot open shared object file\\n' >&2\n"
             "exit 127\n");
@@ -428,7 +442,8 @@ int main(void) {
         osr_sb_stub_body(&sb, "curl", "exit 1\n");
         old_install(LEGACY_ENV_V1, LEGACY_LOCAL);
         run();
-        osr_assert_out(&sb, "does not run",
+        osr_assert_out(
+            &sb, "does not run",
             "lsd: a present-but-unstartable lsd IS replaced -- `command -v` "
             "finds it and the package manager considers it installed, so "
             "nothing else in the run would ever notice");

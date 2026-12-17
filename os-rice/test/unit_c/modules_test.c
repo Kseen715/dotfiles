@@ -71,7 +71,10 @@ static void installed(int yes) {
 static const char *every_module(void) {
     static HStr held;
     static int ready = 0;
-    if (!ready) { hs_init(&held); ready = 1; }
+    if (!ready) {
+        hs_init(&held);
+        ready = 1;
+    }
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "module", "list", (const char *)NULL);
     hs_reset(&held);
@@ -100,10 +103,10 @@ int main(void) {
     osr_sb_env(&sb, "OSR_XFCE_HELPERS_DIR", at("usr/share/xfce4/helpers"));
 
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "systemctl",
-        "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
 
     /* ================================================================
      * 1. flameshot -- the shape most modules have
@@ -116,7 +119,8 @@ int main(void) {
 
     installed(1);
     run_module("flameshot");
-    did_not("apt-get install",
+    did_not(
+        "apt-get install",
         "flameshot: a rerun on an installed box runs no install at all (SS2)");
 
     /* ================================================================
@@ -137,8 +141,8 @@ int main(void) {
         installed(1);
         osr_sb_stub_body(&sb, "rpm", "exit 0\n");
         osr_sb_stub_body(&sb, "pacman",
-            "[ \"$1\" = \"-Q\" ] && exit 0\n"
-            "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                         "[ \"$1\" = \"-Q\" ] && exit 0\n"
+                         "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
         hs_init(&names);
         hs_add(&names, every_module());
         hs_init(&offenders);
@@ -152,19 +156,23 @@ int main(void) {
                 q++;
             }
             if (*q == '\n') q++;
-            if (one.len == 0) { hs_free(&one); continue; }
+            if (one.len == 0) {
+                hs_free(&one);
+                continue;
+            }
             checked++;
             run_module(hs_text(&one));
-            if (strstr(osr_sb_log(&sb), "apt-get install") != NULL ||
-                strstr(osr_sb_log(&sb), "pacman -S") != NULL) {
+            if (strstr(osr_sb_log(&sb), "apt-get install") != NULL
+                || strstr(osr_sb_log(&sb), "pacman -S") != NULL) {
                 hs_add(&offenders, " ");
                 hs_add(&offenders, hs_text(&one));
             }
             hs_free(&one);
         }
         osr_assert_true(checked > 100,
-            "the sweep really covered the tree, not an empty list");
-        osr_assert_eq("", hs_text(&offenders),
+                        "the sweep really covered the tree, not an empty list");
+        osr_assert_eq(
+            "", hs_text(&offenders),
             "no module installs anything on a box where everything is already "
             "installed (SS2) -- this is what makes `osr install` safe to rerun");
         hs_free(&offenders);
@@ -190,9 +198,9 @@ int main(void) {
      * compiled path to a different package than the shell path chose.
      * ================================================================ */
     {
-        static const char *const names[] = {
-            "fd", "build", "dev-headers", "zsh", "btop", "nosuchpackage", NULL
-        };
+        static const char *const names[] = { "fd",  "build", "dev-headers",
+                                             "zsh", "btop",  "nosuchpackage",
+                                             NULL };
         int i;
         for (i = 0; names[i] != NULL; i++) {
             HStr viapkg, label;
@@ -208,7 +216,8 @@ int main(void) {
             hs_add(&label, names[i]);
             hs_add(&label, "` resolves the same for a module as for the "
                            "package layer");
-            osr_assert_eq(hs_text(&viapkg), osr_sb_capture(&sb), hs_text(&label));
+            osr_assert_eq(hs_text(&viapkg), osr_sb_capture(&sb),
+                          hs_text(&label));
             hs_free(&label);
             hs_free(&viapkg);
         }
@@ -218,7 +227,8 @@ int main(void) {
      * to apt would install nothing and report success. */
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "module", "pkgmap", "fd", (const char *)NULL);
-    osr_assert_out_is(&sb, "fd-find",
+    osr_assert_out_is(
+        &sb, "fd-find",
         "pkgmap: `fd` really is rewritten on apt -- the sweep above would pass "
         "just as well against a resolver that returned its input");
 
@@ -230,14 +240,14 @@ int main(void) {
      * the daemon has to be enabled AND started.
      * ================================================================ */
     installed(0);
-    osr_sb_stub_body(&sb, "getent", "exit 1\n");                /* no group yet */
+    osr_sb_stub_body(&sb, "getent", "exit 1\n"); /* no group yet */
     osr_sb_stub_body(&sb, "groupadd",
-        "printf 'groupadd %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'groupadd %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "usermod",
-        "printf 'usermod %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'usermod %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "systemctl",
-        "case \"$1\" in is-enabled|is-active) exit 1 ;; esac\n"
-        "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "case \"$1\" in is-enabled|is-active) exit 1 ;; esac\n"
+                     "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     run_module("docker");
     ran("groupadd docker", "docker: the group is created");
     ran("usermod -aG docker tester",
@@ -253,9 +263,9 @@ int main(void) {
     osr_sb_rm(&sb, "bin/groupadd");
     osr_sb_rm(&sb, "bin/usermod");
     osr_sb_stub_body(&sb, "addgroup",
-        "printf 'addgroup %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'addgroup %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "adduser",
-        "printf 'adduser %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'adduser %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     run_module("docker");
     ran("addgroup docker",
         "docker: a box with no groupadd uses addgroup instead of skipping the "
@@ -266,8 +276,8 @@ int main(void) {
     osr_sb_stub_body(&sb, "getent", "printf 'docker:x:999:tester\\n'\n");
     osr_sb_stub_body(&sb, "id", "printf 'docker\\n'\n");
     osr_sb_stub_body(&sb, "systemctl",
-        "case \"$1\" in is-enabled|is-active) exit 0 ;; esac\n"
-        "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "case \"$1\" in is-enabled|is-active) exit 0 ;; esac\n"
+                     "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     run_module("docker");
     did_not("groupadd", "docker: a rerun does not recreate the group");
     did_not("usermod", "docker: nor re-add the user");
@@ -284,9 +294,11 @@ int main(void) {
     osr_sb_env(&sb, "OSR_CPU_VENDOR", "");
     osr_sb_rm(&sb, "bin/gnome-shell");
     {
-        static const struct { const char *mod; const char *why; } declines[] = {
-            { "paru",
-              "paru: an Arch-only module does nothing on apt" },
+        static const struct {
+            const char *mod;
+            const char *why;
+        } declines[] = {
+            { "paru", "paru: an Arch-only module does nothing on apt" },
             { "cpu-microcodes",
               "cpu-microcodes: with no CPU vendor detected it installs none" },
             { "gpaste",
@@ -302,11 +314,10 @@ int main(void) {
     }
     run_module("cpu-microcodes");
     said("no microcode",
-        "cpu-microcodes: and says why it installed none, rather than skipping "
-        "silently");
+         "cpu-microcodes: and says why it installed none, rather than skipping "
+         "silently");
     run_module("gpaste");
-    said("gnome-shell",
-        "gpaste: and names the thing it could not find");
+    said("gnome-shell", "gpaste: and names the thing it could not find");
 
     /* Given a vendor, it installs that vendor's microcode and ONLY that one.
      * Installing both is not merely wasteful: the wrong one is a firmware
@@ -314,7 +325,8 @@ int main(void) {
     osr_sb_env(&sb, "OSR_CPU_VENDOR", "AuthenticAMD");
     run_module("cpu-microcodes");
     ran("amd-ucode", "cpu-microcodes: an AMD CPU gets the AMD microcode");
-    did_not("intel-ucode",
+    did_not(
+        "intel-ucode",
         "cpu-microcodes: and NOT the Intel one -- the wrong blob is worse than "
         "none");
     osr_sb_env(&sb, "OSR_CPU_VENDOR", "GenuineIntel");
@@ -326,7 +338,8 @@ int main(void) {
      * root filesystem exists, so a blob that never reaches the initramfs is
      * loaded on no boot at all -- which is how a box ran for years on
      * `microcode: Current revision: 0x2` with intel-ucode installed. */
-    osr_sb_stub_body(&sb, "dracut", "printf 'dracut %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "dracut",
+                     "printf 'dracut %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     run_module("cpu-microcodes");
     ran("dracut --force",
         "cpu-microcodes: and the initramfs is rebuilt -- the only place the CPU "
@@ -335,7 +348,8 @@ int main(void) {
     /* Void keeps the Intel blob in a repo that is off by default, so the
      * install used to be a silent no-op there. The module turns that repo on
      * ITSELF, which is a user-visible act and therefore announced and
-     * declinable -- rather than a pkgmap row doing it behind the user's back. */
+     * declinable -- rather than a pkgmap row doing it behind the user's back.
+     */
     osr_sb_env(&sb, "OSR_PKG", "xbps");
     osr_sb_env(&sb, "OSR_DISTRO", "void");
     osr_sb_env(&sb, "OSR_ID_LIKE", "");
@@ -343,7 +357,7 @@ int main(void) {
      * installer logs its argv like every other manager stub here. */
     osr_sb_stub_body(&sb, "xbps-query", "exit 1\n");
     osr_sb_stub_body(&sb, "xbps-install",
-        "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     run_module("cpu-microcodes");
     ran("void-repo-nonfree",
         "cpu-microcodes: on Void the package layer enables the nonfree repo "
@@ -351,17 +365,16 @@ int main(void) {
     ran("intel-ucode",
         "cpu-microcodes: so the blob resolves to a package that exists");
     said("nonfree",
-        "cpu-microcodes: and the run says it turned a nonfree repo on");
+         "cpu-microcodes: and the run says it turned a nonfree repo on");
 
     osr_sb_env(&sb, "OSR_NONFREE", "0");
     run_module("cpu-microcodes");
-    did_not("void-repo-nonfree",
+    did_not(
+        "void-repo-nonfree",
         "cpu-microcodes: OSR_NONFREE=0 leaves the repo alone - one switch for "
         "every nonfree package, not a per-module knob");
-    did_not("intel-ucode",
-        "cpu-microcodes: and installs nothing out of it");
-    said("OSR_NONFREE=0",
-        "cpu-microcodes: declining is reported, not silent");
+    did_not("intel-ucode", "cpu-microcodes: and installs nothing out of it");
+    said("OSR_NONFREE=0", "cpu-microcodes: declining is reported, not silent");
     osr_sb_env(&sb, "OSR_NONFREE", "");
     osr_sb_rm(&sb, "bin/dracut");
     osr_sb_rm(&sb, "bin/xbps-install");
@@ -380,8 +393,8 @@ int main(void) {
      * ================================================================ */
     osr_sb_env_arch(&sb);
     osr_sb_stub_body(&sb, "pacman",
-        "[ \"$1\" = \"-Q\" ] && exit 1\n"
-        "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "[ \"$1\" = \"-Q\" ] && exit 1\n"
+                     "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_env(&sb, "OSR_DOTFILES", at("df"));
     osr_sb_env(&sb, "OSR_THEME", "nord");
     osr_sb_env(&sb, "OSR_THEME_DIR", at("themes/nord"));
@@ -404,31 +417,37 @@ int main(void) {
     {
         char *got = h_slurp(at("home/.config/fastfetch/config.jsonc"));
         osr_assert_eq("THEME OWNED\n", got,
-            "fastfetch: a file the theme ships itself wins outright");
+                      "fastfetch: a file the theme ships itself wins outright");
         free(got);
     }
 
     /* (b) no theme file: the template, rendered */
     osr_sb_rm(&sb, "themes/nord/config/fastfetch/config.jsonc");
     osr_sb_write(&sb, "df/fastfetch/config.jsonc.tmpl",
-        "bg={{background}} name={{THEME}}\n"
-        "missing={{nosuchkey}} wall={{WALLPAPER_PATH}}\n", 0644);
+                 "bg={{background}} name={{THEME}}\n"
+                 "missing={{nosuchkey}} wall={{WALLPAPER_PATH}}\n",
+                 0644);
     run_module("fastfetch");
     {
         char *got = h_slurp(at("home/.config/fastfetch/config.jsonc"));
-        osr_assert_true(strstr(got, "name=nord") != NULL,
+        osr_assert_true(
+            strstr(got, "name=nord") != NULL,
             "fastfetch: with no theme file the template is rendered");
-        osr_assert_true(strstr(got, "bg=#") != NULL,
+        osr_assert_true(
+            strstr(got, "bg=#") != NULL,
             "fastfetch: with the theme's own palette substituted in");
-        osr_assert_true(strstr(got, "missing={{nosuchkey}}") != NULL,
+        osr_assert_true(
+            strstr(got, "missing={{nosuchkey}}") != NULL,
             "fastfetch: a key the theme does not define is left VISIBLE, so "
             "the gap is obvious rather than a silently empty value (SS9)");
-        osr_assert_true(strstr(got, "wall={{WALLPAPER_PATH}}") != NULL,
+        osr_assert_true(
+            strstr(got, "wall={{WALLPAPER_PATH}}") != NULL,
             "fastfetch: {{WALLPAPER_PATH}} survives this pass -- it is "
             "resolved later, once the wallpaper has actually been installed");
         free(got);
     }
-    said("defines no nosuchkey",
+    said(
+        "defines no nosuchkey",
         "fastfetch: and the undefined key is warned about BY NAME -- even "
         "though it shares its line with the deferred {{WALLPAPER_PATH}}, which "
         "is skipped on its own rather than taking the whole line with it");
@@ -438,7 +457,8 @@ int main(void) {
     run_module("fastfetch");
     {
         char *got = h_slurp(at("home/.config/fastfetch/config.jsonc"));
-        osr_assert_eq("DOTFILES BASE\n", got,
+        osr_assert_eq(
+            "DOTFILES BASE\n", got,
             "fastfetch: with neither a theme file nor a template, the dotfiles "
             "base lands -- an app is never left with no config at all");
         free(got);
@@ -469,25 +489,27 @@ int main(void) {
         "of last resort");
     {
         char *rc = h_slurp(at("home/.config/xfce4/helpers.rc"));
-        osr_assert_true(strstr(rc, "TerminalEmulator=osr-term") != NULL,
+        osr_assert_true(
+            strstr(rc, "TerminalEmulator=osr-term") != NULL,
             "helpers: the terminal role resolves to the session's own launcher, "
             "so `exo-open --launch TerminalEmulator` opens the riced terminal");
         osr_assert_true(strstr(rc, "FileManager=Thunar") != NULL,
-            "helpers: and the file-manager role is set too");
+                        "helpers: and the file-manager role is set too");
         free(rc);
     }
     ran("tee ROOT/usr/share/xfce4/helpers/osr-term.desktop",
         "helpers: the system helper entry is written under the system helpers "
         "dir (/usr/share/xfce4/helpers unless the test aims it elsewhere)");
-    ran("sudo",
-        "helpers: escalating to do it -- unlike the file in $HOME");
-    did_not("sudo -u tester tee ROOT/usr/share/xfce4/helpers",
+    ran("sudo", "helpers: escalating to do it -- unlike the file in $HOME");
+    did_not(
+        "sudo -u tester tee ROOT/usr/share/xfce4/helpers",
         "helpers: and the system file is NOT written as the riced user, who "
         "has no business owning something under /usr/share");
     {
         char *entry = h_slurp(at("usr/share/xfce4/helpers/osr-term.desktop"));
-        osr_assert_true(entry != NULL &&
-                        strstr(entry, "X-XFCE-Category=TerminalEmulator") != NULL,
+        osr_assert_true(
+            entry != NULL
+                && strstr(entry, "X-XFCE-Category=TerminalEmulator") != NULL,
             "helpers: and the entry really lands, carrying the category that "
             "makes the id exo expands from helpers.rc resolvable at all");
         free(entry);
@@ -500,12 +522,14 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "module", "run", "helpers", (const char *)NULL);
     did_not("apt-get install", "helpers: a rerun installs nothing");
-    did_not("tee ROOT/usr/share/xfce4/helpers",
+    did_not(
+        "tee ROOT/usr/share/xfce4/helpers",
         "helpers: nor rewrites the system helper entry -- a seed is a seed on "
         "both sides of the privilege boundary (SS5)");
     {
         char *rc = h_slurp(at("home/.config/xfce4/helpers.rc"));
-        osr_assert_eq("TerminalEmulator=xterm\n", rc,
+        osr_assert_eq(
+            "TerminalEmulator=xterm\n", rc,
             "helpers: and leaves an edited helpers.rc exactly as the user left "
             "it -- that is the whole point of seeding rather than installing");
         free(rc);

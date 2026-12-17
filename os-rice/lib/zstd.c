@@ -32,7 +32,7 @@
 #define NO_PREFETCH 1
 #endif
 
-#include <limits.h>   /* PATH_MAX, before upstream reaches <stdlib.h> */
+#include <limits.h> /* PATH_MAX, before upstream reaches <stdlib.h> */
 
 #define ZSTD_IMPLEMENTATION
 #include "../thirdparty/zstd.h"

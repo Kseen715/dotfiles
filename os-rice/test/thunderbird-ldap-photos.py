@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """Exercise the LDAP photo reader with Node, including XPCOM's plain arrays."""
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
-
-module = Path(__file__).resolve().parents[1] / "modules/src/thunderbird-ldap-avatar.sys.mjs"
+module = (
+    Path(__file__).resolve().parents[1]
+    / "modules/src/thunderbird-ldap-avatar.sys.mjs"
+)
 reader = "\n".join(
-    line.removeprefix("export ") for line in module.read_text().splitlines()
+    line.removeprefix("export ")
+    for line in module.read_text().splitlines()
     if not line.startswith("import ")
 )
-test = """
+test = (
+    """
 const assert = require("node:assert/strict");
 Uint8Array.prototype.toBase64 ??= function () {
   return Buffer.from(this).toString("base64");
 };
-""" + reader + """
+"""
+    + reader
+    + """
 function readPhoto(attributes) {
   return readLdapPhoto(name => {
     if (!(name in attributes)) throw new Error("Missing LDAP attribute");
@@ -72,4 +78,5 @@ Promise.all([
   assert.equal(connections, 1);
 });
 """
+)
 subprocess.run(["node", "-"], input=test, text=True, check=True)

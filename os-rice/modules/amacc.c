@@ -30,9 +30,7 @@
 int osrm_amacc(void) {
     static const char *const pkgs[] = { "build", "git", "arm-cross", NULL };
     static const OsrCcSource amacc = {
-        "amacc",
-        "https://github.com/jserv/amacc",
-        pkgs,
+        "amacc", "https://github.com/jserv/amacc", pkgs,
         "make\n"
         "if ./amacc tests/hello.c >/dev/null 2>&1; then\n"
         "    printf '#!/bin/sh\\nexec \"%s/amacc\" \"$@\"\\n' \"$SRC\" > \"$PREFIX/bin/amacc\"\n"

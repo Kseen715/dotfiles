@@ -1,14 +1,15 @@
 /* modules/btop.c -- btop resource monitor + dotfiles config. ONE copy, POSIX,
  * distro-agnostic (was linux-debian/modules/btop.sh). Native on every target
- * except Debian 11 (bullseye), which gets the upstream static binary via a facet
- * row in apt.map. Config is split by ownership (§5), same shape as foot/ghostty:
+ * except Debian 11 (bullseye), which gets the upstream static binary via a
+ * facet row in apt.map. Config is split by ownership (§5), same shape as
+ * foot/ghostty:
  *
- * btop.conf    dotfiles-owned (10-layer) — overwritten on update
- * btop.theme   rice-owned palette (90-layer) — swapped on rice switch (§6),
+ * btop.conf    dotfiles-owned (10-layer) - overwritten on update
+ * btop.theme   rice-owned palette (90-layer) - swapped on rice switch (§6),
  * falling back to the dotfiles default when a rice ships none
  *
  * btop.conf carries `color_theme = "rice"`, which btop resolves to the theme
- * named rice.theme in ~/.config/btop/themes — so the palette layer swaps
+ * named rice.theme in ~/.config/btop/themes - so the palette layer swaps
  * independently of the base config.
  * Palette (rice-owned theme, swapped on switch §6). Rice override wins; the
  * dotfiles default covers a rice that ships no palette. In --module mode
@@ -47,16 +48,19 @@ int osrm_btop(void) {
 
     str_initv(&src, &dst, (Str *)NULL);
     str_addzz(&src, osr_mod_dotfiles(), "/btop/btop.conf", (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/btop/btop.conf", (const char *)NULL);
+    str_addzz(&dst, osr_mod_home(), "/.config/btop/btop.conf",
+              (const char *)NULL);
     if (file_exists(str_text(&src)))
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
 
     /* One theme file under a fixed name, so btop.conf can point at it without
      * knowing which theme is current. The theme's own version wins; the
      * dotfiles one is the fallback for a theme that ships none. */
-    str_setz(&dst, osr_mod_home(), "/.config/btop/themes/rice.theme", (const char *)NULL);
+    str_setz(&dst, osr_mod_home(), "/.config/btop/themes/rice.theme",
+             (const char *)NULL);
     if (!osr_install_theme_layer("btop", "btop.theme", str_text(&dst))) {
-        str_setz(&src, osr_mod_dotfiles(), "/btop/btop.theme", (const char *)NULL);
+        str_setz(&src, osr_mod_dotfiles(), "/btop/btop.theme",
+                 (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }

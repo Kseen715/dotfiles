@@ -64,10 +64,10 @@ void str_addzz(Str *s, const char *first, ...);
 /* str_reset -- empty the buffer, keeping the allocation. */
 void str_reset(Str *s);
 void str_free(Str *s);
-/* str_initv / str_freev -- init or free several buffers at once, NULL-terminated:
- *   str_initv(&src, &dst, (Str *)NULL);
- * A function that composes four paths opened with four lines that said nothing
- * and closed with four more; this is the same statement, once. */
+/* str_initv / str_freev -- init or free several buffers at once,
+ * NULL-terminated: str_initv(&src, &dst, (Str *)NULL); A function that composes
+ * four paths opened with four lines that said nothing and closed with four
+ * more; this is the same statement, once. */
 void str_initv(Str *first, ...);
 void str_freev(Str *first, ...);
 /* str_text -- the bytes, never NULL (an untouched Str reads as ""). */
@@ -258,7 +258,7 @@ int osr_absolute_dir(const char *dir, char *out, unsigned long out_sz);
  * newline is still a line, to sed, to grep, and here. */
 typedef struct {
     const char *start;
-    size_t len;      /* without the newline */
+    size_t len; /* without the newline */
     int had_newline;
 } Line;
 int next_line(const char *buf, size_t buf_len, size_t *pos, Line *out);
@@ -291,7 +291,8 @@ int is_space(char c);
  * no matter which half of the tree composed it. */
 int osr_copy_bounded(char *dst, unsigned long dst_sz, const char *src);
 int osr_append_bounded(char *dst, unsigned long dst_sz, const char *suffix);
-int osr_path_join(char *out, unsigned long out_sz, const char *a, const char *b);
+int osr_path_join(char *out, unsigned long out_sz, const char *a,
+                  const char *b);
 /* osr_dirname -- the directory holding path, "." when it has none. Both
  * separators are honoured: argv[0] on Windows carries whichever was typed. */
 void osr_dirname(const char *path, char *out, unsigned long out_sz);

@@ -13,6 +13,10 @@ the vendored version stays a re-run of this script instead of a merge. Bump
 the version in PROLOGUE and in the YAML_VERSION_* defines below when you do.
 """
 
+import os
+import re
+import sys
+
 PROLOGUE = """/*
  * yaml.h -- LibYAML 0.2.5, amalgamated into one C89 header for os-rice.
  *
@@ -84,57 +88,75 @@ PROLOGUE = """/*
  * SOFTWARE.
  */
 """
-import re, sys, os
-src = sys.argv[1]           # unpacked yaml-0.2.5 dir
+
+src = sys.argv[1]  # unpacked yaml-0.2.5 dir
 out = sys.argv[2]
 
-def read(p):
-    return open(os.path.join(src, p), encoding='utf-8').read()
 
-drop = re.compile(r'^\s*#\s*include\s*[<"](yaml\.h|yaml_private\.h|config\.h)[>"]\s*$')
+def read(p):
+    return open(os.path.join(src, p), encoding="utf-8").read()
+
+
+drop = re.compile(
+    r'^\s*#\s*include\s*[<"](yaml\.h|yaml_private\.h|config\.h)[>"]\s*$'
+)
+
+
 def strip_includes(text):
     lines = []
     skip_cfg = 0
-    for ln in text.split('\n'):
-        if ln.strip() == '#if HAVE_CONFIG_H':
-            skip_cfg = 1; continue
-        if skip_cfg and ln.strip() == '#endif':
-            skip_cfg = 0; continue
+    for ln in text.split("\n"):
+        if ln.strip() == "#if HAVE_CONFIG_H":
+            skip_cfg = 1
+            continue
+        if skip_cfg and ln.strip() == "#endif":
+            skip_cfg = 0
+            continue
         if skip_cfg and drop.match(ln):
             continue
         if drop.match(ln):
             continue
         lines.append(ln)
-    return '\n'.join(lines)
+    return "\n".join(lines)
 
-pub = read('include/yaml.h')
+
+pub = read("include/yaml.h")
 # single-header vendoring is always a static link; never dllimport
-pub = pub.replace('#ifndef YAML_H\n#define YAML_H\n',
-                  '#ifndef YAML_H\n#define YAML_H\n\n'
-                  '#ifndef YAML_DECLARE_STATIC\n#define YAML_DECLARE_STATIC 1\n#endif\n')
+pub = pub.replace(
+    "#ifndef YAML_H\n#define YAML_H\n",
+    "#ifndef YAML_H\n#define YAML_H\n\n"
+    "#ifndef YAML_DECLARE_STATIC\n#define YAML_DECLARE_STATIC 1\n#endif\n",
+)
 
-parts = [PROLOGUE, pub.rstrip(), '', '#ifdef YAML_IMPLEMENTATION', '',
-         '/* Upstream writes its PUT()/PUT_BREAK() macros as comma expressions whose',
-         ' * result is discarded, which -Wall -Wextra (this tree builds with both)',
-         ' * reports as -Wunused-value. It is upstream style, not a defect, and the',
-         ' * warnings would otherwise land on every build of every unit including this',
-         ' * header. */',
-         '#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))',
-         '#pragma GCC diagnostic push',
-         '#pragma GCC diagnostic ignored "-Wunused-value"',
-         '#endif',
-         '',
-         '#ifndef YAML_VERSION_STRING',
-         '#define YAML_VERSION_MAJOR 0',
-         '#define YAML_VERSION_MINOR 2',
-         '#define YAML_VERSION_PATCH 5',
-         '#define YAML_VERSION_STRING "0.2.5"',
-         '#endif', '']
+parts = [
+    PROLOGUE,
+    pub.rstrip(),
+    "",
+    "#ifdef YAML_IMPLEMENTATION",
+    "",
+    "/* Upstream writes its PUT()/PUT_BREAK() macros as comma expressions whose",
+    " * result is discarded, which -Wall -Wextra (this tree builds with both)",
+    " * reports as -Wunused-value. It is upstream style, not a defect, and the",
+    " * warnings would otherwise land on every build of every unit including this",
+    " * header. */",
+    "#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))",
+    "#pragma GCC diagnostic push",
+    '#pragma GCC diagnostic ignored "-Wunused-value"',
+    "#endif",
+    "",
+    "#ifndef YAML_VERSION_STRING",
+    "#define YAML_VERSION_MAJOR 0",
+    "#define YAML_VERSION_MINOR 2",
+    "#define YAML_VERSION_PATCH 5",
+    '#define YAML_VERSION_STRING "0.2.5"',
+    "#endif",
+    "",
+]
 
 # strdup() is POSIX, not ANSI C: under -std=c89 -pedantic it is not declared,
 # so the call would be an implicit int-returning function and the returned
 # pointer would be truncated on LP64. Same allocation, spelled portably.
-STRDUP_OLD = '    return (yaml_char_t *)strdup((char *)str);'
+STRDUP_OLD = "    return (yaml_char_t *)strdup((char *)str);"
 STRDUP_NEW = """    {
         size_t size = strlen((char *)str) + 1;
         yaml_char_t *copy = (yaml_char_t *)yaml_malloc(size);
@@ -144,16 +166,28 @@ STRDUP_NEW = """    {
         return copy;
     }"""
 
-for f in ['src/yaml_private.h', 'src/api.c', 'src/reader.c', 'src/scanner.c',
-          'src/parser.c', 'src/loader.c', 'src/writer.c', 'src/emitter.c',
-          'src/dumper.c']:
-    parts.append('/* ==== %s ==== */' % os.path.basename(f))
-    parts.append(strip_includes(read(f)).replace(STRDUP_OLD, STRDUP_NEW).rstrip())
-    parts.append('')
+for f in [
+    "src/yaml_private.h",
+    "src/api.c",
+    "src/reader.c",
+    "src/scanner.c",
+    "src/parser.c",
+    "src/loader.c",
+    "src/writer.c",
+    "src/emitter.c",
+    "src/dumper.c",
+]:
+    parts.append("/* ==== %s ==== */" % os.path.basename(f))
+    parts.append(
+        strip_includes(read(f)).replace(STRDUP_OLD, STRDUP_NEW).rstrip()
+    )
+    parts.append("")
 
-parts.append('#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))')
-parts.append('#pragma GCC diagnostic pop')
-parts.append('#endif')
-parts.append('')
-parts.append('#endif /* YAML_IMPLEMENTATION */')
-open(out, 'w', encoding='utf-8').write('\n'.join(parts) + '\n')
+parts.append(
+    "#if defined(__GNUC__) && (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 6))"
+)
+parts.append("#pragma GCC diagnostic pop")
+parts.append("#endif")
+parts.append("")
+parts.append("#endif /* YAML_IMPLEMENTATION */")
+open(out, "w", encoding="utf-8").write("\n".join(parts) + "\n")

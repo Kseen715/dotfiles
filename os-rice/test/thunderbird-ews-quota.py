@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """Exercise the Exchange quota bar's EWS parsing and display logic with Node."""
 
-from pathlib import Path
 import json
 import subprocess
+from pathlib import Path
 
-
-addon = Path(__file__).resolve().parents[2] / "config/thunderbird/ews-quota/implementation.js"
-test = """
+addon = (
+    Path(__file__).resolve().parents[2]
+    / "config/thunderbird/ews-quota/implementation.js"
+)
+test = (
+    """
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 // Any Gecko module member: callable, constructible, extendable.
 const Stub = new Proxy(function () {}, { get: (f, key) => key == "prototype" ? f.prototype : Stub });
 const stubs = new Proxy({}, { get: () => Stub });
 const context = { ChromeUtils: { importESModule: () => stubs }, Ci: {} };
-vm.runInNewContext(""" + json.dumps(addon.read_text()) + """, context);
+vm.runInNewContext("""
+    + json.dumps(addon.read_text())
+    + """, context);
 const { usageBytes, quotaLimits, describe } = context;
 
 const folder = size =>
@@ -54,4 +59,5 @@ assert.equal(view.level, "critical");
 assert.equal(view.value, view.max);
 assert.equal(describe(GiB, null).label, "1 GB used");
 """
+)
 subprocess.run(["node", "-"], input=test, text=True, check=True)

@@ -48,10 +48,10 @@
  * the table looks complete.
  */
 typedef enum {
-    UV_CORE = 0,   /* the cores themselves; per-core where the hardware allows */
-    UV_CACHE,      /* L3 / ring. Intel ties this to the core rail on most parts */
-    UV_GPU,        /* integrated graphics */
-    UV_UNCORE,     /* system agent / uncore */
+    UV_CORE = 0, /* the cores themselves; per-core where the hardware allows */
+    UV_CACHE,    /* L3 / ring. Intel ties this to the core rail on most parts */
+    UV_GPU,      /* integrated graphics */
+    UV_UNCORE,   /* system agent / uncore */
     UV_DOMAIN_MAX
 } UvDomain;
 
@@ -68,8 +68,8 @@ UvDomain uv_domain_parse(const char *name);
  * hardware that only accepts writes (Granite Ridge), and the engine must tell
  * that apart from a read that failed.
  */
-#define UV_OK       1
-#define UV_ERR      0
+#define UV_OK      1
+#define UV_ERR     0
 #define UV_ENOREAD (-1)
 
 /* --- capabilities --------------------------------------------------------- */
@@ -77,17 +77,19 @@ UvDomain uv_domain_parse(const char *name);
 #define UV_DETAIL_MAX 256
 
 typedef struct {
-    const char *backend;            /* "amd-smu" | "intel-msr" | ... */
-    char detail[UV_DETAIL_MAX];     /* one line: codename, SMU version, or why not */
+    const char *backend; /* "amd-smu" | "intel-msr" | ... */
+    char
+        detail[UV_DETAIL_MAX]; /* one line: codename, SMU version, or why not */
 
-    int present[UV_DOMAIN_MAX];     /* the hardware has this plane */
-    int readable[UV_DOMAIN_MAX];    /* ...and we can read its current offset */
-    int writable[UV_DOMAIN_MAX];    /* ...and we can actually change it */
-    int count[UV_DOMAIN_MAX];       /* addressable units (cores for UV_CORE, else 1) */
+    int present[UV_DOMAIN_MAX];  /* the hardware has this plane */
+    int readable[UV_DOMAIN_MAX]; /* ...and we can read its current offset */
+    int writable[UV_DOMAIN_MAX]; /* ...and we can actually change it */
+    int count[UV_DOMAIN_MAX]; /* addressable units (cores for UV_CORE, else 1)
+                               */
 
-    int min_mv;                     /* most negative offset the backend accepts */
-    int max_mv;                     /* most positive (overvolting is refused above 0) */
-    int step_mv;                    /* the search's coarse step for this hardware */
+    int min_mv;  /* most negative offset the backend accepts */
+    int max_mv;  /* most positive (overvolting is refused above 0) */
+    int step_mv; /* the search's coarse step for this hardware */
 
     /* 1 when a power cycle restores stock by itself -- true for every mailbox
      * backend, false for arm_dt, and the difference decides how much the

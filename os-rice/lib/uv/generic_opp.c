@@ -55,9 +55,7 @@ static void row(Str *out, const char *label, const char *value) {
 }
 
 /* cont -- a continuation line under the previous row's value column. */
-static void cont(Str *out, const char *value) {
-    row(out, "", value);
-}
+static void cont(Str *out, const char *value) { row(out, "", value); }
 
 /* --- the individual probes ------------------------------------------------ */
 
@@ -88,9 +86,11 @@ static int cpu_identity(Str *out, Str *vendor_out) {
         val = colon + 1;
         while (val < ln.start + ln.len && is_space(*val)) val++;
 
-        if (model.len == 0 && klen == 10 && memcmp(ln.start, "model name", 10) == 0) {
+        if (model.len == 0 && klen == 10
+            && memcmp(ln.start, "model name", 10) == 0) {
             str_add(&model, val, (size_t)(ln.start + ln.len - val));
-        } else if (vendor.len == 0 && klen == 9 && memcmp(ln.start, "vendor_id", 9) == 0) {
+        } else if (vendor.len == 0 && klen == 9
+                   && memcmp(ln.start, "vendor_id", 9) == 0) {
             str_add(&vendor, val, (size_t)(ln.start + ln.len - val));
         }
         if (model.len > 0 && vendor.len > 0) break;
@@ -151,7 +151,8 @@ static int probe_cpufreq(Str *report, Str *driver_out) {
 
     d = opendir(base);
     if (!d) {
-        row(report, "cpufreq", "no /sys/devices/system/cpu/cpufreq (no scaling driver)");
+        row(report, "cpufreq",
+            "no /sys/devices/system/cpu/cpufreq (no scaling driver)");
         return 0;
     }
     str_initv(&path, &val, &line, (Str *)NULL);
@@ -171,9 +172,11 @@ static int probe_cpufreq(Str *report, Str *driver_out) {
             str_addz(&line, "driver=?");
         }
 
-        str_setz(&path, base, e->d_name, "/cpuinfo_min_freq", (const char *)NULL);
+        str_setz(&path, base, e->d_name, "/cpuinfo_min_freq",
+                 (const char *)NULL);
         if (osr_read_long(str_text(&path), &lo)) {
-            str_setz(&path, base, e->d_name, "/cpuinfo_max_freq", (const char *)NULL);
+            str_setz(&path, base, e->d_name, "/cpuinfo_max_freq",
+                     (const char *)NULL);
             if (osr_read_long(str_text(&path), &hi)) {
                 str_addz(&line, ", ");
                 str_addl(&line, lo / 1000);
@@ -183,7 +186,8 @@ static int probe_cpufreq(Str *report, Str *driver_out) {
             }
         }
 
-        str_setz(&path, base, e->d_name, "/scaling_governor", (const char *)NULL);
+        str_setz(&path, base, e->d_name, "/scaling_governor",
+                 (const char *)NULL);
         str_reset(&val);
         if (osr_read_trim(&val, str_text(&path))) {
             str_addzz(&line, ", governor=", str_text(&val), (const char *)NULL);
@@ -214,14 +218,16 @@ static int probe_opp(Str *report) {
     int count = 0;
 
     if (!dir_exists("/sys/kernel/debug")) {
-        row(report, "opp table", "debugfs not mounted - cannot enumerate operating points");
+        row(report, "opp table",
+            "debugfs not mounted - cannot enumerate operating points");
         return 0;
     }
     d = opendir(base);
     if (!d) {
         row(report, "opp table",
-            geteuid() == 0 ? "no /sys/kernel/debug/opp (kernel has no OPP tables)"
-                           : "not readable as this user - re-run probe as root to see it");
+            geteuid() == 0
+                ? "no /sys/kernel/debug/opp (kernel has no OPP tables)"
+                : "not readable as this user - re-run probe as root to see it");
         return 0;
     }
     str_init(&line);
@@ -243,10 +249,8 @@ static int probe_opp(Str *report) {
  * matter, so the report leads with the likely ones and counts the rest.
  * Heuristic on purpose, and labelled as such in the output. */
 static int rail_is_cpuish(const char *name) {
-    return strstr(name, "cpu") != NULL
-        || strstr(name, "core") != NULL
-        || strstr(name, "vdd") != NULL
-        || strstr(name, "vdec") != NULL;
+    return strstr(name, "cpu") != NULL || strstr(name, "core") != NULL
+           || strstr(name, "vdd") != NULL || strstr(name, "vdec") != NULL;
 }
 
 /* probe_regulators -- the voltage rails, their current value and the range the
@@ -262,7 +266,8 @@ static int probe_regulators(Str *report) {
 
     d = opendir(base);
     if (!d) {
-        row(report, "regulators", "no /sys/class/regulator (no software-visible rails)");
+        row(report, "regulators",
+            "no /sys/class/regulator (no software-visible rails)");
         return 0;
     }
     str_initv(&path, &name, &line, (Str *)NULL);
@@ -289,7 +294,8 @@ static int probe_regulators(Str *report) {
         }
         str_setz(&path, base, e->d_name, "/min_microvolts", (const char *)NULL);
         if (osr_read_long(str_text(&path), &lo)) {
-            str_setz(&path, base, e->d_name, "/max_microvolts", (const char *)NULL);
+            str_setz(&path, base, e->d_name, "/max_microvolts",
+                     (const char *)NULL);
             if (osr_read_long(str_text(&path), &hi)) {
                 str_addz(&line, ", hardware range ");
                 str_addl(&line, lo / 1000);
@@ -314,7 +320,9 @@ static int probe_regulators(Str *report) {
         str_reset(&line);
         str_addz(&line, "(+ ");
         str_addl(&line, others);
-        str_addz(&line, " other rails not shown; names above are matched by heuristic)");
+        str_addz(
+            &line,
+            " other rails not shown; names above are matched by heuristic)");
         cont(report, str_text(&line));
     }
 
@@ -328,11 +336,8 @@ static int probe_regulators(Str *report) {
  * somewhere to put the answer". */
 static int probe_bootcfg(Str *report) {
     static const char *const candidates[] = {
-        "/boot/armbianEnv.txt",
-        "/boot/firmware/config.txt",
-        "/boot/config.txt",
-        "/boot/extlinux/extlinux.conf",
-        "/boot/firmware/extlinux/extlinux.conf"
+        "/boot/armbianEnv.txt", "/boot/firmware/config.txt", "/boot/config.txt",
+        "/boot/extlinux/extlinux.conf", "/boot/firmware/extlinux/extlinux.conf"
     };
     size_t i;
     int found = 0;
@@ -342,7 +347,9 @@ static int probe_bootcfg(Str *report) {
             found++;
         }
     }
-    if (found == 0) row(report, "boot config", "none found - no place to register a DT overlay");
+    if (found == 0)
+        row(report, "boot config",
+            "none found - no place to register a DT overlay");
     return found;
 }
 
@@ -355,7 +362,8 @@ static int generic_probe(UvCaps *caps, Str *report) {
     caps->backend = "generic-opp";
     /* Everything stays at uv_caps_init's zeroes: no plane is writable, which
      * is the entire point of this backend. */
-    strcpy(caps->detail, "read-only: no voltage-control interface on this machine");
+    strcpy(caps->detail,
+           "read-only: no voltage-control interface on this machine");
 
     str_initv(&id, &driver, &vendor, (Str *)NULL);
 
@@ -379,28 +387,41 @@ static int generic_probe(UvCaps *caps, Str *report) {
     str_addz(report, "\n");
     row(report, "verdict", "no writable voltage plane - nothing to tune here");
     if (dt && (have_opp || have_rails)) {
-        cont(report, "This SoC keeps its voltages in the device-tree OPP table.");
-        cont(report, "Neither the regulator sysfs nor the OPP debugfs is writable");
-        cont(report, "by design, so changing them means rebuilding the DT overlay");
+        cont(report,
+             "This SoC keeps its voltages in the device-tree OPP table.");
+        cont(report,
+             "Neither the regulator sysfs nor the OPP debugfs is writable");
+        cont(report,
+             "by design, so changing them means rebuilding the DT overlay");
         cont(report, "consumed at boot - one reboot per step, and a bad value");
-        cont(report, "survives the reboot. That is `osr undervolt` step 7 and is");
+        cont(report,
+             "survives the reboot. That is `osr undervolt` step 7 and is");
         cont(report, "not wired up yet.");
     } else if (strcmp(str_text(&vendor), "AuthenticAMD") == 0) {
-        cont(report, "The AMD backend did not claim this machine. On real Ryzen");
-        cont(report, "hardware that nearly always means the ryzen_smu driver is");
+        cont(report,
+             "The AMD backend did not claim this machine. On real Ryzen");
+        cont(report,
+             "hardware that nearly always means the ryzen_smu driver is");
         cont(report, "not loaded - Curve Optimizer is reached through it, and");
-        cont(report, "there is no other userspace path. Install it (`osr module");
+        cont(report,
+             "there is no other userspace path. Install it (`osr module");
         cont(report, "undervolt`), `modprobe ryzen_smu`, and probe again.");
-        cont(report, "Inside a VM it means the host never passed the SMU through,");
+        cont(report,
+             "Inside a VM it means the host never passed the SMU through,");
         cont(report, "and no driver will change that.");
     } else if (strcmp(str_text(&vendor), "GenuineIntel") == 0) {
-        cont(report, "The Intel backend did not claim this machine: MSR 0x150 is");
-        cont(report, "absent, the msr module is not loaded, or firmware has set");
-        cont(report, "the overclocking-lock bit. That last one is the common case");
-        cont(report, "on anything sold after the 2019 Plundervolt mitigation and");
+        cont(report,
+             "The Intel backend did not claim this machine: MSR 0x150 is");
+        cont(report,
+             "absent, the msr module is not loaded, or firmware has set");
+        cont(report,
+             "the overclocking-lock bit. That last one is the common case");
+        cont(report,
+             "on anything sold after the 2019 Plundervolt mitigation and");
         cont(report, "is not something software can undo.");
     } else {
-        cont(report, "No vendor mailbox answered and there is no device tree, so");
+        cont(report,
+             "No vendor mailbox answered and there is no device tree, so");
         cont(report, "voltage here is firmware's business.");
     }
 
@@ -430,10 +451,6 @@ static int generic_reset(void) {
     return UV_OK;
 }
 
-const UvBackend uv_backend_generic_opp = {
-    "generic-opp",
-    generic_probe,
-    generic_read,
-    generic_write,
-    generic_reset
-};
+const UvBackend uv_backend_generic_opp = { "generic-opp", generic_probe,
+                                           generic_read, generic_write,
+                                           generic_reset };

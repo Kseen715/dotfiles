@@ -1,5 +1,5 @@
 #!/bin/sh
-# os-rice — single shared installer.  Usage: install.sh [options] <rice>
+# os-rice - single shared installer.  Usage: install.sh [options] <rice>
 #
 #   install.sh gruvbox                 rice OSR_USER (auto-resolved)
 #   install.sh --user alice gruvbox    rice a specific user (user-for-user, §8)

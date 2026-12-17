@@ -10,7 +10,7 @@
  * modules/helpers.c (a C module) - list it in the rice, not here: it is not
  * Thunar-specific, every exo-using app resolves the same roles through it.
  * Thunar reads GTK settings, so its theming comes from modules/theming.sh. It
- * does need a running daemon for the file picker to be fast — the i3 config
+ * does need a running daemon for the file picker to be fast - the i3 config
  * execs `thunar --daemon`.
  *
  * Was modules/thunar.sh; what it must do is stated in the C tests
@@ -22,9 +22,11 @@
 #include <stddef.h>
 
 int osrm_thunar(void) {
-    static const char *const pkgs[] = {
-        "thunar", "thunar-volman", "thunar-archive-plugin",
-        "thunar-media-tags-plugin", "tumbler", NULL
-    };
+    static const char *const pkgs[] = { "thunar",
+                                        "thunar-volman",
+                                        "thunar-archive-plugin",
+                                        "thunar-media-tags-plugin",
+                                        "tumbler",
+                                        NULL };
     return osr_pkg_install_step("Installing Thunar", pkgs);
 }

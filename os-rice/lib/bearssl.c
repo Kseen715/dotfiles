@@ -1,4 +1,5 @@
-/* lib/bearssl.c -- the one translation unit that carries the vendored TLS stack.
+/* lib/bearssl.c -- the one translation unit that carries the vendored TLS
+ * stack.
  *
  * thirdparty/bearssl.h is a single-header library in thirdparty/yaml.h's
  * style: including it plainly declares the API, and exactly one file in the

@@ -30,7 +30,8 @@ import re
 # include at all and the dependency is silently left unexpanded.
 LOCAL_INCLUDE = re.compile(
     r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"[ \t]*(?:/\*.*?\*/|//[^\n]*)?[ \t]*$',
-    re.M)
+    re.M,
+)
 
 
 class Expander(object):
@@ -58,9 +59,9 @@ class Expander(object):
 
     def __init__(self, roots, skip=(), repeat=()):
         self.roots = list(roots)
-        self.skip = set(skip)      # local headers to drop rather than expand
+        self.skip = set(skip)  # local headers to drop rather than expand
         self.repeat = set(repeat)  # local headers expanded at every include
-        self.seen = set()          # resolved paths already emitted
+        self.seen = set()  # resolved paths already emitted
 
     def find(self, name, relative_to):
         for base in [os.path.dirname(relative_to)] + self.roots:
@@ -74,7 +75,7 @@ class Expander(object):
         path = os.path.normpath(path)
         if os.path.basename(path) not in self.repeat:
             if path in self.seen:
-                return ''
+                return ""
             self.seen.add(path)
         text = read_text(path)
         if clean is not None:
@@ -83,7 +84,7 @@ class Expander(object):
         def swap(m):
             name = m.group(1)
             if os.path.basename(name) in self.skip:
-                return ''
+                return ""
             target = self.find(name, path)
             if target is None:
                 # Not ours to resolve -- leave it for the compiler to fail on
@@ -91,8 +92,8 @@ class Expander(object):
                 return m.group(0)
             body = self.expand(target, clean)
             if not body.strip():
-                return ''
-            return '/* ==== %s ==== */\n%s' % (name, body.strip())
+                return ""
+            return "/* ==== %s ==== */\n%s" % (name, body.strip())
 
         return LOCAL_INCLUDE.sub(swap, text)
 
@@ -101,14 +102,17 @@ class Expander(object):
 # C89 rewrites
 # ---------------------------------------------------------------------------
 
-LINE_COMMENT = re.compile(r'''
+LINE_COMMENT = re.compile(
+    r"""
     (                                   # 1: things a // may hide inside
         "(?:\\.|[^"\\])*"               #    string literal
       | '(?:\\.|[^'\\])*'               #    character constant
       | /\*.*?\*/                       #    block comment
     )
   | //([^\n]*)                          # 2: the line comment itself
-''', re.S | re.X)
+""",
+    re.S | re.X,
+)
 
 
 def rewrite_line_comments(text):
@@ -125,10 +129,12 @@ def rewrite_line_comments(text):
     those are spelled `*\\/`; upstream has none today, but a release that grows
     one should not miscompile silently.
     """
+
     def swap(m):
         if m.group(1) is not None:
             return m.group(1)
-        return '/*%s */' % m.group(2).replace('*/', '*\\/')
+        return "/*%s */" % m.group(2).replace("*/", "*\\/")
+
     return LINE_COMMENT.sub(swap, text)
 
 
@@ -143,7 +149,7 @@ def has_line_comment(text):
     return any(m.group(2) is not None for m in LINE_COMMENT.finditer(text))
 
 
-BARE_INLINE = re.compile(r'(?<![\w$])inline\b')
+BARE_INLINE = re.compile(r"(?<![\w$])inline\b")
 
 
 def has_bare_inline(text):
@@ -164,15 +170,19 @@ def has_bare_inline(text):
     # nothing textual can see that. What this catches is `inline` in code,
     # which is always live. A live macro fallback is caught by the thing that
     # catches everything else: compiling the generated header at -std=c89.
-    text = re.sub(r'^[ \t]*#.*$', '', text, flags=re.M)
+    text = re.sub(r"^[ \t]*#.*$", "", text, flags=re.M)
     return BARE_INLINE.search(text) is not None
 
 
 def strip_comments_and_strings(text):
-    return LINE_COMMENT.sub(lambda m: '' if m.group(1) is not None else '', text)
+    return LINE_COMMENT.sub(
+        lambda m: "" if m.group(1) is not None else "", text
+    )
 
 
-STATIC_INLINE = re.compile(r'^(\s*(?:#\s*define\s+\w+\s+)?static)\s+inline\b', re.M)
+STATIC_INLINE = re.compile(
+    r"^(\s*(?:#\s*define\s+\w+\s+)?static)\s+inline\b", re.M
+)
 
 
 def rewrite_static_inline(text):
@@ -185,21 +195,25 @@ def rewrite_static_inline(text):
     still has to parse. Dropping the keyword loses an optimiser hint in a
     branch nothing compiles. Same rewrite amalgamate_bearssl.py makes.
     """
-    return STATIC_INLINE.sub(r'\1', text)
+    return STATIC_INLINE.sub(r"\1", text)
 
 
 def strip_pragma_once(text):
-    return re.sub(r'^[ \t]*#[ \t]*pragma[ \t]+once[ \t]*\r?\n', '', text, flags=re.M)
+    return re.sub(
+        r"^[ \t]*#[ \t]*pragma[ \t]+once[ \t]*\r?\n", "", text, flags=re.M
+    )
 
 
 # ---------------------------------------------------------------------------
 # per-file scope: statics and macros
 # ---------------------------------------------------------------------------
 
-STATIC_DECL = re.compile(r'^static\b[^;{=]*?([A-Za-z_]\w*)\s*[\(\[=;]', re.M)
-MACRO_DEF = re.compile(r'^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)', re.M)
+STATIC_DECL = re.compile(r"^static\b[^;{=]*?([A-Za-z_]\w*)\s*[\(\[=;]", re.M)
+MACRO_DEF = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)", re.M)
 GLOBAL_DEF = re.compile(
-    r'^(?!static\b)(?!typedef\b)[A-Za-z_][A-Za-z0-9_ \t*]*?\b([A-Za-z_]\w*)\s*\(', re.M)
+    r"^(?!static\b)(?!typedef\b)[A-Za-z_][A-Za-z0-9_ \t*]*?\b([A-Za-z_]\w*)\s*\(",
+    re.M,
+)
 
 
 def static_collisions(bodies):
@@ -234,24 +248,38 @@ def static_collisions(bodies):
     for f in sorted(declared):
         local = sorted(declared[f] & dup)
         for name in local:
-            assert not re.search(r'(?:\.|->)\s*' + name + r'\b', bodies[f]), \
-                'cannot rename %s: used as a struct member in %s' % (name, f)
-            assert not re.search(r'\b(?:struct|union|enum)\s+' + name + r'\b', bodies[f]), \
-                'cannot rename %s: used as a tag in %s' % (name, f)
+            assert not re.search(r"(?:\.|->)\s*" + name + r"\b", bodies[f]), (
+                "cannot rename %s: used as a struct member in %s" % (name, f)
+            )
+            assert not re.search(
+                r"\b(?:struct|union|enum)\s+" + name + r"\b", bodies[f]
+            ), "cannot rename %s: used as a tag in %s" % (name, f)
         per_file[f] = local
     return per_file
 
 
 def stem_of(path):
-    return re.sub(r'\W', '_', os.path.splitext(os.path.basename(path))[0])
+    return re.sub(r"\W", "_", os.path.splitext(os.path.basename(path))[0])
 
 
 # ---------------------------------------------------------------------------
 # assembly
 # ---------------------------------------------------------------------------
 
-def build(prologue, macro, headers, sources, roots, skip=(), repeat=(),
-          clean=None, prefix='amalg', extra_decls='', extra_impl=''):
+
+def build(
+    prologue,
+    macro,
+    headers,
+    sources,
+    roots,
+    skip=(),
+    repeat=(),
+    clean=None,
+    prefix="amalg",
+    extra_decls="",
+    extra_impl="",
+):
     """Fold one upstream library into a single-header string.
 
     prologue    the /* ... */ banner, written by the calling script
@@ -264,6 +292,7 @@ def build(prologue, macro, headers, sources, roots, skip=(), repeat=(),
     clean       optional (text, path) -> text, run before anything else
     prefix      symbol prefix for renamed colliding statics
     """
+
     def prepare(text, path):
         text = strip_pragma_once(text)
         text = rewrite_line_comments(text)
@@ -278,7 +307,7 @@ def build(prologue, macro, headers, sources, roots, skip=(), repeat=(),
     for h in headers:
         body = ex.expand(h, prepare).strip()
         if body:
-            head_parts.append('/* ==== %s ==== */\n%s' % (rel(h, roots), body))
+            head_parts.append("/* ==== %s ==== */\n%s" % (rel(h, roots), body))
 
     bodies, own, order = {}, {}, []
     for s in sources:
@@ -294,7 +323,7 @@ def build(prologue, macro, headers, sources, roots, skip=(), repeat=(),
             # that), so it can neither collide nor need its scope restored --
             # and undefining it here would take it away from every later file,
             # which is how 7zTypes.h's UNUSED_VAR went missing.
-            own[s] = LOCAL_INCLUDE.sub('', prepare(read_text(s), s))
+            own[s] = LOCAL_INCLUDE.sub("", prepare(read_text(s), s))
             order.append(s)
 
     renames = static_collisions(own)
@@ -302,36 +331,42 @@ def build(prologue, macro, headers, sources, roots, skip=(), repeat=(),
     impl_parts = []
     for s in order:
         stem, local = stem_of(s), renames[s]
-        impl_parts.append('/* ==== %s ==== */' % rel(s, roots))
-        impl_parts += ['#define %s %s_%s_%s' % (n, prefix, stem, n) for n in local]
+        impl_parts.append("/* ==== %s ==== */" % rel(s, roots))
+        impl_parts += [
+            "#define %s %s_%s_%s" % (n, prefix, stem, n) for n in local
+        ]
         impl_parts.append(bodies[s])
-        impl_parts += ['#undef %s' % n for n in local]
+        impl_parts += ["#undef %s" % n for n in local]
         # A macro defined in a .c dies with its translation unit upstream but
         # would leak into every later file here. Undefining restores that.
-        impl_parts += ['#undef %s' % m
-                       for m in sorted(set(MACRO_DEF.findall(own[s])))]
-        impl_parts.append('')
+        impl_parts += [
+            "#undef %s" % m for m in sorted(set(MACRO_DEF.findall(own[s])))
+        ]
+        impl_parts.append("")
 
-    parts = [prologue, '', '\n\n'.join(head_parts)]
+    parts = [prologue, "", "\n\n".join(head_parts)]
     if extra_decls:
-        parts += ['', extra_decls]
-    parts += ['', '#ifdef %s_IMPLEMENTATION' % macro, '']
+        parts += ["", extra_decls]
+    parts += ["", "#ifdef %s_IMPLEMENTATION" % macro, ""]
     if extra_impl:
-        parts += [extra_impl, '']
-    parts.append('\n'.join(impl_parts))
-    parts += ['#endif /* %s_IMPLEMENTATION */' % macro, '']
+        parts += [extra_impl, ""]
+    parts.append("\n".join(impl_parts))
+    parts += ["#endif /* %s_IMPLEMENTATION */" % macro, ""]
 
-    text = '\n'.join(parts)
-    leftover = [ln for ln in text.split('\n')
-                if re.match(r'^[ \t]*#[ \t]*include[ \t]*"', ln)]
-    assert not leftover, 'unresolved local includes: %s' % leftover[:5]
-    assert not has_line_comment(text), 'a // comment survived the C89 rewrite'
-    assert not has_bare_inline(text), 'the C90-less `inline` keyword survived'
+    text = "\n".join(parts)
+    leftover = [
+        ln
+        for ln in text.split("\n")
+        if re.match(r'^[ \t]*#[ \t]*include[ \t]*"', ln)
+    ]
+    assert not leftover, "unresolved local includes: %s" % leftover[:5]
+    assert not has_line_comment(text), "a // comment survived the C89 rewrite"
+    assert not has_bare_inline(text), "the C90-less `inline` keyword survived"
     return text, len(head_parts), len(order), renames
 
 
 def read_text(path):
-    return open(path, encoding='utf-8', errors='replace').read()
+    return open(path, encoding="utf-8", errors="replace").read()
 
 
 def rel(path, roots):
@@ -340,6 +375,6 @@ def rel(path, roots):
             r = os.path.relpath(path, base)
         except ValueError:
             continue
-        if not r.startswith('..'):
-            return r.replace(os.sep, '/')
+        if not r.startswith(".."):
+            return r.replace(os.sep, "/")
     return os.path.basename(path)

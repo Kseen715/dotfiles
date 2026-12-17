@@ -89,7 +89,7 @@ void hs_path(HStr *s, const char *dir, const char *leaf);
 
 /* --- the sandbox ------------------------------------------------------ */
 
-#define OSR_SB_MAX_ENV 64
+#define OSR_SB_MAX_ENV  64
 #define OSR_SB_MAX_DROP 8
 #define OSR_SB_MAX_MASK 8
 
@@ -169,7 +169,8 @@ void osr_sb_mask(OsrSandbox *sb, const char *prefix);
 /* osr_sb_write -- create a file under the sandbox with the given contents,
  * making parent directories as needed. `rel` is relative to the sandbox root.
  * `mode` is passed to chmod (0755 for something meant to be run). */
-void osr_sb_write(OsrSandbox *sb, const char *rel, const char *contents, int mode);
+void osr_sb_write(OsrSandbox *sb, const char *rel, const char *contents,
+                  int mode);
 void osr_sb_mkdir(OsrSandbox *sb, const char *rel);
 /* osr_sb_symlink -- a link at `rel` pointing at `target_rel`, both relative
  * to the sandbox root. For seeding a state a verb is supposed to find. */

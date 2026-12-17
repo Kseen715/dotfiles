@@ -9,7 +9,7 @@
  *
  * Structure must track the dotfiles file; only the border-radius values differ.
  */
-/* rofi/powermenu.rasi — dotfiles-owned layout for scripts/rofi-powermenu.sh
+/* rofi/powermenu.rasi - dotfiles-owned layout for scripts/rofi-powermenu.sh
  * (the wleave/wlogout replacement, i3-sugg §2). Colors come from the rice.
  *
  * Shaped after the glass rice's wleave: a row of rounded, bordered cards, one

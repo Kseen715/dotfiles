@@ -22,13 +22,11 @@
 
 int osrm_smallerc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };
-    static const OsrCcSource smlrcc = {
-        "smlrcc",
-        "https://github.com/alexfru/SmallerC",
-        pkgs,
-        "make prefix=\"$PREFIX\"\n"
-        "make prefix=\"$PREFIX\" install\n",
-        1
-    };
+    static const OsrCcSource smlrcc = { "smlrcc",
+                                        "https://github.com/alexfru/SmallerC",
+                                        pkgs,
+                                        "make prefix=\"$PREFIX\"\n"
+                                        "make prefix=\"$PREFIX\" install\n",
+                                        1 };
     return osr_cc_from_source(&smlrcc);
 }

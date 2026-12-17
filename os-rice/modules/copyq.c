@@ -6,14 +6,14 @@
  * Void spells it CopyQ (xbps.map carries the row); xsel covers the PRIMARY
  * selection for scripts that expect it.
  * CopyQ paints its own item list from a theme .ini, not from the Qt palette
- * (theme-owned, §6b). Installed as a loadable preset under themes/ - CopyQ keeps
- * the ACTIVE appearance inside copyq.conf, which is user territory here, so this
- * is applied once from Preferences > Appearance > Load and then swaps with the
- * theme on every later switch.
+ * (theme-owned, §6b). Installed as a loadable preset under themes/ - CopyQ
+ * keeps the ACTIVE appearance inside copyq.conf, which is user territory here,
+ * so this is applied once from Preferences > Appearance > Load and then swaps
+ * with the theme on every later switch.
  * ...and then actually APPLY it. Shipping the preset alone means every fresh
  * install ends with the stock Qt blue-on-white list until someone finds
- * Preferences > Appearance > Load — a themed desktop with one unthemed window in
- * it, which is exactly the kind of gap §6 exists to close.
+ * Preferences > Appearance > Load - a themed desktop with one unthemed window
+ * in it, which is exactly the kind of gap §6 exists to close.
  *
  * CopyQ keeps the ACTIVE appearance in copyq.conf's [Theme] section (loading a
  * preset just copies the keys in), so the apply is: drop the old [Theme] block,
@@ -70,24 +70,36 @@ int osrm_copyq(void) {
     if (file_exists(str_text(&theme))) {
         ok = osr_mkdir_p(str_text(&dir)) && ok;
         if (!file_exists(str_text(&conf))) {
-            argv[0] = (char *)"touch"; argv[1] = conf.p; argv[2] = NULL;
+            argv[0] = (char *)"touch";
+            argv[1] = conf.p;
+            argv[2] = NULL;
             (void)osr_run_user(argv);
         }
         /* CopyQ owns copyq.conf and rewrites it wholesale, so the theme cannot
          * be a file of ours beside it: the [Theme] section is replaced in place
          * and everything else in the file is left exactly as CopyQ wrote it. */
-        argv[0] = (char *)"sh"; argv[1] = (char *)"-c"; argv[2] = (char *)rewrite;
-        argv[3] = (char *)"sh"; argv[4] = conf.p; argv[5] = theme.p; argv[6] = NULL;
+        argv[0] = (char *)"sh";
+        argv[1] = (char *)"-c";
+        argv[2] = (char *)rewrite;
+        argv[3] = (char *)"sh";
+        argv[4] = conf.p;
+        argv[5] = theme.p;
+        argv[6] = NULL;
         ok = osr_run_step_user("Applying the CopyQ theme", argv) && ok;
 
         /* CopyQ reads copyq.conf at start and rewrites it at exit, so a running
          * instance would both ignore the new theme and clobber it on logout. */
         {
             char *p[4];
-            p[0] = (char *)"pgrep"; p[1] = (char *)"-x"; p[2] = (char *)"copyq"; p[3] = NULL;
+            p[0] = (char *)"pgrep";
+            p[1] = (char *)"-x";
+            p[2] = (char *)"copyq";
+            p[3] = NULL;
             if (osr_run_user_quiet(p) == 0) {
-                argv[0] = (char *)"sh"; argv[1] = (char *)"-c";
-                argv[2] = (char *)"copyq exit >/dev/null 2>&1 || true"; argv[3] = NULL;
+                argv[0] = (char *)"sh";
+                argv[1] = (char *)"-c";
+                argv[2] = (char *)"copyq exit >/dev/null 2>&1 || true";
+                argv[3] = NULL;
                 (void)osr_run_user(argv);
                 argv[2] = (char *)"copyq >/dev/null 2>&1 &";
                 (void)osr_run_user(argv);

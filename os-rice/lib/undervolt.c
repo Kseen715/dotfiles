@@ -48,7 +48,7 @@ static int not_yet(const char *verb, const char *step) {
     Str s;
     str_init(&s);
     str_addzz(&s, "undervolt cpu ", verb, ": not implemented yet (", step, ")",
-        (const char *)NULL);
+              (const char *)NULL);
     osr_error_line(str_text(&s));
     str_free(&s);
     return 1;
@@ -56,18 +56,31 @@ static int not_yet(const char *verb, const char *step) {
 
 static int usage(void) {
     fputs("usage: osr undervolt cpu <verb> [options]\n\n", stderr);
-    fputs("  probe          what this machine exposes; never writes anything\n", stderr);
-    fputs("  status         current offsets, saved profile, journal tail\n", stderr);
-    fputs("  set            apply offsets by hand (--core/--cache/--gpu/--uncore)\n", stderr);
+    fputs("  probe          what this machine exposes; never writes anything\n",
+          stderr);
+    fputs("  status         current offsets, saved profile, journal tail\n",
+          stderr);
+    fputs(
+        "  set            apply offsets by hand (--core/--cache/--gpu/--uncore)\n",
+        stderr);
     fputs("  reset          everything back to stock\n", stderr);
     fputs("  test           validate whatever is applied right now\n", stderr);
-    fputs("  auto           find the deepest stable undervolt, then soak it\n", stderr);
-    fputs("  resume         continue a search interrupted by a crash or a reboot\n", stderr);
+    fputs("  auto           find the deepest stable undervolt, then soak it\n",
+          stderr);
+    fputs(
+        "  resume         continue a search interrupted by a crash or a reboot\n",
+        stderr);
     fputs("  apply          re-apply the validated profile\n", stderr);
-    fputs("  enable-boot    apply the validated profile at every boot (opt-in)\n", stderr);
+    fputs(
+        "  enable-boot    apply the validated profile at every boot (opt-in)\n",
+        stderr);
     fputs("  disable-boot   stop doing that\n", stderr);
-    fputs("\nStart with `osr undervolt cpu probe`: on most machines the answer is\n", stderr);
-    fputs("that firmware has voltage control locked, and that is worth knowing\n", stderr);
+    fputs(
+        "\nStart with `osr undervolt cpu probe`: on most machines the answer is\n",
+        stderr);
+    fputs(
+        "that firmware has voltage control locked, and that is worth knowing\n",
+        stderr);
     fputs("before anything else.\n", stderr);
     return 2;
 }
@@ -102,22 +115,22 @@ static int cmd_probe(void) {
         for (d = 0; d < UV_DOMAIN_MAX; d++) {
             if (!caps.present[d]) continue;
             printf("  %-9s  %-7s  %-8s  %-8s  %d\n",
-                   uv_domain_name((UvDomain)d),
-                   "yes",
+                   uv_domain_name((UvDomain)d), "yes",
                    caps.readable[d] ? "yes" : "no",
-                   caps.writable[d] ? "yes" : "no",
-                   caps.count[d]);
+                   caps.writable[d] ? "yes" : "no", caps.count[d]);
         }
-        printf("\n  offset range %d..%d mV, search step %d mV\n",
-               caps.min_mv, caps.max_mv, caps.step_mv);
+        printf("\n  offset range %d..%d mV, search step %d mV\n", caps.min_mv,
+               caps.max_mv, caps.step_mv);
         if (!caps.settings_volatile) {
             fputs("\n", stdout);
-            osr_warn("offsets on this backend SURVIVE a power cycle: a bad value "
-                     "boot-loops the board rather than clearing itself");
+            osr_warn(
+                "offsets on this backend SURVIVE a power cycle: a bad value "
+                "boot-loops the board rather than clearing itself");
         }
         if (caps.needs_reboot) {
-            osr_warn("each change needs a reboot to take effect - a full search "
-                     "here is hours, not minutes");
+            osr_warn(
+                "each change needs a reboot to take effect - a full search "
+                "here is hours, not minutes");
         }
     }
 
@@ -139,14 +152,14 @@ static int cmd_cpu(int argc, char **argv) {
 
     if (strcmp(verb, "probe") == 0) return cmd_probe();
 
-    if (strcmp(verb, "status") == 0)       return not_yet(verb, "step 3");
-    if (strcmp(verb, "set") == 0)          return not_yet(verb, "step 3");
-    if (strcmp(verb, "reset") == 0)        return not_yet(verb, "step 3");
-    if (strcmp(verb, "test") == 0)         return not_yet(verb, "step 4");
-    if (strcmp(verb, "auto") == 0)         return not_yet(verb, "step 5");
-    if (strcmp(verb, "resume") == 0)       return not_yet(verb, "step 5");
-    if (strcmp(verb, "apply") == 0)        return not_yet(verb, "step 6");
-    if (strcmp(verb, "enable-boot") == 0)  return not_yet(verb, "step 6");
+    if (strcmp(verb, "status") == 0) return not_yet(verb, "step 3");
+    if (strcmp(verb, "set") == 0) return not_yet(verb, "step 3");
+    if (strcmp(verb, "reset") == 0) return not_yet(verb, "step 3");
+    if (strcmp(verb, "test") == 0) return not_yet(verb, "step 4");
+    if (strcmp(verb, "auto") == 0) return not_yet(verb, "step 5");
+    if (strcmp(verb, "resume") == 0) return not_yet(verb, "step 5");
+    if (strcmp(verb, "apply") == 0) return not_yet(verb, "step 6");
+    if (strcmp(verb, "enable-boot") == 0) return not_yet(verb, "step 6");
     if (strcmp(verb, "disable-boot") == 0) return not_yet(verb, "step 6");
 
     fprintf(stderr, "osr undervolt cpu: unknown verb '%s'\n", verb);
@@ -157,6 +170,7 @@ int osr_undervolt_main(int argc, char **argv) {
     if (argc < 2) return usage();
     if (strcmp(argv[1], "cpu") == 0) return cmd_cpu(argc - 2, argv + 2);
 
-    fprintf(stderr, "osr undervolt: unknown object '%s' (only 'cpu' so far)\n", argv[1]);
+    fprintf(stderr, "osr undervolt: unknown object '%s' (only 'cpu' so far)\n",
+            argv[1]);
     return usage();
 }

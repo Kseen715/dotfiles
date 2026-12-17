@@ -40,7 +40,11 @@ static const char *at(const char *abs) {
     static int ready = 0;
     static int next = 0;
     HStr *p;
-    if (!ready) { int i; for (i = 0; i < 4; i++) hs_init(&ring[i]); ready = 1; }
+    if (!ready) {
+        int i;
+        for (i = 0; i < 4; i++) hs_init(&ring[i]);
+        ready = 1;
+    }
     p = &ring[next];
     next = (next + 1) % 4;
     hs_reset(p);
@@ -89,21 +93,22 @@ int main(void) {
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     /* is-enabled/is-active answer no, so the enable path is the one a fresh
      * box takes rather than the "already enabled + running" short-circuit. */
     osr_sb_stub_body(&sb, "systemctl",
-        "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "case \"$1\" in is-*) exit 1 ;; esac\nexit 0\n");
+                     "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\n"
+                     "case \"$1\" in is-*) exit 1 ;; esac\nexit 0\n");
     osr_sb_stub_body(&sb, "openssl",
-        "printf 'openssl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'openssl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     /* Present, so the session unit is the one a real box gets: a Plasma
      * session with no session bus comes up grey. */
     osr_sb_stub_body(&sb, "dbus-run-session", "exec \"$@\"\n");
     /* The real mkdir, except for the system paths this test has no business
      * creating -- the module's `mkdir -p /etc/weston-rdp` is allowed to fail
      * here exactly as it would for an unprivileged user. */
-    osr_sb_stub_body(&sb, "mkdir",
+    osr_sb_stub_body(
+        &sb, "mkdir",
         "for a in \"$@\"; do\n"
         "    case \"$a\" in /etc/*|/run/*|/usr/*|/tmp/.X11-unix) exit 0 ;; esac\n"
         "done\n"
@@ -111,10 +116,10 @@ int main(void) {
     /* tee, mirrored: the content of a root-owned file, which the argv log
      * never carries, lands under $SBFILES for the assertions below. */
     osr_sb_stub_body(&sb, "tee",
-        "f=$1\n"
-        "case \"$f\" in -a) shift; f=$1 ;; esac\n"
-        "/bin/mkdir -p \"$SBFILES${f%/*}\"\n"
-        "cat >\"$SBFILES$f\"\n");
+                     "f=$1\n"
+                     "case \"$f\" in -a) shift; f=$1 ;; esac\n"
+                     "/bin/mkdir -p \"$SBFILES${f%/*}\"\n"
+                     "cat >\"$SBFILES$f\"\n");
 
     /* ================================================================
      * A systemd box: compositor, session, and the knobs between them.
@@ -126,64 +131,72 @@ int main(void) {
         "wayland-utils is named as a package: session.sh's start condition is "
         "`wayland-info` reporting a seat, so it is a dependency, not a nicety");
 
-    holds("/etc/weston-rdp/weston-rdp.conf", "RDP_ADDRESS=127.0.0.1",
+    holds(
+        "/etc/weston-rdp/weston-rdp.conf", "RDP_ADDRESS=127.0.0.1",
         "the listener is seeded on localhost -- the rdp backend authenticates "
         "nobody, so the way in is an SSH tunnel");
     lacks("/etc/weston-rdp/weston-rdp.conf", "\nRDP_ADDRESS=0.0.0.0",
-        "the network address appears only in the comment warning against it, "
-        "never as the setting");
+          "the network address appears only in the comment warning against it, "
+          "never as the setting");
 
     ran("openssl", "a self-signed certificate is generated for the TLS the "
-        "rdp backend insists on");
+                   "rdp backend insists on");
 
     holds("/etc/weston-rdp/weston.ini", "backend=rdp-backend.so",
-        "the compositor IS the RDP server -- no X server, no screen scraper");
+          "the compositor IS the RDP server -- no X server, no screen scraper");
     holds("/etc/weston-rdp/weston.ini", "shell=kiosk-shell.so",
-        "kiosk shell: one client, fullscreen, no weston chrome around the "
-        "session");
-    lacks("/etc/weston-rdp/weston.ini", "autolaunch",
+          "kiosk shell: one client, fullscreen, no weston chrome around the "
+          "session");
+    lacks(
+        "/etc/weston-rdp/weston.ini", "autolaunch",
         "weston does NOT supervise the session: [autolaunch] watch=true takes "
         "the compositor down with SIGSEGV when the session ends");
 
-    holds("/etc/systemd/system/weston-rdp.service", "--renderer=gl",
+    holds(
+        "/etc/systemd/system/weston-rdp.service", "--renderer=gl",
         "GL, not the Pixman weston would pick by itself -- Pixman segfaults in "
         "pixman_image_composite32 compositing Plasma");
     holds("/etc/systemd/system/weston-rdp.service", "GALLIUM_DRIVER=llvmpipe",
-        "with llvmpipe behind it, because the box has no GPU");
+          "with llvmpipe behind it, because the box has no GPU");
     holds("/etc/systemd/system/weston-rdp.service", "--address=${RDP_ADDRESS}",
-        "the unit reads the address from the EnvironmentFile, so widening it "
-        "is one word in a config file and not a reinstall");
-    holds("/etc/systemd/system/weston-rdp.service", "RuntimeDirectory=weston-rdp",
-        "XDG_RUNTIME_DIR comes from systemd: a compositor that owns no seat "
-        "gets no logind session to inherit one from");
-    holds("/etc/systemd/system/weston-rdp.service", "/tmp/.X11-unix",
+          "the unit reads the address from the EnvironmentFile, so widening it "
+          "is one word in a config file and not a reinstall");
+    holds("/etc/systemd/system/weston-rdp.service",
+          "RuntimeDirectory=weston-rdp",
+          "XDG_RUNTIME_DIR comes from systemd: a compositor that owns no seat "
+          "gets no logind session to inherit one from");
+    holds(
+        "/etc/systemd/system/weston-rdp.service", "/tmp/.X11-unix",
         "and the X socket directory is made at start -- systemd's own rule for "
         "it is a `D!` line that only --boot applies");
 
     holds("/etc/weston-rdp/session.sh", "wl_seat",
-        "the session waits for a seat: the rdp backend builds one out of the "
-        "connecting client, and kwin segfaults on the seat it did not get");
-    holds("/etc/weston-rdp/session.sh", "exec plasma_session",
+          "the session waits for a seat: the rdp backend builds one out of the "
+          "connecting client, and kwin segfaults on the seat it did not get");
+    holds(
+        "/etc/weston-rdp/session.sh", "exec plasma_session",
         "plasma_session, not startplasma-wayland -- that one starts kwin with "
         "--xwayland, whose Xwayland dies in mesa here");
     holds("/etc/weston-rdp/session.sh", "QT_QPA_PLATFORM=wayland",
-        "without it every Qt part of the session exits with `no Qt platform "
-        "plugin could be initialized`");
+          "without it every Qt part of the session exits with `no Qt platform "
+          "plugin could be initialized`");
     ran("chmod 0755 /etc/weston-rdp/session.sh",
         "and the starter is executable, or the unit is a 203/EXEC loop");
 
-    holds("/etc/systemd/system/weston-rdp-session.service",
+    holds(
+        "/etc/systemd/system/weston-rdp-session.service",
         "BindsTo=weston-rdp.service",
         "the session is bound to the compositor: no weston, no session, and a "
         "restarted weston restarts this too");
-    holds("/etc/systemd/system/weston-rdp-session.service",
-        "dbus-run-session", "started on a session bus, or Plasma never reaches "
-        "kded and ksmserver and leaves a grey screen");
+    holds("/etc/systemd/system/weston-rdp-session.service", "dbus-run-session",
+          "started on a session bus, or Plasma never reaches "
+          "kded and ksmserver and leaves a grey screen");
     holds("/etc/systemd/system/weston-rdp-session.service", "Restart=always",
-        "a disconnect takes the seat away and ends the session; this is what "
-        "puts the box back to waiting for the next connection");
+          "a disconnect takes the seat away and ends the session; this is what "
+          "puts the box back to waiting for the next connection");
 
-    ran("systemctl enable --now weston-rdp", "the compositor is enabled at boot");
+    ran("systemctl enable --now weston-rdp",
+        "the compositor is enabled at boot");
     ran("systemctl enable --now weston-rdp-session", "and so is the session");
 
     /* ================================================================
@@ -194,15 +207,14 @@ int main(void) {
     run("files-openrc");
 
     holds("/etc/weston-rdp/weston.ini", "backend=rdp-backend.so",
-        "off systemd the compositor is still configured -- none of it is "
-        "systemd's");
+          "off systemd the compositor is still configured -- none of it is "
+          "systemd's");
     absent("/etc/systemd/system/weston-rdp.service",
-        "but no unit is written for an init that would never read it");
-    absent("/etc/systemd/system/weston-rdp-session.service",
-        "neither of them");
+           "but no unit is written for an init that would never read it");
+    absent("/etc/systemd/system/weston-rdp-session.service", "neither of them");
     said("not systemd",
-        "and the module says so, rather than reporting a remote desktop that "
-        "nothing will ever start");
+         "and the module says so, rather than reporting a remote desktop that "
+         "nothing will ever start");
 
     hs_free(&mirror);
     osr_sb_free(&sb);

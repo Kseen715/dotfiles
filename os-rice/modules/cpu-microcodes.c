@@ -1,5 +1,5 @@
-/* modules/cpu-microcodes.c -- CPU microcode package for the detected vendor. ONE
- * copy, POSIX (was .../modules/cpu-microcodes.sh). Uses OSR_CPU_VENDOR from
+/* modules/cpu-microcodes.c -- CPU microcode package for the detected vendor.
+ * ONE copy, POSIX (was .../modules/cpu-microcodes.sh). Uses OSR_CPU_VENDOR from
  * detect.sh. Hardware-dependent: correct only on the machine it runs on (§9).
  *
  * Two things the package alone does not do, both learned on a 2010 Westmere
@@ -30,7 +30,7 @@
 
 int osrm_cpu_microcodes(void) {
     static const char *const intel[] = { "intel-ucode", NULL };
-    static const char *const amd[]   = { "amd-ucode", NULL };
+    static const char *const amd[] = { "amd-ucode", NULL };
     const char *vendor = env_str("OSR_CPU_VENDOR", "");
     int ok;
 

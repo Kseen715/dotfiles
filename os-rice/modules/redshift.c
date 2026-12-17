@@ -22,8 +22,10 @@ int osrm_redshift(void) {
 
     ok = osr_pkg_install_step("Installing redshift", pkgs);
     str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/redshift/redshift.conf", (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/redshift.conf", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/redshift/redshift.conf",
+              (const char *)NULL);
+    str_addzz(&dst, osr_mod_home(), "/.config/redshift.conf",
+              (const char *)NULL);
     if (file_exists(str_text(&src)))
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     str_freev(&src, &dst, (Str *)NULL);

@@ -23,13 +23,10 @@
 #include <stddef.h>
 
 int osrm_cuik(void) {
-    static const char *const pkgs[] = {
-        "build", "git", "cuik-build-deps", NULL
-    };
+    static const char *const pkgs[] = { "build", "git", "cuik-build-deps",
+                                        NULL };
     static const OsrCcSource cuik = {
-        "cuik",
-        "https://github.com/RealNeGate/Cuik",
-        pkgs,
+        "cuik", "https://github.com/RealNeGate/Cuik", pkgs,
         "luajit build.lua\n"
         "printf '#!/bin/sh\\nexec \"%s/bin/cuik\" \"$@\"\\n' \"$SRC\" > \"$PREFIX/bin/cuik\"\n"
         "chmod +x \"$PREFIX/bin/cuik\"\n",

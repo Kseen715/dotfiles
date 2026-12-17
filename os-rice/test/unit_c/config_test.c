@@ -59,7 +59,10 @@ static int count(const char *rel, const char *needle) {
     char *got = read_rel(rel);
     const char *p = got;
     int n = 0;
-    while ((p = strstr(p, needle)) != NULL) { n++; p++; }
+    while ((p = strstr(p, needle)) != NULL) {
+        n++;
+        p++;
+    }
     free(got);
     return n;
 }
@@ -105,28 +108,28 @@ int main(void) {
     osr_sb_write(&sb, "src", "export A=1\n", 0644);
     cfg("seed-once", at("src"), at("home/.config/zsh/rc.d/00-env.zsh"), NULL);
     file_is("home/.config/zsh/rc.d/00-env.zsh", "export A=1\n",
-        "seed-once: an absent layer is created, directories and all");
+            "seed-once: an absent layer is created, directories and all");
 
     /* The whole point: a second run does NOT overwrite the edit. */
     osr_sb_write(&sb, "home/.config/zsh/rc.d/00-env.zsh",
                  "export A=1\nUSER-EDIT\n", 0644);
     cfg("seed-once", at("src"), at("home/.config/zsh/rc.d/00-env.zsh"), NULL);
     file_is("home/.config/zsh/rc.d/00-env.zsh", "export A=1\nUSER-EDIT\n",
-        "seed-once: a second run keeps what the user wrote -- this file is "
-        "theirs from the moment it exists, and changes to it ship as "
-        "migrations rather than as rewrites (SS5)");
+            "seed-once: a second run keeps what the user wrote -- this file is "
+            "theirs from the moment it exists, and changes to it ship as "
+            "migrations rather than as rewrites (SS5)");
 
     /* seed_empty is the same rule for a file whose shipped content is
      * nothing: 99-local.zsh exists so the user has somewhere to put things. */
     fresh();
     cfg("seed-empty", at("home/99-local.zsh"), NULL, NULL);
     file_is("home/99-local.zsh", "",
-        "seed-empty: the layer is created empty, as a place for the user's "
-        "own lines");
+            "seed-empty: the layer is created empty, as a place for the user's "
+            "own lines");
     osr_sb_write(&sb, "home/99-local.zsh", "alias mine=ls\n", 0644);
     cfg("seed-empty", at("home/99-local.zsh"), NULL, NULL);
     file_is("home/99-local.zsh", "alias mine=ls\n",
-        "seed-empty: and a second run never truncates it");
+            "seed-empty: and a second run never truncates it");
 
     /* ================================================================
      * 2. Owned blocks -- a marked region in somebody else's file
@@ -134,51 +137,53 @@ int main(void) {
     fresh();
     osr_sb_write(&sb, "home/.zshrc", "# my zshrc\nexport FOO=1\n", 0644);
     cfg("zsh-loader", at("home/.config/zsh/rc.d"), at("home/.zshrc"), NULL);
-    holds("home/.zshrc", "# >>> os-rice:loader >>>",
+    holds(
+        "home/.zshrc", "# >>> os-rice:loader >>>",
         "zsh-loader: the region is marked, so the next run can find it again");
     holds("home/.zshrc", "export FOO=1",
-        "zsh-loader: the user's own lines survive");
+          "zsh-loader: the user's own lines survive");
 
     cfg("zsh-loader", at("home/.config/zsh/rc.d"), at("home/.zshrc"), NULL);
-    osr_assert_true(count("home/.zshrc", "os-rice:loader") == 2,
+    osr_assert_true(
+        count("home/.zshrc", "os-rice:loader") == 2,
         "zsh-loader: a rerun leaves exactly one block -- two begin markers "
         "would make the shell source the drop-in directory twice");
     holds("home/.zshrc", "export FOO=1",
-        "zsh-loader: and the user's lines are still there after the rerun");
+          "zsh-loader: and the user's lines are still there after the rerun");
 
     /* A stale block body is replaced, and only the body. */
     fresh();
     osr_sb_write(&sb, "home/.zshrc",
-        "BEFORE\n"
-        "# >>> os-rice:loader >>>\n"
-        "old loader\n"
-        "# <<< os-rice:loader <<<\n"
-        "AFTER\n", 0644);
+                 "BEFORE\n"
+                 "# >>> os-rice:loader >>>\n"
+                 "old loader\n"
+                 "# <<< os-rice:loader <<<\n"
+                 "AFTER\n",
+                 0644);
     cfg("zsh-loader", at("home/.config/zsh/rc.d"), at("home/.zshrc"), NULL);
     holds("home/.zshrc", "BEFORE",
-        "zsh-loader: the user's lines above the block survive");
-    holds("home/.zshrc", "AFTER",
-        "zsh-loader: and the ones below");
+          "zsh-loader: the user's lines above the block survive");
+    holds("home/.zshrc", "AFTER", "zsh-loader: and the ones below");
     lacks("home/.zshrc", "old loader",
-        "zsh-loader: the previous body is gone -- an out-of-date loader left "
-        "beside the new one would source the directory twice");
+          "zsh-loader: the previous body is gone -- an out-of-date loader left "
+          "beside the new one would source the directory twice");
 
     /* ~/.zshenv is a separate block, and it exists for one line. */
     fresh();
     osr_sb_write(&sb, "home/.zshenv", "user zshenv\n", 0644);
     cfg("zsh-zshenv", at("home/.zshenv"), NULL, NULL);
     holds("home/.zshenv", "skip_global_compinit=1",
-        "zsh-zshenv: the compinit opt-out is what this block is for -- "
-        "~/.zshenv is the only file early enough to suppress Ubuntu's "
-        "duplicate global compinit");
+          "zsh-zshenv: the compinit opt-out is what this block is for -- "
+          "~/.zshenv is the only file early enough to suppress Ubuntu's "
+          "duplicate global compinit");
     holds("home/.zshenv", "user zshenv",
-        "zsh-zshenv: and the user's own zshenv survives");
+          "zsh-zshenv: and the user's own zshenv survives");
 
     fresh();
     cfg("xprofile-loader", at("home/.config/xprofile.d"), at("home/.xprofile"),
         NULL);
     holds("home/.xprofile", "os-rice",
-        "xprofile-loader: the X session loader is an owned block too");
+          "xprofile-loader: the X session loader is an owned block too");
 
     /* ================================================================
      * 3. Composed configs -- a rice states only its differences
@@ -188,15 +193,17 @@ int main(void) {
      * file ends up subtly malformed. */
     osr_sb_real(&sb, "python3");
     fresh();
-    osr_sb_write(&sb, "base.json",
+    osr_sb_write(
+        &sb, "base.json",
         "{\n  \"editor.fontSize\": 13,\n  \"workbench.colorTheme\": \"Default\"\n}\n",
         0644);
     osr_sb_write(&sb, "frag.json",
-        "{\n  \"workbench.colorTheme\": \"Nord\"\n}\n", 0644);
+                 "{\n  \"workbench.colorTheme\": \"Nord\"\n}\n", 0644);
     cfg("json", at("base.json"), at("frag.json"), at("home/settings.json"));
     holds("home/settings.json", "\"workbench.colorTheme\": \"Nord\"",
-        "json: the rice's value wins over the base's");
-    holds("home/settings.json", "\"editor.fontSize\": 13",
+          "json: the rice's value wins over the base's");
+    holds(
+        "home/settings.json", "\"editor.fontSize\": 13",
         "json: and a base key the rice says nothing about survives -- which is "
         "what lets a base change reach every rice");
 
@@ -204,8 +211,9 @@ int main(void) {
     osr_sb_write(&sb, "base.json", "{\n  \"editor.fontSize\": 13\n}\n", 0644);
     cfg("json", at("base.json"), at("missing.json"), at("home/settings.json"));
     holds("home/settings.json", "\"editor.fontSize\": 13",
-        "json: a rice with no fragment of its own gets the base");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "installing the base") != NULL,
+          "json: a rice with no fragment of its own gets the base");
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "installing the base") != NULL,
         "json: and that is reported rather than being silent -- a missing "
         "fragment is usually a typo in a rice");
 
@@ -217,26 +225,29 @@ int main(void) {
     osr_sb_write(&sb, "frag.json", "{\n  \"a\": 1\n}\n", 0644);
     cfg("json", at("base.json"), at("frag.json"), at("home/settings.json"));
     holds("home/settings.json", "\"editor.fontSize\": 13",
-        "json: with no python3 the base is installed unmerged rather than "
-        "nothing at all");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "python3") != NULL,
+          "json: with no python3 the base is installed unmerged rather than "
+          "nothing at all");
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "python3") != NULL,
         "json: and the missing interpreter is named, so the un-themed result "
         "is explained rather than mysterious");
     osr_sb_real(&sb, "python3");
 
     fresh();
     osr_sb_write(&sb, "base.toml",
-        "format = \"$all\"\n\n[palettes.theme]\nred = \"#000000\"\n", 0644);
-    osr_sb_write(&sb, "palette.toml",
-        "[palettes.theme]\nred = \"#bf616a\"\n", 0644);
-    cfg("starship", at("base.toml"), at("palette.toml"), at("home/starship.toml"));
+                 "format = \"$all\"\n\n[palettes.theme]\nred = \"#000000\"\n",
+                 0644);
+    osr_sb_write(&sb, "palette.toml", "[palettes.theme]\nred = \"#bf616a\"\n",
+                 0644);
+    cfg("starship", at("base.toml"), at("palette.toml"),
+        at("home/starship.toml"));
     holds("home/starship.toml", "#bf616a",
-        "starship: the theme's palette table replaces the base's");
+          "starship: the theme's palette table replaces the base's");
     lacks("home/starship.toml", "#000000",
-        "starship: and the base's colours are gone, not merely shadowed -- "
-        "a duplicate table is a parse error in TOML");
+          "starship: and the base's colours are gone, not merely shadowed -- "
+          "a duplicate table is a parse error in TOML");
     holds("home/starship.toml", "format = \"$all\"",
-        "starship: everything outside the palette table is the base's");
+          "starship: everything outside the palette table is the base's");
 
     /* ================================================================
      * 4. Configs adapted to the installed version
@@ -247,58 +258,63 @@ int main(void) {
      * ================================================================ */
     fresh();
     osr_sb_write(&sb, "palette.ini",
-        "[colors-dark]\nbackground=2e3440\n"
-        "[colors-light]\nbackground=eceff4\n", 0644);
+                 "[colors-dark]\nbackground=2e3440\n"
+                 "[colors-light]\nbackground=eceff4\n",
+                 0644);
     ver_stub("foot", "foot version: 1.26.0");
     cfg("foot-palette", at("palette.ini"), at("home/colors.ini"), NULL);
     holds("home/colors.ini", "[colors-dark]",
-        "foot: a current foot gets the sections under their current names");
+          "foot: a current foot gets the sections under their current names");
 
     fresh();
     osr_sb_write(&sb, "palette.ini",
-        "[colors-dark]\nbackground=2e3440\n"
-        "[colors-light]\nbackground=eceff4\n", 0644);
+                 "[colors-dark]\nbackground=2e3440\n"
+                 "[colors-light]\nbackground=eceff4\n",
+                 0644);
     ver_stub("foot", "foot version: 1.20.2");
     cfg("foot-palette", at("palette.ini"), at("home/colors.ini"), NULL);
     lacks("home/colors.ini", "[colors-dark]",
-        "foot: an older foot never learnt those section names, so they are "
-        "downgraded rather than written and ignored");
+          "foot: an older foot never learnt those section names, so they are "
+          "downgraded rather than written and ignored");
 
     fresh();
-    osr_sb_write(&sb, "palette.ini", "[colors-dark]\nbackground=2e3440\n", 0644);
+    osr_sb_write(&sb, "palette.ini", "[colors-dark]\nbackground=2e3440\n",
+                 0644);
     osr_sb_rm(&sb, "bin/foot");
     cfg("foot-palette", at("palette.ini"), at("home/colors.ini"), NULL);
-    lacks("home/colors.ini", "[colors-dark]",
+    lacks(
+        "home/colors.ini", "[colors-dark]",
         "foot: with foot not installed yet the OLD spelling is assumed -- the "
         "old names still work on a new foot, and the new ones do not work on "
         "an old one, so the safe guess is the compatible one");
 
     fresh();
     osr_sb_write(&sb, "alacritty.toml",
-        "[general]\nimport = []\n\n[font]\nsize = 11\n", 0644);
+                 "[general]\nimport = []\n\n[font]\nsize = 11\n", 0644);
     ver_stub("alacritty", "alacritty 0.15.1 (abcdef)");
     cfg("alacritty", at("alacritty.toml"), at("home/alacritty.toml"), NULL);
     holds("home/alacritty.toml", "[general]",
-        "alacritty: 0.14+ understands [general]");
+          "alacritty: 0.14+ understands [general]");
 
     fresh();
     osr_sb_write(&sb, "alacritty.toml",
-        "[general]\nimport = []\n\n[font]\nsize = 11\n", 0644);
+                 "[general]\nimport = []\n\n[font]\nsize = 11\n", 0644);
     ver_stub("alacritty", "alacritty 0.13.2 (abcdef)");
     cfg("alacritty", at("alacritty.toml"), at("home/alacritty.toml"), NULL);
     lacks("home/alacritty.toml", "[general]",
-        "alacritty: 0.13 does not, and an unknown section is a hard parse "
-        "error -- so it is stripped");
+          "alacritty: 0.13 does not, and an unknown section is a hard parse "
+          "error -- so it is stripped");
     holds("home/alacritty.toml", "[font]",
-        "alacritty: while the rest of the config is untouched");
+          "alacritty: while the rest of the config is untouched");
 
     fresh();
     osr_sb_write(&sb, "alacritty.toml", "[general]\nimport = []\n", 0644);
     ver_stub("alacritty", "alacritty 0.12.3 (abcdef)");
     cfg("alacritty", at("alacritty.toml"), at("home/alacritty.toml"), NULL);
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "0.12") != NULL ||
-                    strstr(osr_sb_capture_both(&sb), "yaml") != NULL ||
-                    strstr(osr_sb_capture_both(&sb), "YAML") != NULL,
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "0.12") != NULL
+            || strstr(osr_sb_capture_both(&sb), "yaml") != NULL
+            || strstr(osr_sb_capture_both(&sb), "YAML") != NULL,
         "alacritty: the YAML era predates TOML entirely, so it is warned "
         "about rather than silently handed a file it cannot read");
 
@@ -307,23 +323,24 @@ int main(void) {
     osr_sb_rm(&sb, "bin/alacritty");
     cfg("alacritty", at("alacritty.toml"), at("home/alacritty.toml"), NULL);
     holds("home/alacritty.toml", "[general]",
-        "alacritty: with alacritty not installed yet the CURRENT spelling is "
-        "assumed -- the opposite guess from foot, because here it is the new "
-        "form that is compatible with what will be installed");
+          "alacritty: with alacritty not installed yet the CURRENT spelling is "
+          "assumed -- the opposite guess from foot, because here it is the new "
+          "form that is compatible with what will be installed");
 
     /* ================================================================
      * 5. Whole theme-owned directories
      * ================================================================ */
     fresh();
     osr_sb_write(&sb, "theme/config/gtk-3.0/settings.ini",
-        "[Settings]\ngtk-theme-name=Nord\n", 0644);
+                 "[Settings]\ngtk-theme-name=Nord\n", 0644);
     cfg("apply", "gtk-3.0", NULL, NULL);
     holds("home/.config/gtk-3.0/settings.ini", "gtk-theme-name=Nord",
-        "apply: a config directory the theme ships is copied into ~/.config");
+          "apply: a config directory the theme ships is copied into ~/.config");
 
     fresh();
     cfg("apply", "gtk-3.0", NULL, NULL);
-    osr_assert_absent(&sb, "home/.config/gtk-3.0",
+    osr_assert_absent(
+        &sb, "home/.config/gtk-3.0",
         "apply: a config the theme does not ship is skipped rather than "
         "creating an empty directory");
 
@@ -337,14 +354,17 @@ int main(void) {
      * ================================================================ */
     fresh();
     osr_sb_write(&sb, "home/.mozilla/firefox/profiles.ini",
-        "[Profile0]\nName=default\nIsRelative=1\nPath=abc123.default\n"
-        "\n[Profile1]\nName=work\nIsRelative=1\nPath=def456.work\n", 0644);
+                 "[Profile0]\nName=default\nIsRelative=1\nPath=abc123.default\n"
+                 "\n[Profile1]\nName=work\nIsRelative=1\nPath=def456.work\n",
+                 0644);
     osr_sb_mkdir(&sb, "home/.mozilla/firefox/abc123.default");
     osr_sb_mkdir(&sb, "home/.mozilla/firefox/def456.work");
     cfg("mozilla-profiles", at("home/.mozilla/firefox"), NULL, NULL);
-    osr_assert_out(&sb, "abc123.default",
+    osr_assert_out(
+        &sb, "abc123.default",
         "mozilla: profiles.ini is read, and the first profile found");
-    osr_assert_out(&sb, "def456.work",
+    osr_assert_out(
+        &sb, "def456.work",
         "mozilla: and the second -- a user with two profiles gets both themed");
 
     /* An app that has never been started has no profiles.ini, but may have
@@ -352,7 +372,8 @@ int main(void) {
     fresh();
     osr_sb_mkdir(&sb, "home/.mozilla/firefox/xyz789.default-release");
     cfg("mozilla-profiles", at("home/.mozilla/firefox"), NULL, NULL);
-    osr_assert_out(&sb, "xyz789.default-release",
+    osr_assert_out(
+        &sb, "xyz789.default-release",
         "mozilla: with no profiles.ini the directories are globbed instead");
 
     hs_free(&p);

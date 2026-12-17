@@ -68,39 +68,53 @@ typedef struct {
 } Command;
 
 static const Command commands[] = {
-    { "ui",       osr_ui_main,         0, "live step window, palette, step counter" },
-    { "log",      osr_log_main,        0, "info / debug / warn / success / error lines" },
-    { "state",    osr_state_main,      0, "~/.config/osr/state: what is applied" },
-    { "user",     osr_user_main,       0, "target user, login shell, config-file writes" },
-    { "detect",   osr_detect_main,     0, "distro + hardware facts, as shell assignments" },
-    { "theme",    osr_theme_main,      1, "theme discovery, manifest, palette" },
-    { "install",  osr_install_main,    1, "install.sh's text, option loop and manifest" },
-    { "module",   osr_module_main,     1, "the modules written in C" },
-    { "pkg",      osr_pkg_main,        1, "resolve, install and probe packages" },
-    { "net",      osr_net_main,        0, "fetch a URL, resolve a GitHub tag" },
-    { "build",    osr_build_main,      1, "the source: builders (lib/build.sh)" },
-    { "config",   osr_config_main,     0, "layered config: seeds, blocks, composed files" },
-    { "git",      osr_git_main,        0, "clone/update a repo, oh-my-zsh and its plugins" },
-    { "service",  osr_service_main,    1, "enable/disable a service on any init" },
-    { "preflight", osr_preflight_main,  0, "rice preconditions, before any mutation" },
-    { "fonts",    osr_fonts_main,      0, "install a Nerd Font" },
-    { "migrate",  osr_migrate_main,    0, "patch a seeded, user-owned layer in place" },
-    { "apply",    osr_apply_main,      1, "the lists a theme-only apply is built out of" },
-    { "reload",   osr_reload_main,     0, "tell the running apps to re-read their config" },
-    { "wallpaper", osr_wallpaper_main,  1, "set or query the current theme's wallpaper" },
-    /* needs_tree = 0: updating from a release is exactly the case where there
-     * is no tree yet, and cloning one to run `osr update` would be absurd. */
+    { "ui", osr_ui_main, 0, "live step window, palette, step counter" },
+    { "log", osr_log_main, 0, "info / debug / warn / success / error lines" },
+    { "state", osr_state_main, 0, "~/.config/osr/state: what is applied" },
+    { "user", osr_user_main, 0,
+      "target user, login shell, config-file writes" },
+    { "detect", osr_detect_main, 0,
+      "distro + hardware facts, as shell assignments" },
+    { "theme", osr_theme_main, 1, "theme discovery, manifest, palette" },
+    { "install", osr_install_main, 1,
+      "install.sh's text, option loop and manifest" },
+    { "module", osr_module_main, 1, "the modules written in C" },
+    { "pkg", osr_pkg_main, 1, "resolve, install and probe packages" },
+    { "net", osr_net_main, 0, "fetch a URL, resolve a GitHub tag" },
+    { "build", osr_build_main, 1, "the source: builders (lib/build.sh)" },
+    { "config", osr_config_main, 0,
+      "layered config: seeds, blocks, composed files" },
+    { "git", osr_git_main, 0,
+      "clone/update a repo, oh-my-zsh and its plugins" },
+    { "service", osr_service_main, 1, "enable/disable a service on any init" },
+    { "preflight", osr_preflight_main, 0,
+      "rice preconditions, before any mutation" },
+    { "fonts", osr_fonts_main, 0, "install a Nerd Font" },
+    { "migrate", osr_migrate_main, 0,
+      "patch a seeded, user-owned layer in place" },
+    { "apply", osr_apply_main, 1,
+      "the lists a theme-only apply is built out of" },
+    { "reload", osr_reload_main, 0,
+      "tell the running apps to re-read their config" },
+    { "wallpaper", osr_wallpaper_main, 1,
+      "set or query the current theme's wallpaper" },
+/* needs_tree = 0: updating from a release is exactly the case where there
+ * is no tree yet, and cloning one to run `osr update` would be absurd. */
 #ifndef _WIN32
-    { "update",   osr_update_main,     0, "replace this binary: latest release, or --src" },
+    { "update", osr_update_main, 0,
+      "replace this binary: latest release, or --src" },
 #endif
 #ifndef _WIN32
     /* The four that have no Windows answer -- a GNOME session, MSRs, sysfs
      * hwmon, and a suite that drives this binary under sh. lib/cmds.h says
      * why each. */
-    { "gnome",    osr_gnome_main,      0, "GNOME session probe and custom keybindings" },
-    { "benchmark", osr_benchmark_main,  0, "measure CPU throughput, power and thermals" },
-    { "undervolt", osr_undervolt_main,  0, "CPU voltage offsets: probe, set, auto-tune" },
-    { "test-run", osr_testrun_main,    0, "run the test suite" }
+    { "gnome", osr_gnome_main, 0,
+      "GNOME session probe and custom keybindings" },
+    { "benchmark", osr_benchmark_main, 0,
+      "measure CPU throughput, power and thermals" },
+    { "undervolt", osr_undervolt_main, 0,
+      "CPU voltage offsets: probe, set, auto-tune" },
+    { "test-run", osr_testrun_main, 0, "run the test suite" }
 #endif
 };
 #define COMMAND_COUNT (sizeof(commands) / sizeof(commands[0]))
@@ -111,7 +125,9 @@ static int usage(void) {
     for (i = 0; i < COMMAND_COUNT; i++) {
         fprintf(stderr, "  %-9s %s\n", commands[i].name, commands[i].blurb);
     }
-    fputs("\nThis is the harness core, not the CLI: the user-facing front end\n", stderr);
+    fputs(
+        "\nThis is the harness core, not the CLI: the user-facing front end\n",
+        stderr);
     fputs("is ./osr (osr.ps1 on Windows), which calls into these.\n", stderr);
     return 2;
 }
@@ -134,7 +150,9 @@ static void resolve_roots(const char *argv0) {
     char root[OSR_PATH_MAX];
     char buf[OSR_PATH_MAX];
 
-    if (env_is_set("OSR_ROOT") && env_is_set("OSR_LIB") && env_is_set("OSR_DOTFILES")) return;
+    if (env_is_set("OSR_ROOT") && env_is_set("OSR_LIB")
+        && env_is_set("OSR_DOTFILES"))
+        return;
 
     osr_dirname(argv0, exe_dir, sizeof(exe_dir));
     /* Canonical before anything is derived from it. argv0 is usually relative
@@ -167,7 +185,6 @@ static void resolve_roots(const char *argv0) {
     }
 }
 
-
 /* tree_at -- is <root> an os-rice tree, rather than whatever directory the
  * binary happens to be sitting in?
  *
@@ -181,7 +198,8 @@ static void resolve_roots(const char *argv0) {
 static int tree_at(const char *root) {
     char buf[OSR_PATH_MAX];
     if (*root == '\0') return 0;
-    if (osr_path_join(buf, sizeof(buf), root, "lib") && dir_exists(buf)) return 1;
+    if (osr_path_join(buf, sizeof(buf), root, "lib") && dir_exists(buf))
+        return 1;
     return osr_path_join(buf, sizeof(buf), root, "themes") && dir_exists(buf);
 }
 
@@ -214,7 +232,8 @@ static void provision_tree(void) {
     if (tree_at(env_str("OSR_ROOT", ""))) return;
 
     /* Where the launcher's self-bootstrap and `osr update --src` also look, so
-     * whichever of the three fetched the tree, this one finds it (lib/git.h). */
+     * whichever of the three fetched the tree, this one finds it (lib/git.h).
+     */
     if (!osr_dotfiles_dest(dest, sizeof(dest))) return;
     /* The tree is os-rice/ INSIDE the dotfiles repo, and the configs the
      * modules copy are config/ beside it -- the same two roots the launcher
@@ -225,8 +244,10 @@ static void provision_tree(void) {
         char *clone_args[3];
         const char *git_pkg[2];
 
-        osr_infof("no os-rice tree beside this binary - fetching %s into %s", url, dest);
-        git_pkg[0] = "git"; git_pkg[1] = NULL;
+        osr_infof("no os-rice tree beside this binary - fetching %s into %s",
+                  url, dest);
+        git_pkg[0] = "git";
+        git_pkg[1] = NULL;
         /* The package half detects the box on its way through (osr_mod_pkg),
          * so nothing has to be exported before this point. */
         if (!osr_have_cmd("git")) (void)osr_pkg_install(git_pkg);
@@ -234,14 +255,19 @@ static void provision_tree(void) {
          * to be resolved first. A later --user still wins: the runner calls
          * osr_resolve_user again with the name it was given. */
         osr_resolve_user(NULL);
-        clone_args[0] = (char *)"--depth"; clone_args[1] = (char *)"1"; clone_args[2] = NULL;
+        clone_args[0] = (char *)"--depth";
+        clone_args[1] = (char *)"1";
+        clone_args[2] = NULL;
         (void)osr_git_repo("os-rice dotfiles", url, dest, clone_args);
-        if (!tree_at(root)) osr_die("cloned %s but found no tree at %s", url, root);
+        if (!tree_at(root))
+            osr_die("cloned %s but found no tree at %s", url, root);
     }
 
-    if (osr_path_join(buf, sizeof(buf), dest, "config")) osr_setenv("OSR_DOTFILES", buf);
+    if (osr_path_join(buf, sizeof(buf), dest, "config"))
+        osr_setenv("OSR_DOTFILES", buf);
     osr_setenv("OSR_ROOT", root);
-    if (osr_path_join(buf, sizeof(buf), root, "lib")) osr_setenv("OSR_LIB", buf);
+    if (osr_path_join(buf, sizeof(buf), root, "lib"))
+        osr_setenv("OSR_LIB", buf);
 }
 
 /* startup_env -- the shell-level state lib/ui.sh used to establish before any
@@ -274,9 +300,8 @@ static void provision_tree(void) {
  * than to work around a missing key. The snap wrappers leave the pre-rewrite
  * value behind in *_SNAP_ORIG when they have one. */
 static void unsnap(void) {
-    static const char *const orig[] = {
-        "XDG_DATA_DIRS_VSCODE_SNAP_ORIG", "XDG_DATA_DIRS_SNAP_ORIG", NULL
-    };
+    static const char *const orig[] = { "XDG_DATA_DIRS_VSCODE_SNAP_ORIG",
+                                        "XDG_DATA_DIRS_SNAP_ORIG", NULL };
     const char *home;
     int i;
 
@@ -290,7 +315,8 @@ static void unsnap(void) {
             break;
         }
     }
-    if (orig[i] == NULL) osr_setenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
+    if (orig[i] == NULL)
+        osr_setenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
 
     home = env_str("SNAP_REAL_HOME", "");
     if (home[0] == '\0') home = env_str("HOME", "");

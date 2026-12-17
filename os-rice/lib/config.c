@@ -45,7 +45,8 @@
 #include "gnome.h"
 #include "module.h"
 
-/* --- local plumbing -------------------------------------------------------- */
+/* --- local plumbing --------------------------------------------------------
+ */
 
 static const char *tmp_root(void) {
     const char *t = env_str("TMPDIR", "/tmp");
@@ -65,8 +66,14 @@ static void tmp_path(Str *out, const char *stem, const char *suffix) {
 static void dir_of(Str *out, const char *path) {
     const char *slash = strrchr(path, '/');
     str_reset(out);
-    if (slash == NULL) { str_addc(out, '.'); return; }
-    if (slash == path) { str_addc(out, '/'); return; }
+    if (slash == NULL) {
+        str_addc(out, '.');
+        return;
+    }
+    if (slash == path) {
+        str_addc(out, '/');
+        return;
+    }
     str_add(out, path, (size_t)(slash - path));
 }
 
@@ -140,9 +147,12 @@ static void tool_version(Str *out, const char *tool) {
     str_reset(out);
     if (!osr_have_cmd(tool)) return;
     str_init(&raw);
-    argv[0] = (char *)tool; argv[1] = (char *)"--version"; argv[2] = NULL;
+    argv[0] = (char *)tool;
+    argv[1] = (char *)"--version";
+    argv[2] = NULL;
     (void)osr_run_capture(argv, &raw);
-    if (next_line(str_text(&raw), raw.len, &pos, &l)) str_add(out, l.start, l.len);
+    if (next_line(str_text(&raw), raw.len, &pos, &l))
+        str_add(out, l.start, l.len);
     str_free(&raw);
 }
 
@@ -152,10 +162,11 @@ static int line_is(const Line *l, const char *text) {
     return l->len == n && memcmp(l->start, text, n) == 0;
 }
 
-/* --- seeded layers --------------------------------------------------------- */
+/* --- seeded layers ---------------------------------------------------------
+ */
 
 int osr_seed_once(const char *src, const char *dst) {
-    if (osr_path_taken(dst)) {                   /* `[ -e ]`: a dangling symlink counts */
+    if (osr_path_taken(dst)) { /* `[ -e ]`: a dangling symlink counts */
         osr_infof("keeping existing %s (seeded once)", dst);
         return 1;
     }
@@ -168,13 +179,17 @@ int osr_seed_empty(const char *dst) {
 
     if (osr_path_taken(dst)) return 1;
     mkdir_parent(dst);
-    argv[0] = (char *)"touch"; argv[1] = (char *)dst; argv[2] = NULL;
+    argv[0] = (char *)"touch";
+    argv[1] = (char *)dst;
+    argv[2] = NULL;
     return osr_run_user(argv) == 0;
 }
 
-/* --- owned blocks ---------------------------------------------------------- */
+/* --- owned blocks ----------------------------------------------------------
+ */
 
-void osr_compose_block(Str *out, const char *path, const char *name, const char *body) {
+void osr_compose_block(Str *out, const char *path, const char *name,
+                       const char *body) {
     Str begin, end, text;
     char *buf;
     size_t len;
@@ -202,13 +217,20 @@ void osr_compose_block(Str *out, const char *path, const char *name, const char 
          * reproducing that disagreement is the point: what the sh version
          * produced there is what is on disk today. */
         for (i = 0; i + begin.len <= len && !has_marker; i++) {
-            if (memcmp(buf + i, str_text(&begin), begin.len) == 0) has_marker = 1;
+            if (memcmp(buf + i, str_text(&begin), begin.len) == 0)
+                has_marker = 1;
         }
         if (has_marker) {
             int skip = 0;
             while (next_line(buf, len, &pos, &line)) {
-                if (line_is(&line, str_text(&begin))) { skip = 1; continue; }
-                if (line_is(&line, str_text(&end)))   { skip = 0; continue; }
+                if (line_is(&line, str_text(&begin))) {
+                    skip = 1;
+                    continue;
+                }
+                if (line_is(&line, str_text(&end))) {
+                    skip = 0;
+                    continue;
+                }
                 if (!skip) {
                     str_add(out, line.start, line.len);
                     str_addc(out, '\n');
@@ -263,8 +285,9 @@ int osr_ensure_block(const char *path, const char *name, const char *body) {
 static void loader_body(Str *out, const char *dir, const char *glob_suffix) {
     str_setz(out, "for _f in \"", dir, (const char *)NULL);
     str_addz(out, "\"/*");
-    str_addzz(out, glob_suffix, "; do [ -r \"$_f\" ] && . \"$_f\"; done\nunset _f\n",
-        (const char *)NULL);
+    str_addzz(out, glob_suffix,
+              "; do [ -r \"$_f\" ] && . \"$_f\"; done\nunset _f\n",
+              (const char *)NULL);
 }
 
 int osr_install_zsh_loader(const char *rc_dir, const char *zshrc) {
@@ -297,7 +320,8 @@ int osr_install_xprofile_loader(const char *dir, const char *xprofile) {
     return ok;
 }
 
-/* --- composed configs ------------------------------------------------------ */
+/* --- composed configs ------------------------------------------------------
+ */
 
 /* PY_MERGE -- lib/config.sh's heredoc, byte for byte. The merge stays in
  * python3 rather than becoming C: json.dump's key order, two-space indent and
@@ -331,7 +355,10 @@ static int py_merge(const char *base, const char *frag, const char *out_path) {
     str_addz(&script, ".py");
 
     fp = fopen(str_text(&script), "wb");
-    if (fp == NULL) { str_free(&script); return 0; }
+    if (fp == NULL) {
+        str_free(&script);
+        return 0;
+    }
     fwrite(PY_MERGE, 1, sizeof(PY_MERGE) - 1, fp);
     fclose(fp);
 
@@ -348,20 +375,26 @@ static int py_merge(const char *base, const char *frag, const char *out_path) {
     return rc == 0;
 }
 
-int osr_compose_json_config(const char *base, const char *frag, const char *dst) {
+int osr_compose_json_config(const char *base, const char *frag,
+                            const char *dst) {
     Str tmp, name;
     int have_frag = file_exists(frag);
     int have_py = osr_have_cmd("python3");
     int ok;
 
-    if (!file_exists(base)) osr_die("compose_json_config: base not found: %s", base);
+    if (!file_exists(base))
+        osr_die("compose_json_config: base not found: %s", base);
 
     str_init(&name);
     base_of(&name, dst);
     if (!have_frag || !have_py) {
-        if (!have_frag) osr_infof("no rice fragment for %s - installing the base", str_text(&name));
-        if (!have_py)   osr_warnf("python3 not available - installing %s without the rice theme",
-                                  str_text(&name));
+        if (!have_frag)
+            osr_infof("no rice fragment for %s - installing the base",
+                      str_text(&name));
+        if (!have_py)
+            osr_warnf(
+                "python3 not available - installing %s without the rice theme",
+                str_text(&name));
         str_free(&name);
         return osr_install_file(base, dst);
     }
@@ -382,7 +415,8 @@ int osr_compose_json_config(const char *base, const char *frag, const char *dst)
     return ok;
 }
 
-int osr_compose_starship_config(const char *base, const char *frag, const char *dst) {
+int osr_compose_starship_config(const char *base, const char *frag,
+                                const char *dst) {
     Str out;
     char *bbuf, *fbuf;
     size_t blen, flen, pos = 0;
@@ -401,7 +435,8 @@ int osr_compose_starship_config(const char *base, const char *frag, const char *
      * table, which must stay LAST in the file. */
     while (next_line(bbuf, blen, &pos, &line)) {
         /* sed's address is a PREFIX match, not a whole-line one. */
-        if (line.len >= 16 && memcmp(line.start, "[palettes.theme]", 16) == 0) break;
+        if (line.len >= 16 && memcmp(line.start, "[palettes.theme]", 16) == 0)
+            break;
         str_add(&out, line.start, line.len);
         str_addc(&out, '\n');
     }
@@ -414,7 +449,8 @@ int osr_compose_starship_config(const char *base, const char *frag, const char *
     return ok;
 }
 
-/* --- configs adapted to the installed app ---------------------------------- */
+/* --- configs adapted to the installed app ----------------------------------
+ */
 
 /* foot_knows_theme_sections -- true when the installed foot understands
  * [colors-dark] (foot >= 1.26). An absent or unparseable foot answers no,
@@ -428,7 +464,8 @@ static int foot_knows_theme_sections(void) {
     str_init(&ver);
     tool_version(&ver, "foot");
     p = str_text(&ver);
-    /* `sed -n 's/^foot version: \([0-9][0-9.]*\).*'` -- the prefix is required. */
+    /* `sed -n 's/^foot version: \([0-9][0-9.]*\).*'` -- the prefix is required.
+     */
     if (strncmp(p, "foot version: ", 14) == 0) {
         p += 14;
         if (*p >= '0' && *p <= '9') {
@@ -454,9 +491,12 @@ int osr_install_foot_palette(const char *src, const char *dst) {
     buf = read_or_die(src, &len, "install_foot_palette: source");
     str_init(&out);
     while (next_line(buf, len, &pos, &line)) {
-        if (line_is(&line, "[colors-dark]"))       str_addz(&out, "[colors]");
-        else if (line_is(&line, "[colors-light]")) str_addz(&out, "[colors2]");
-        else                                       str_add(&out, line.start, line.len);
+        if (line_is(&line, "[colors-dark]"))
+            str_addz(&out, "[colors]");
+        else if (line_is(&line, "[colors-light]"))
+            str_addz(&out, "[colors2]");
+        else
+            str_add(&out, line.start, line.len);
         str_addc(&out, '\n');
     }
     free(buf);
@@ -506,15 +546,17 @@ int osr_install_alacritty_config(const char *src, const char *dst) {
     if (maj == 0 && min < 13) {
         /* Below 0.13 the format was YAML and this file is ignored entirely --
          * say so rather than pretend it landed. */
-        osr_warnf("alacritty %ld.%ld predates the TOML config (0.13) - it reads alacritty.yml and will ignore %s",
-                  maj, min, dst);
+        osr_warnf(
+            "alacritty %ld.%ld predates the TOML config (0.13) - it reads alacritty.yml and will ignore %s",
+            maj, min, dst);
     }
     if (maj > 0 || min >= 14) return osr_install_file(src, dst);
 
     buf = read_or_die(src, &len, "install_alacritty_config: source");
     str_init(&out);
     while (next_line(buf, len, &pos, &line)) {
-        if (line_is(&line, "[general]")) continue;   /* `sed '/^\[general\]$/d'` */
+        if (line_is(&line, "[general]"))
+            continue; /* `sed '/^\[general\]$/d'` */
         str_add(&out, line.start, line.len);
         str_addc(&out, '\n');
     }
@@ -524,7 +566,8 @@ int osr_install_alacritty_config(const char *src, const char *dst) {
     return ok;
 }
 
-/* --- whole directories ------------------------------------------------------ */
+/* --- whole directories ------------------------------------------------------
+ */
 
 int osr_apply_config(const char *name) {
     Str src, dst;
@@ -533,7 +576,8 @@ int osr_apply_config(const char *name) {
     str_initv(&src, &dst, (Str *)NULL);
     str_addzz(&src, osr_mod_theme_dir(), "/config/", name, (const char *)NULL);
     if (!dir_exists(str_text(&src))) {
-        osr_warnf("config '%s' not found in theme (%s) - skipping", name, str_text(&src));
+        osr_warnf("config '%s' not found in theme (%s) - skipping", name,
+                  str_text(&src));
         str_freev(&src, &dst, (Str *)NULL);
         return 1;
     }
@@ -549,7 +593,8 @@ int osr_apply_config(const char *name) {
     return ok;
 }
 
-/* --- Mozilla profiles ------------------------------------------------------- */
+/* --- Mozilla profiles -------------------------------------------------------
+ */
 
 /* add_profile -- one directory onto the list, ignoring anything that is not a
  * directory (a profiles.ini row for a profile that was deleted). */
@@ -611,15 +656,17 @@ void osr_mozilla_profiles(Str *out, const char *root) {
         size_t n = line.len;
         Str path;
 
-        while (n > 0 && is_space(*p)) { p++; n--; }
+        while (n > 0 && is_space(*p)) {
+            p++;
+            n--;
+        }
         if (n < 5 || memcmp(p, "Path=", 5) != 0) continue;
-        p += 5; n -= 5;
+        p += 5;
+        n -= 5;
         if (n == 0) continue;
 
         str_init(&path);
-        if (*p != '/') {
-            str_addzz(&path, root, "/", (const char *)NULL);
-        }
+        if (*p != '/') { str_addzz(&path, root, "/", (const char *)NULL); }
         str_add(&path, p, n);
         add_profile(out, str_text(&path));
         str_free(&path);
@@ -627,7 +674,8 @@ void osr_mozilla_profiles(Str *out, const char *root) {
     free(buf);
 }
 
-int osr_install_mozilla_layer(const char *root, const char *user_js, const char *user_chrome) {
+int osr_install_mozilla_layer(const char *root, const char *user_js,
+                              const char *user_chrome) {
     Str profiles;
     size_t pos = 0;
     Line line;
@@ -651,7 +699,8 @@ int osr_install_mozilla_layer(const char *root, const char *user_js, const char 
             osr_install_layer(user_js, str_text(&dst));
             str_free(&dst);
         }
-        if (user_chrome != NULL && *user_chrome != '\0' && file_exists(user_chrome)) {
+        if (user_chrome != NULL && *user_chrome != '\0'
+            && file_exists(user_chrome)) {
             str_init(&dst);
             str_addzz(&dst, str_text(&dir), "/chrome", (const char *)NULL);
             osr_mkdir_p(str_text(&dst));
@@ -664,7 +713,9 @@ int osr_install_mozilla_layer(const char *root, const char *user_js, const char 
     str_free(&profiles);
 
     if (n == 0) {
-        osr_warnf("no profile under %s yet - launch the app once, then rerun this module", root);
+        osr_warnf(
+            "no profile under %s yet - launch the app once, then rerun this module",
+            root);
     } else {
         osr_infof("applied Mozilla layer to %ld profile(s) under %s", n, root);
     }
@@ -680,7 +731,10 @@ static int same_content(const char *a, const char *b) {
     ba = slurp(a, &la);
     if (ba == NULL) return 0;
     bb = slurp(b, &lb);
-    if (bb == NULL) { free(ba); return 0; }
+    if (bb == NULL) {
+        free(ba);
+        return 0;
+    }
     same = la == lb && (la == 0 || memcmp(ba, bb, la) == 0);
     free(ba);
     free(bb);
@@ -701,14 +755,15 @@ static void write_as_user(const char *path, const char *text, size_t len) {
     str_free(&tmp);
 }
 
-/* --- .desktop launcher switches --------------------------------------------- */
+/* --- .desktop launcher switches ---------------------------------------------
+ */
 #ifndef _WIN32
 /* stamp_exec -- `sed "s|^Exec=\\([^ ]*\\)|Exec=\\1 <flags>|"`: insert the
  * switches straight after the binary in every Exec= line ([Desktop Action]
  * entries included) and before the %U field code -- positional arguments after
  * it are URLs, not switches. */
-static void stamp_exec(Str *out, const char *text, size_t len, const char *flags,
-                       const char *keys) {
+static void stamp_exec(Str *out, const char *text, size_t len,
+                       const char *flags, const char *keys) {
     size_t pos = 0;
     Line line;
 
@@ -747,10 +802,11 @@ static size_t flags_line_id(const Line *line, const char **id, const char **val,
     size_t pre = sizeof(OSR_FLAGS_KEY) - 1;
     size_t i;
 
-    if (line->len <= pre || memcmp(line->start, OSR_FLAGS_KEY, pre) != 0) return 0;
+    if (line->len <= pre || memcmp(line->start, OSR_FLAGS_KEY, pre) != 0)
+        return 0;
     for (i = pre; i < line->len; i++) {
         if (line->start[i] != '=') continue;
-        if (i == pre) return 0;                        /* no id between - and = */
+        if (i == pre) return 0; /* no id between - and = */
         *id = line->start + pre;
         *val = line->start + i + 1;
         *val_len = line->len - i - 1;
@@ -759,16 +815,19 @@ static size_t flags_line_id(const Line *line, const char **id, const char **val,
     return 0;
 }
 
-int osr_desktop_add_flags(const char *id, const char *pattern, const char *flags) {
+int osr_desktop_add_flags(const char *id, const char *pattern,
+                          const char *flags) {
     /* A variable only so a unit test can aim at a fixture dir. */
-    const char *dirs = env_str("OSR_DESKTOP_DIRS",
-                               "/usr/share/applications /usr/local/share/applications");
+    const char *dirs =
+        env_str("OSR_DESKTOP_DIRS",
+                "/usr/share/applications /usr/local/share/applications");
     const char *p = dirs;
     Str apps, dst, body;
     int n = 0;
 
     str_init(&apps);
-    str_addzz(&apps, osr_mod_home(), "/.local/share/applications", (const char *)NULL);
+    str_addzz(&apps, osr_mod_home(), "/.local/share/applications",
+              (const char *)NULL);
     osr_mkdir_p(str_text(&apps));
     str_initv(&dst, &body, (Str *)NULL);
 
@@ -797,16 +856,21 @@ int osr_desktop_add_flags(const char *id, const char *pattern, const char *flags
                 if (!file_exists(g.gl_pathv[i])) continue;
                 str_init(&base);
                 base_of(&base, g.gl_pathv[i]);
-                str_setz(&dst, str_text(&apps), "/", str_text(&base), (const char *)NULL);
+                str_setz(&dst, str_text(&apps), "/", str_text(&base),
+                         (const char *)NULL);
 
                 /* The VENDOR's file is always the source. The user copy is a
                  * derived artefact -- rebuilt from scratch every run, so a
                  * switch dropped from a module's list disappears with it
                  * instead of surviving in a copy that is its own input. */
                 sys = slurp(g.gl_pathv[i], &slen);
-                if (sys == NULL) { str_free(&base); continue; }
+                if (sys == NULL) {
+                    str_free(&base);
+                    continue;
+                }
                 n++;
-                if (file_exists(str_text(&dst))) old = slurp(str_text(&dst), &olen);
+                if (file_exists(str_text(&dst)))
+                    old = slurp(str_text(&dst), &olen);
 
                 /* What the other modules asked for, read back from the copy's
                  * own bookkeeping keys, with this caller's list merged in at
@@ -822,12 +886,12 @@ int osr_desktop_add_flags(const char *id, const char *pattern, const char *flags
                         klen = flags_line_id(&line, &kid, &val, &vlen);
                         if (klen == 0) continue;
                         if (klen == strlen(id) && memcmp(kid, id, klen) == 0)
-                            continue;                     /* ours: replaced below */
+                            continue; /* ours: replaced below */
                         if (!placed && strncmp(kid, id, klen) > 0) {
                             placed = 1;
                             str_addzz(&merged, flags, " ", (const char *)NULL);
-                            str_addzz(&keys, OSR_FLAGS_KEY, id, "=", flags, "\n",
-                                      (const char *)NULL);
+                            str_addzz(&keys, OSR_FLAGS_KEY, id, "=", flags,
+                                      "\n", (const char *)NULL);
                         }
                         str_add(&merged, val, vlen);
                         str_addc(&merged, ' ');
@@ -839,17 +903,21 @@ int osr_desktop_add_flags(const char *id, const char *pattern, const char *flags
                     str_addz(&merged, flags);
                     str_addzz(&keys, OSR_FLAGS_KEY, id, "=", flags, "\n",
                               (const char *)NULL);
-                } else while (merged.len > 0 && merged.p[merged.len - 1] == ' ') {
-                    merged.p[--merged.len] = '\0';        /* no ` %U` gap */
-                }
+                } else
+                    while (merged.len > 0 && merged.p[merged.len - 1] == ' ') {
+                        merged.p[--merged.len] = '\0'; /* no ` %U` gap */
+                    }
 
                 str_reset(&body);
-                stamp_exec(&body, sys, slen, str_text(&merged), str_text(&keys));
+                stamp_exec(&body, sys, slen, str_text(&merged),
+                           str_text(&keys));
                 free(sys);
-                /* Byte-identical output is a rerun: leave the file's mtime be. */
-                if (old == NULL || olen != body.len ||
-                    memcmp(old, str_text(&body), olen) != 0) {
-                    osr_infof("stamping launcher switches into %s", str_text(&base));
+                /* Byte-identical output is a rerun: leave the file's mtime be.
+                 */
+                if (old == NULL || olen != body.len
+                    || memcmp(old, str_text(&body), olen) != 0) {
+                    osr_infof("stamping launcher switches into %s",
+                              str_text(&base));
                     osr_write_user(str_text(&dst), str_text(&body));
                 }
                 free(old);
@@ -862,7 +930,9 @@ int osr_desktop_add_flags(const char *id, const char *pattern, const char *flags
 
     if (n > 0 && osr_have_cmd("update-desktop-database")) {
         char *argv[3];
-        argv[0] = (char *)"update-desktop-database"; argv[1] = apps.p; argv[2] = NULL;
+        argv[0] = (char *)"update-desktop-database";
+        argv[1] = apps.p;
+        argv[2] = NULL;
         (void)osr_run_user_quiet(argv);
     }
     str_freev(&apps, &dst, &body, (Str *)NULL);
@@ -886,10 +956,9 @@ static int ends_with(const char *s, const char *suffix) {
 }
 
 int osr_is_image(const char *path) {
-    static const char *exts[] = {
-        ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif",
-        ".JPG", ".JPEG", ".PNG", ".WEBP", NULL
-    };
+    static const char *exts[] = { ".jpg", ".jpeg", ".png", ".webp",
+                                  ".bmp", ".gif",  ".JPG", ".JPEG",
+                                  ".PNG", ".WEBP", NULL };
     size_t i;
     if (!file_exists(path)) return 0;
     for (i = 0; exts[i] != NULL; i++)
@@ -928,7 +997,8 @@ static void first_line(Str *out, const Str *lines) {
     size_t pos = 0;
     Line l;
     str_reset(out);
-    if (next_line(str_text(lines), lines->len, &pos, &l)) str_add(out, l.start, l.len);
+    if (next_line(str_text(lines), lines->len, &pos, &l))
+        str_add(out, l.start, l.len);
 }
 
 void osr_theme_wallpaper(Str *out) {
@@ -1014,7 +1084,7 @@ int osr_install_wallpaper_layer(const char *src, const char *dst) {
 
     buf = read_or_die(src, &len, "install_wallpaper_layer: source");
     str_initv(&out, &body, (Str *)NULL);
-    for (i = 0; i < len; ) {
+    for (i = 0; i < len;) {
         if (i + mlen <= len && memcmp(buf + i, MARK, mlen) == 0) {
             str_add(&out, str_text(&wp), wp.len);
             i += mlen;
@@ -1071,8 +1141,8 @@ static void file_uri(Str *out, const char *path) {
     for (i = 0; p[i] != '\0'; i++) {
         unsigned char c = p[i];
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-            || (c >= '0' && c <= '9')
-            || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
+            || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+            || c == '~' || c == '/') {
             str_addc(out, (char)c);
         } else {
             str_addc(out, '%');
@@ -1089,7 +1159,8 @@ static void file_uri(Str *out, const char *path) {
  * old image the moment the desktop switches to dark. Returns 1 when this is a
  * GNOME session and the writes were attempted. */
 static int gnome_wallpaper(const char *img) {
-    static const char *const keys[] = { "picture-uri", "picture-uri-dark", NULL };
+    static const char *const keys[] = { "picture-uri", "picture-uri-dark",
+                                        NULL };
     Str uri;
     char *argv[6];
     int i;
@@ -1106,7 +1177,8 @@ static int gnome_wallpaper(const char *img) {
     for (i = 0; keys[i] != NULL; i++) {
         argv[3] = (char *)keys[i];
         if (osr_run_user_quiet(argv) != 0)
-            osr_warnf("could not set %s - the desktop keeps its wallpaper", keys[i]);
+            osr_warnf("could not set %s - the desktop keeps its wallpaper",
+                      keys[i]);
     }
     str_free(&uri);
     return 1;
@@ -1116,22 +1188,31 @@ void osr_wallpaper_set_live(const char *img) {
     char *argv[5];
 
     if (osr_have_cmd("swww")) {
-        argv[0] = (char *)"swww"; argv[1] = (char *)"img";
-        argv[2] = (char *)img; argv[3] = NULL;
-        if (osr_run_user_quiet(argv) != 0) osr_warnf("swww failed to set wallpaper");
+        argv[0] = (char *)"swww";
+        argv[1] = (char *)"img";
+        argv[2] = (char *)img;
+        argv[3] = NULL;
+        if (osr_run_user_quiet(argv) != 0)
+            osr_warnf("swww failed to set wallpaper");
     } else if (osr_have_cmd("hyprctl")) {
         Str spec;
         str_init(&spec);
-        str_addc(&spec, ',');            /* `,<path>`: every monitor */
+        str_addc(&spec, ','); /* `,<path>`: every monitor */
         str_addz(&spec, img);
-        argv[0] = (char *)"hyprctl"; argv[1] = (char *)"hyprpaper";
-        argv[2] = (char *)"wallpaper"; argv[3] = spec.p; argv[4] = NULL;
+        argv[0] = (char *)"hyprctl";
+        argv[1] = (char *)"hyprpaper";
+        argv[2] = (char *)"wallpaper";
+        argv[3] = spec.p;
+        argv[4] = NULL;
         if (osr_run_user_quiet(argv) != 0) osr_warnf("hyprpaper failed");
         str_free(&spec);
     } else if (osr_have_cmd("feh")) {
-        argv[0] = (char *)"feh"; argv[1] = (char *)"--bg-scale";
-        argv[2] = (char *)img; argv[3] = NULL;
-        if (osr_run_user_quiet(argv) != 0) osr_warnf("feh failed to set wallpaper");
+        argv[0] = (char *)"feh";
+        argv[1] = (char *)"--bg-scale";
+        argv[2] = (char *)img;
+        argv[3] = NULL;
+        if (osr_run_user_quiet(argv) != 0)
+            osr_warnf("feh failed to set wallpaper");
     } else if (gnome_wallpaper(img)) {
         /* Painted through gsettings, above. */
     } else {
@@ -1168,7 +1249,10 @@ int osr_apply_wallpaper(void) {
     Str wp;
     str_init(&wp);
     osr_install_wallpaper(&wp);
-    if (wp.len == 0) { str_free(&wp); return 1; }
+    if (wp.len == 0) {
+        str_free(&wp);
+        return 1;
+    }
     osr_wallpaper_record(str_text(&wp));
     osr_wallpaper_set_live(str_text(&wp));
     str_free(&wp);
@@ -1185,7 +1269,8 @@ static int seen_basename(const Str *seen, const char *base) {
     str_init(&needle);
     str_addzz(&needle, "|", base, (const char *)NULL);
     for (i = 0; i + needle.len <= seen->len && !found; i++)
-        if (memcmp(str_text(seen) + i, str_text(&needle), needle.len) == 0) found = 1;
+        if (memcmp(str_text(seen) + i, str_text(&needle), needle.len) == 0)
+            found = 1;
     str_free(&needle);
     return found;
 }
@@ -1252,14 +1337,19 @@ static void absolute(Str *out, const char *path) {
     char buf[4096];
 
     str_reset(out);
-    if (*path == '/') { str_addz(out, path); return; }
+    if (*path == '/') {
+        str_addz(out, path);
+        return;
+    }
 
     str_init(&dir);
     dir_of(&dir, path);
     str_init(&base);
     base_of(&base, path);
-    if (osr_absolute_dir(str_text(&dir), buf, sizeof(buf))) str_addz(out, buf);
-    else                                                    str_addz(out, str_text(&dir));
+    if (osr_absolute_dir(str_text(&dir), buf, sizeof(buf)))
+        str_addz(out, buf);
+    else
+        str_addz(out, str_text(&dir));
     str_addc(out, '/');
     str_add(out, str_text(&base), base.len);
     str_freev(&dir, &base, (Str *)NULL);
@@ -1308,33 +1398,68 @@ void osr_choose_wallpaper(Str *out, const char *path) {
     str_free(&installed);
 }
 
-/* --- the command ----------------------------------------------------------- */
+/* --- the command -----------------------------------------------------------
+ */
 
 static int config_usage(void) {
     fputs("usage: osr config <subcommand> [args]\n\n", stderr);
-    fputs("  seed-once <src> <dst>            copy only when dst is absent\n", stderr);
-    fputs("  seed-empty <dst>                 create it empty when absent\n", stderr);
-    fputs("  zsh-loader <rc-dir> <zshrc>      own the rc.d loader block\n", stderr);
+    fputs("  seed-once <src> <dst>            copy only when dst is absent\n",
+          stderr);
+    fputs("  seed-empty <dst>                 create it empty when absent\n",
+          stderr);
+    fputs("  zsh-loader <rc-dir> <zshrc>      own the rc.d loader block\n",
+          stderr);
     fputs("  zsh-zshenv <zshenv>              own the .zshenv block\n", stderr);
-    fputs("  xprofile-loader <dir> <file>     own the .xprofile loader block\n", stderr);
-    fputs("  json <base> <fragment> <dst>     base with the rice's keys merged over it\n", stderr);
-    fputs("  starship <base> <palette> <dst>  base body plus the rice palette\n", stderr);
-    fputs("  foot-palette <src> <dst>         palette, section names per foot version\n", stderr);
-    fputs("  alacritty <src> <dst>            config, [general] per alacritty version\n", stderr);
-    fputs("  apply <name>                     a theme's config/<name> dir into ~/.config\n", stderr);
-    fputs("  mozilla-profiles <root>          every profile dir, one per line\n", stderr);
-    fputs("  mozilla <root> <user.js> <userChrome.css>   the layer into each profile\n", stderr);
+    fputs("  xprofile-loader <dir> <file>     own the .xprofile loader block\n",
+          stderr);
+    fputs(
+        "  json <base> <fragment> <dst>     base with the rice's keys merged over it\n",
+        stderr);
+    fputs(
+        "  starship <base> <palette> <dst>  base body plus the rice palette\n",
+        stderr);
+    fputs(
+        "  foot-palette <src> <dst>         palette, section names per foot version\n",
+        stderr);
+    fputs(
+        "  alacritty <src> <dst>            config, [general] per alacritty version\n",
+        stderr);
+    fputs(
+        "  apply <name>                     a theme's config/<name> dir into ~/.config\n",
+        stderr);
+    fputs(
+        "  mozilla-profiles <root>          every profile dir, one per line\n",
+        stderr);
+    fputs(
+        "  mozilla <root> <user.js> <userChrome.css>   the layer into each profile\n",
+        stderr);
     fputs("  is-image <path>                  exit 0 when it is one\n", stderr);
-    fputs("  wallpapers [theme-dir]           the theme's images, one per line\n", stderr);
-    fputs("  wallpaper                        the wallpaper this theme should use\n", stderr);
-    fputs("  install-wallpaper                install it, print where it landed\n", stderr);
-    fputs("  install-wallpaper-file <src>     install one image into the library\n", stderr);
-    fputs("  wallpaper-layer <src> <dst>      a layer with {{WALLPAPER_PATH}} filled in\n", stderr);
-    fputs("  wallpaper-record <path>          write it down (file + state)\n", stderr);
-    fputs("  wallpaper-set <path>             hand it to the session's setter\n", stderr);
-    fputs("  apply-wallpaper                  install + record + paint\n", stderr);
-    fputs("  wallpaper-library                every image the user can pick\n", stderr);
-    fputs("  choose-wallpaper <path>          make it this theme's wallpaper\n", stderr);
+    fputs(
+        "  wallpapers [theme-dir]           the theme's images, one per line\n",
+        stderr);
+    fputs(
+        "  wallpaper                        the wallpaper this theme should use\n",
+        stderr);
+    fputs(
+        "  install-wallpaper                install it, print where it landed\n",
+        stderr);
+    fputs(
+        "  install-wallpaper-file <src>     install one image into the library\n",
+        stderr);
+    fputs(
+        "  wallpaper-layer <src> <dst>      a layer with {{WALLPAPER_PATH}} filled in\n",
+        stderr);
+    fputs("  wallpaper-record <path>          write it down (file + state)\n",
+          stderr);
+    fputs(
+        "  wallpaper-set <path>             hand it to the session's setter\n",
+        stderr);
+    fputs("  apply-wallpaper                  install + record + paint\n",
+          stderr);
+    fputs("  wallpaper-library                every image the user can pick\n",
+          stderr);
+    fputs("  choose-wallpaper <path>          make it this theme's wallpaper\n",
+          stderr);
     return 2;
 }
 
@@ -1396,7 +1521,8 @@ int osr_config_main(int argc, char **argv) {
         str_free(&out);
         return 0;
     }
-    if (strcmp(argv[1], "wallpaper") == 0 && argc == 2) return print_path(osr_theme_wallpaper);
+    if (strcmp(argv[1], "wallpaper") == 0 && argc == 2)
+        return print_path(osr_theme_wallpaper);
     if (strcmp(argv[1], "install-wallpaper") == 0 && argc == 2)
         return print_path(osr_install_wallpaper);
     if (strcmp(argv[1], "install-wallpaper-file") == 0 && argc == 3) {
@@ -1419,7 +1545,8 @@ int osr_config_main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "apply-wallpaper") == 0 && argc == 2)
         return osr_apply_wallpaper() ? 0 : 1;
-    if (strcmp(argv[1], "wallpaper-library") == 0 && argc == 2) return print_path(osr_wallpaper_library);
+    if (strcmp(argv[1], "wallpaper-library") == 0 && argc == 2)
+        return print_path(osr_wallpaper_library);
     if (strcmp(argv[1], "choose-wallpaper") == 0 && argc == 3) {
         Str out;
         str_init(&out);

@@ -86,7 +86,8 @@ int main(void) {
 
     /* curl writes a byte or two where the fetch asked for them, so the unzip
      * that follows has something to open. */
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
         "[ -f \"$DL_FAIL\" ] && exit 22\n"
         "_out=''\n"
@@ -96,7 +97,8 @@ int main(void) {
         "exit 0\n");
     /* unzip lays down one file, so the tree shows that the font landed rather
      * than only that unzip was called. */
-    osr_sb_stub_body(&sb, "unzip",
+    osr_sb_stub_body(
+        &sb, "unzip",
         "printf 'unzip %s\\n' \"$*\" >>\"$LOG\"\n"
         "[ -f \"$UNZIP_FAIL\" ] && exit 9\n"
         "_d=''\n"
@@ -104,17 +106,18 @@ int main(void) {
         "[ -n \"$_d\" ] && { mkdir -p \"$_d\"; printf 'glyphs\\n' >\"$_d/FontFile.ttf\"; }\n"
         "exit 0\n");
     osr_sb_stub_body(&sb, "fc-cache",
-        "printf 'fc-cache %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'fc-cache %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "fc-list",
-        "printf 'fc-list\\n' >>\"$LOG\"\n"
-        "[ -f \"$FC_LIST\" ] && cat \"$FC_LIST\"\nexit 0\n");
+                     "printf 'fc-list\\n' >>\"$LOG\"\n"
+                     "[ -f \"$FC_LIST\" ] && cat \"$FC_LIST\"\nexit 0\n");
 
     /* ================================================================
      * 1. The happy path
      * ================================================================ */
     fresh();
     install(NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester fc-list\n"
         "fc-list\n"
         "sudo -u tester mkdir -p ROOT/home/.local/share/fonts\n"
@@ -131,18 +134,21 @@ int main(void) {
         "fc-cache -f ROOT/home/.local/share/fonts\n",
         "probe fontconfig, download the release, unzip into the user's font "
         "directory, refresh the cache");
-    osr_assert_tree_is(&sb, "home/.local/share/fonts",
+    osr_assert_tree_is(
+        &sb, "home/.local/share/fonts",
         "home/.local/share/fonts\n"
         "home/.local/share/fonts/FontFile.ttf\n",
         "the font lands in the user's own font directory, not a system one");
-    osr_assert_tree_is(&sb, "tmp", "tmp\n",
+    osr_assert_tree_is(
+        &sb, "tmp", "tmp\n",
         "the staging zip is cleaned up rather than left in TMPDIR");
 
     /* JetBrainsMono is the default because it is what the rices ask for, but
      * the family is an argument and it reaches both the URL and the probe. */
     fresh();
     install("FiraCode");
-    osr_assert_log(&sb,
+    osr_assert_log(
+        &sb,
         "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/FiraCode.zip",
         "a named family is fetched from that family's release asset");
 
@@ -151,9 +157,11 @@ int main(void) {
      * and the cache refresh -- runs as OSR_USER, because a font is user-space
      * (SS8) and fontconfig's cache is per-user. A file unpacked as root under
      * ~/.local would be one the user cannot later replace. */
-    osr_refute_log(&sb, "sudo unzip",
+    osr_refute_log(
+        &sb, "sudo unzip",
         "the unpack never runs as root: it writes into the user's home (SS8)");
-    osr_refute_log(&sb, "sudo fc-cache",
+    osr_refute_log(
+        &sb, "sudo fc-cache",
         "the cache refresh never runs as root: the cache is the user's");
 
     /* ================================================================
@@ -167,12 +175,13 @@ int main(void) {
     registered("/usr/share/fonts/JetBrainsMonoNerdFont-Regular.ttf: "
                "JetBrainsMono Nerd Font\n");
     install(NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester fc-list\n"
         "fc-list\n",
         "a registered family is probed and then nothing else happens (SS2)");
     osr_assert_out(&sb, "JetBrainsMono Nerd Font already installed - skipping",
-        "the skip names the family it recognised");
+                   "the skip names the family it recognised");
 
     fresh();
     registered("/f.ttf: jetbrainsmono nerd font mono\n");
@@ -182,7 +191,8 @@ int main(void) {
     fresh();
     registered("/f.ttf: JetBrainsMono\n/g.ttf: Nerd Something Else\n");
     install(NULL);
-    osr_assert_log(&sb, "curl",
+    osr_assert_log(
+        &sb, "curl",
         "the family and 'Nerd' on DIFFERENT lines are two fonts, not a match");
 
     fresh();
@@ -199,23 +209,25 @@ int main(void) {
     fresh();
     osr_sb_write(&sb, "DL_FAIL", "", 0644);
     osr_assert_rc(install(NULL), 0, "a failed download is not fatal");
-    osr_assert_err(&sb, "failed to download JetBrainsMono Nerd Font",
+    osr_assert_err(
+        &sb, "failed to download JetBrainsMono Nerd Font",
         "a failed download warns, and names the URL it could not reach");
     osr_refute_log(&sb, "unzip",
-        "nothing is unzipped when there is nothing downloaded");
+                   "nothing is unzipped when there is nothing downloaded");
     osr_assert_tree_is(&sb, "tmp", "tmp\n",
-        "a failed download leaves no half-written zip behind");
+                       "a failed download leaves no half-written zip behind");
     osr_sb_rm(&sb, "DL_FAIL");
 
     fresh();
     osr_sb_write(&sb, "UNZIP_FAIL", "", 0644);
     osr_assert_rc(install(NULL), 0, "a failed unzip is not fatal");
     osr_assert_err(&sb, "failed to unzip JetBrainsMono Nerd Font",
-        "a failed unzip warns rather than aborting the rice");
-    osr_refute_log(&sb, "fc-cache",
+                   "a failed unzip warns rather than aborting the rice");
+    osr_refute_log(
+        &sb, "fc-cache",
         "the font cache is not refreshed when nothing was installed");
     osr_assert_tree_is(&sb, "tmp", "tmp\n",
-        "a failed unzip still cleans up its staging file");
+                       "a failed unzip still cleans up its staging file");
     osr_sb_rm(&sb, "UNZIP_FAIL");
 
     /* No unzip on the box -- Windows XP, or a minimal POSIX image. The
@@ -228,13 +240,14 @@ int main(void) {
     osr_sb_env(&sb, "ZIP_SRC", hs_text(&fixture));
     osr_assert_rc(install(NULL), 0, "a box without unzip is not fatal");
     osr_refute_log(&sb, "unzip",
-        "no unzip is called -- there is none, and none is needed");
+                   "no unzip is called -- there is none, and none is needed");
     osr_assert_file(&sb, "home/.local/share/fonts/p/hello.txt", "hello",
-        "the zip is unpacked by the built-in reader instead");
+                    "the zip is unpacked by the built-in reader instead");
     osr_assert_tree_is(&sb, "tmp", "tmp\n",
-        "and the staging zip is still cleaned up");
+                       "and the staging zip is still cleaned up");
     osr_sb_env(&sb, "ZIP_SRC", "");
-    osr_sb_stub_body(&sb, "unzip",
+    osr_sb_stub_body(
+        &sb, "unzip",
         "printf 'unzip %s\\n' \"$*\" >>\"$LOG\"\n"
         "_d=''\n"
         "while [ $# -gt 0 ]; do [ \"$1\" = \"-d\" ] && { _d=$2; shift; }; shift; done\n"
@@ -249,7 +262,8 @@ int main(void) {
     osr_sb_rm(&sb, "bin/fc-list");
     osr_sb_rm(&sb, "bin/fc-cache");
     osr_assert_rc(install(NULL), 0, "a box without fontconfig is not fatal");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester mkdir -p ROOT/home/.local/share/fonts\n"
         /* A HEAD request first, for the total the progress line counts
          * against; it is not escalated because it writes nothing. */
@@ -261,7 +275,8 @@ int main(void) {
         "ROOT/home/.local/share/fonts\n"
         "unzip -q -o ROOT/tmp/JetBrainsMono-X -d ROOT/home/.local/share/fonts\n",
         "with no fontconfig the font still lands, unprobed and uncached");
-    osr_assert_tree_is(&sb, "home/.local/share/fonts",
+    osr_assert_tree_is(
+        &sb, "home/.local/share/fonts",
         "home/.local/share/fonts\n"
         "home/.local/share/fonts/FontFile.ttf\n",
         "the font is on disk even where fontconfig cannot be told about it");
@@ -275,8 +290,9 @@ int main(void) {
      * the app is told to re-read it.
      * ================================================================ */
     osr_sb_stub_body(&sb, "termux-reload-settings",
-        "printf 'termux-reload-settings\\n' >>\"$LOG\"\nexit 0\n");
-    osr_sb_stub_body(&sb, "unzip",
+                     "printf 'termux-reload-settings\\n' >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(
+        &sb, "unzip",
         "printf 'unzip %s\\n' \"$*\" >>\"$LOG\"\n"
         "_d=''\n"
         "while [ $# -gt 0 ]; do [ \"$1\" = \"-d\" ] && { _d=$2; shift; }; shift; done\n"
@@ -287,10 +303,12 @@ int main(void) {
     fresh();
     osr_sb_env(&sb, "TERMUX_VERSION", "0.118.0");
     osr_assert_rc(install(NULL), 0, "the Termux path is best-effort too");
-    osr_assert_file(&sb, "home/.termux/font.ttf", "mono\n",
+    osr_assert_file(
+        &sb, "home/.termux/font.ttf", "mono\n",
         "the Mono cut is what lands at ~/.termux/font.ttf: the terminal is "
         "monospaced and that variant's advance widths are the cell");
-    osr_assert_log(&sb, "termux-reload-settings",
+    osr_assert_log(
+        &sb, "termux-reload-settings",
         "the running terminal is told to re-read it, or it keeps the old face "
         "until the app restarts");
 
@@ -299,15 +317,17 @@ int main(void) {
     osr_sb_reset(&sb);
     (void)install(NULL);
     osr_assert_out(&sb, "already installed - skipping",
-        "the second run skips the download");
-    osr_refute_log(&sb, "termux-reload-settings",
+                   "the second run skips the download");
+    osr_refute_log(
+        &sb, "termux-reload-settings",
         "an unchanged font.ttf is not rewritten, so the terminal is not "
         "reloaded (and its scrollback not cleared) for nothing");
 
     osr_sb_rm(&sb, "home/.termux");
     osr_sb_reset(&sb);
     (void)install(NULL);
-    osr_assert_file(&sb, "home/.termux/font.ttf", "mono\n",
+    osr_assert_file(
+        &sb, "home/.termux/font.ttf", "mono\n",
         "and a font.ttf deleted by hand is put back on the next run");
     osr_sb_env(&sb, "TERMUX_VERSION", "");
 

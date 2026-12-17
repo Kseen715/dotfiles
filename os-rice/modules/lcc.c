@@ -99,8 +99,10 @@ static void sed_escape(Str *out, const char *s) {
 /* run_sh_user -- one osr_run_step_user around `sh -c <script>`. */
 static int run_sh_user(const char *desc, const char *script) {
     char *argv[4];
-    argv[0] = (char *)"sh"; argv[1] = (char *)"-c";
-    argv[2] = (char *)script; argv[3] = NULL;
+    argv[0] = (char *)"sh";
+    argv[1] = (char *)"-c";
+    argv[2] = (char *)script;
+    argv[3] = NULL;
     return osr_run_step_user(desc, argv);
 }
 
@@ -109,8 +111,8 @@ int osrm_lcc(void) {
     Str crtbegin, crtend, libgcc, incdir;
     int ok = 1;
 
-    str_initv(&prefix, &bin, &src, &srclcc, &patch, &gz, &script, &esc, &crtbegin, &crtend,
-        &libgcc, &incdir, (Str *)NULL);
+    str_initv(&prefix, &bin, &src, &srclcc, &patch, &gz, &script, &esc,
+              &crtbegin, &crtend, &libgcc, &incdir, (Str *)NULL);
 
     join(&prefix, osr_mod_home(), LCC_REL);
     join(&bin, osr_mod_home(), ".local/bin");
@@ -131,7 +133,8 @@ int osrm_lcc(void) {
     {
         static const char *const pkgs[] = { "build", NULL };
         if (!osr_pkg_install_step("Installing lcc build toolchain", pkgs)) {
-            ok = 0; goto out;
+            ok = 0;
+            goto out;
         }
     }
 
@@ -143,7 +146,8 @@ int osrm_lcc(void) {
         if (!gcc_print(&crtbegin, 1, "-print-file-name=crtbegin.o")) {
             osr_warnf("lcc needs 32-bit multilib dev libraries (gcc -m32) and "
                       "none could be installed - skipping lcc");
-            ok = 0; goto out;
+            ok = 0;
+            goto out;
         }
     }
 
@@ -151,22 +155,26 @@ int osrm_lcc(void) {
     osr_fetch_ensure();
     if (osr_fetch_backend()[0] == '\0') {
         osr_warnf("lcc: no downloader available (curl/wget) - skipping");
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* Clean slate, then the directory skeleton. A partial failed run must
      * not leave half-built objects behind for the rerun to reuse. */
-    str_setz(&script, "rm -rf ", str_text(&prefix), " && mkdir -p ", str_text(&src), " ",
-        str_text(&prefix), "/include ", str_text(&prefix), "/gcc ", str_text(&prefix),
-        "/include-patch/bits", (const char *)NULL);
+    str_setz(&script, "rm -rf ", str_text(&prefix), " && mkdir -p ",
+             str_text(&src), " ", str_text(&prefix), "/include ",
+             str_text(&prefix), "/gcc ", str_text(&prefix),
+             "/include-patch/bits", (const char *)NULL);
     if (!run_sh_user("Preparing lcc install directory", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* Fetch + extract the upstream tarball. */
     if (!osr_fetch_download(LCC_URL, str_text(&gz), 0)) {
         osr_warnf("lcc: failed to download the source tarball");
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
     {
         OsrExtract ex;
@@ -175,32 +183,36 @@ int osrm_lcc(void) {
         ex.dest_dir = str_text(&src);
         if (!osr_extract(&ex)) {
             osr_warnf("lcc: failed to extract the source tarball");
-            ok = 0; goto out;
+            ok = 0;
+            goto out;
         }
     }
     /* The tarball unpacks as lcc-master/; the build below expects lcc/. */
-    str_setz(&script, "mv ", str_text(&src), "/lcc-master ", str_text(&src), "/lcc",
-        (const char *)NULL);
+    str_setz(&script, "mv ", str_text(&src), "/lcc-master ", str_text(&src),
+             "/lcc", (const char *)NULL);
     if (!run_sh_user("Extracting lcc source", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* Ship the patched driver, baking the prefix into @LCCPREFIX@. */
     join(&patch, osr_mod_root(), "modules/src/lcc-linux.c");
     sed_escape(&esc, str_text(&prefix));
     str_setz(&script, "cp ", str_text(&patch), " ", str_text(&srclcc),
-        "/etc/linux.c && sed -i 's#@LCCPREFIX@#", str_text(&esc), "/#g' ", str_text(&srclcc),
-        "/etc/linux.c", (const char *)NULL);
+             "/etc/linux.c && sed -i 's#@LCCPREFIX@#", str_text(&esc), "/#g' ",
+             str_text(&srclcc), "/etc/linux.c", (const char *)NULL);
     if (!run_sh_user("Patching lcc driver for this host", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* The overlay header rcc cannot parse, on the driver's include path. */
     join(&patch, osr_mod_root(), "modules/src/lcc-struct_mutex.h");
     str_setz(&script, "cp ", str_text(&patch), " ", str_text(&prefix),
-        "/include-patch/bits/struct_mutex.h", (const char *)NULL);
+             "/include-patch/bits/struct_mutex.h", (const char *)NULL);
     if (!run_sh_user("Installing patched glibc header", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* Two more rcc-vs-modern-glibc overlays (2026-08): bits/byteswap.h's
@@ -212,87 +224,107 @@ int osrm_lcc(void) {
      * entirely and the identical typedef never reaches rcc twice. */
     join(&patch, osr_mod_root(), "modules/src/lcc-byteswap.h");
     str_setz(&script, "cp ", str_text(&patch), " ", str_text(&prefix),
-        "/include-patch/bits/byteswap.h", (const char *)NULL);
-    if (!run_sh_user("Installing patched glibc byteswap.h", str_text(&script))) {
-        ok = 0; goto out;
+             "/include-patch/bits/byteswap.h", (const char *)NULL);
+    if (!run_sh_user("Installing patched glibc byteswap.h",
+                     str_text(&script))) {
+        ok = 0;
+        goto out;
     }
     join(&patch, osr_mod_root(), "modules/src/lcc-stddef.h");
-    str_setz(&script, "cp ", str_text(&patch), " ", str_text(&prefix), "/include/stddef.h",
-        (const char *)NULL);
+    str_setz(&script, "cp ", str_text(&patch), " ", str_text(&prefix),
+             "/include/stddef.h", (const char *)NULL);
     if (!run_sh_user("Installing lcc stddef.h overlay", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* lcc's own headers plus the gcc support dir the driver links against.
      * The four gcc paths come from `gcc -print-file-name`, so this follows
      * whatever gcc version and multilib layout the box actually has. */
     gcc_print(&crtbegin, 1, "-print-file-name=crtbegin.o");
-    gcc_print(&crtend,   1, "-print-file-name=crtend.o");
-    gcc_print(&libgcc,   1, "-print-file-name=libgcc.a");
-    gcc_print(&incdir,   0, "-print-file-name=include");
+    gcc_print(&crtend, 1, "-print-file-name=crtend.o");
+    gcc_print(&libgcc, 1, "-print-file-name=libgcc.a");
+    gcc_print(&incdir, 0, "-print-file-name=include");
     str_setz(&script, "cp ", str_text(&srclcc), (const char *)NULL);
     str_addz(&script, "/include/x86/linux/* ");
     str_addzz(&script, str_text(&prefix), "/include/ && ln -sf /usr/bin/cpp ",
-        str_text(&prefix), "/gcc/cpp && ln -sf \"", str_text(&incdir), "\" ", str_text(&prefix),
-        "/gcc/include && ln -sf \"", str_text(&crtbegin), "\" ", str_text(&prefix),
-        "/gcc/crtbegin.o && ln -sf \"", str_text(&crtend), "\" ", str_text(&prefix),
-        "/gcc/crtend.o && ln -sf \"", str_text(&libgcc), "\" ", str_text(&prefix),
-        "/gcc/libgcc.a", (const char *)NULL);
-    if (!run_sh_user("Installing lcc headers and gcc support dir", str_text(&script))) {
-        ok = 0; goto out;
+              str_text(&prefix), "/gcc/cpp && ln -sf \"", str_text(&incdir),
+              "\" ", str_text(&prefix), "/gcc/include && ln -sf \"",
+              str_text(&crtbegin), "\" ", str_text(&prefix),
+              "/gcc/crtbegin.o && ln -sf \"", str_text(&crtend), "\" ",
+              str_text(&prefix), "/gcc/crtend.o && ln -sf \"",
+              str_text(&libgcc), "\" ", str_text(&prefix), "/gcc/libgcc.a",
+              (const char *)NULL);
+    if (!run_sh_user("Installing lcc headers and gcc support dir",
+                     str_text(&script))) {
+        ok = 0;
+        goto out;
     }
 
     /* Build. The runtime library first and 32-bit (the driver links 32-bit
      * binaries against it); the driver, compiler proper, preprocessor and
      * profile tools are host-64-bit and compile with -std=gnu89 because gcc
      * 15 treats the 2002 code's implicit-int as an error. */
-    str_setz(&script, "cd ", str_text(&srclcc), " && make BUILDDIR=", str_text(&prefix),
-        " CC=\"cc -m32 -std=gnu89\" CFLAGS=\"-g\" liblcc", (const char *)NULL);
-    if (!run_sh_user("Building lcc runtime library (32-bit)", str_text(&script))) {
-        ok = 0; goto out;
+    str_setz(&script, "cd ", str_text(&srclcc),
+             " && make BUILDDIR=", str_text(&prefix),
+             " CC=\"cc -m32 -std=gnu89\" CFLAGS=\"-g\" liblcc",
+             (const char *)NULL);
+    if (!run_sh_user("Building lcc runtime library (32-bit)",
+                     str_text(&script))) {
+        ok = 0;
+        goto out;
     }
     /* Patch rcc's C front end to tolerate an *identical* typedef redeclaration
      * (with _XOPEN_SOURCE set, glibc's glob.h and <stddef.h> both typedef
      * size_t; gcc accepts the C11-style identical redeclaration, the 2002 C89
      * rcc hard-errors -- the os-rice tree triggers it). Idempotent script. */
     join(&patch, osr_mod_root(), "modules/src/lcc-patch-decl.sh");
-    str_setz(&script, "sh ", str_text(&patch), " ", str_text(&srclcc), "/src/decl.c",
-        (const char *)NULL);
-    if (!run_sh_user("Patching rcc to accept identical typedef redefinition", str_text(&script))) {
-        ok = 0; goto out;
+    str_setz(&script, "sh ", str_text(&patch), " ", str_text(&srclcc),
+             "/src/decl.c", (const char *)NULL);
+    if (!run_sh_user("Patching rcc to accept identical typedef redefinition",
+                     str_text(&script))) {
+        ok = 0;
+        goto out;
     }
-    str_setz(&script, "cd ", str_text(&srclcc), " && make BUILDDIR=", str_text(&prefix),
-        (const char *)NULL);
-    str_addz(&script, " HOSTFILE=etc/linux.c CC=\"cc -std=gnu89\" CFLAGS=\"-g\" "
-                      "rcc lburg cpp lcc bprint");
+    str_setz(&script, "cd ", str_text(&srclcc),
+             " && make BUILDDIR=", str_text(&prefix), (const char *)NULL);
+    str_addz(&script,
+             " HOSTFILE=etc/linux.c CC=\"cc -std=gnu89\" CFLAGS=\"-g\" "
+             "rcc lburg cpp lcc bprint");
     if (!run_sh_user("Building lcc compiler", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     /* Sanity: the driver must compile AND run a hello in one shot. */
     str_setz(&script, str_text(&src), "/hello.c", (const char *)NULL);
-    osr_write_user(str_text(&script),
+    osr_write_user(
+        str_text(&script),
         "#include <stdio.h>\nint main(void){printf(\"lcc ok\\n\");return 0;}\n");
     str_setz(&script, "cd ", str_text(&src), " && ", str_text(&prefix),
-        "/lcc -o hello hello.c && ./hello", (const char *)NULL);
+             "/lcc -o hello hello.c && ./hello", (const char *)NULL);
     if (!run_sh_user("Verifying lcc on a hello world", str_text(&script))) {
-        osr_warnf("lcc built but its hello world did not run - something is off");
-        ok = 0; goto out;
+        osr_warnf(
+            "lcc built but its hello world did not run - something is off");
+        ok = 0;
+        goto out;
     }
 
     /* PATH. ~/.local/bin is on the profile's PATH (the 00-env.zsh layer), so
      * a bare `lcc` in any terminal now resolves to the installed driver. */
-    str_setz(&script, "mkdir -p ", str_text(&bin), " && ln -sf ", str_text(&prefix), "/lcc ",
-        str_text(&bin), "/lcc", (const char *)NULL);
+    str_setz(&script, "mkdir -p ", str_text(&bin), " && ln -sf ",
+             str_text(&prefix), "/lcc ", str_text(&bin), "/lcc",
+             (const char *)NULL);
     if (!run_sh_user("Linking lcc onto PATH", str_text(&script))) {
-        ok = 0; goto out;
+        ok = 0;
+        goto out;
     }
 
     osr_successf("lcc installed at %s - type `lcc` to compile (32-bit i386)",
                  str_text(&prefix));
 
 out:
-    str_freev(&prefix, &bin, &src, &srclcc, &patch, &gz, &script, &esc, &crtbegin, &crtend,
-        &libgcc, &incdir, (Str *)NULL);
+    str_freev(&prefix, &bin, &src, &srclcc, &patch, &gz, &script, &esc,
+              &crtbegin, &crtend, &libgcc, &incdir, (Str *)NULL);
     return ok;
 }

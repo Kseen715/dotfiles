@@ -122,8 +122,8 @@ static void load(Str *kv, Str *mods) {
     yaml_event_t ev;
     Str path, key;
     FILE *f;
-    int depth = 0;       /* nesting inside the document */
-    int want_key = 0;    /* the next root-level scalar names a key */
+    int depth = 0;    /* nesting inside the document */
+    int want_key = 0; /* the next root-level scalar names a key */
     int in_mods = 0;
     int done = 0;
 
@@ -131,9 +131,15 @@ static void load(Str *kv, Str *mods) {
     state_path(&path);
     f = fopen(str_text(&path), "rb");
     str_free(&path);
-    if (f == NULL) { if (kv != NULL) (void)load_legacy(kv); return; }
+    if (f == NULL) {
+        if (kv != NULL) (void)load_legacy(kv);
+        return;
+    }
 
-    if (!yaml_parser_initialize(&parser)) { fclose(f); return; }
+    if (!yaml_parser_initialize(&parser)) {
+        fclose(f);
+        return;
+    }
     yaml_parser_set_input_file(&parser, f);
     str_init(&key);
 
@@ -149,18 +155,25 @@ static void load(Str *kv, Str *mods) {
             break;
         case YAML_SEQUENCE_START_EVENT:
             if (depth == 1 && !want_key && key.len == 7
-                && memcmp(str_text(&key), "modules", 7) == 0) in_mods = 1;
+                && memcmp(str_text(&key), "modules", 7) == 0)
+                in_mods = 1;
             depth++;
             break;
         case YAML_SEQUENCE_END_EVENT:
             depth--;
-            if (depth == 1) { in_mods = 0; want_key = 1; }
+            if (depth == 1) {
+                in_mods = 0;
+                want_key = 1;
+            }
             break;
         case YAML_SCALAR_EVENT: {
             const char *v = (const char *)ev.data.scalar.value;
             size_t n = ev.data.scalar.length;
             if (in_mods && depth == 2) {
-                if (mods != NULL && n > 0) { str_add(mods, v, n); str_addc(mods, '\n'); }
+                if (mods != NULL && n > 0) {
+                    str_add(mods, v, n);
+                    str_addc(mods, '\n');
+                }
             } else if (depth == 1 && want_key) {
                 str_reset(&key);
                 str_add(&key, v, n);
@@ -182,11 +195,8 @@ static void load(Str *kv, Str *mods) {
             }
             break;
         }
-        case YAML_STREAM_END_EVENT:
-            done = 1;
-            break;
-        default:
-            break;
+        case YAML_STREAM_END_EVENT: done = 1; break;
+        default: break;
         }
         yaml_event_delete(&ev);
     }
@@ -210,7 +220,8 @@ static void emit(Str *out, const Str *kv, const Str *mods) {
     size_t pos = 0;
     Line l;
 
-    str_addz(out,
+    str_addz(
+        out,
         "# os-rice state -- what is applied to this machine, and what is\n"
         "# installed on it. Written by `osr install`, `osr theme` and\n"
         "# `osr module <name>`; read by all three.\n"
@@ -224,7 +235,7 @@ static void emit(Str *out, const Str *kv, const Str *mods) {
         size_t at = 0;
         if (l.len == 0) continue;
         while (at < l.len && l.start[at] != '=') at++;
-        if (at == 0 || at == l.len) continue;   /* no key, or no '=' */
+        if (at == 0 || at == l.len) continue; /* no key, or no '=' */
         str_add(out, l.start, at);
         str_addz(out, ": \"");
         for (i = at + 1; i < l.len; i++) {
@@ -313,7 +324,8 @@ static void compose(Str *out, const char *key, const char *value) {
 
     while (next_line(str_text(&kv), kv.len, &pos, &line)) {
         if (line.len == 0) continue;
-        if (key_match(&line, key, key_len) != 0) continue;   /* this key's old value */
+        if (key_match(&line, key, key_len) != 0)
+            continue; /* this key's old value */
         str_add(&body, line.start, line.len);
         str_addc(&body, '\n');
     }
@@ -334,7 +346,8 @@ static int cmd_compose(const char *key, const char *value) {
 
 /* write_state_plain -- the unprivileged write both bodies below end in:
  * create the directory, then replace the file. */
-static int write_state_plain(const char *path, const char *dir, const Str *content) {
+static int write_state_plain(const char *path, const char *dir,
+                             const Str *content) {
     FILE *fp;
 
     if (!osr_mkdir_parents(dir)) return 1;
@@ -407,7 +420,10 @@ static int run_as_user(char **argv, const char *content, size_t len) {
          * that away. */
         {
             int devnull = open("/dev/null", O_WRONLY);
-            if (devnull >= 0) { dup2(devnull, 1); close(devnull); }
+            if (devnull >= 0) {
+                dup2(devnull, 1);
+                close(devnull);
+            }
         }
         execvp(use[0], use);
         _exit(127);
@@ -435,9 +451,14 @@ static int write_state(const char *path, const char *dir, const Str *content) {
     if (need_sudo()) {
         char *mk[4];
         char *tee[3];
-        mk[0] = (char *)"mkdir"; mk[1] = (char *)"-p"; mk[2] = (char *)dir; mk[3] = NULL;
+        mk[0] = (char *)"mkdir";
+        mk[1] = (char *)"-p";
+        mk[2] = (char *)dir;
+        mk[3] = NULL;
         if (run_as_user(mk, NULL, 0) != 0) rc = 1;
-        tee[0] = (char *)"tee"; tee[1] = (char *)path; tee[2] = NULL;
+        tee[0] = (char *)"tee";
+        tee[1] = (char *)path;
+        tee[2] = NULL;
         if (run_as_user(tee, str_text(content), content->len) != 0) rc = 1;
         return rc;
     }
@@ -451,7 +472,10 @@ static int write_state(const char *path, const char *dir, const Str *content) {
 static void remove_as_user(const char *path) {
     if (need_sudo()) {
         char *rm[4];
-        rm[0] = (char *)"rm"; rm[1] = (char *)"-f"; rm[2] = (char *)path; rm[3] = NULL;
+        rm[0] = (char *)"rm";
+        rm[1] = (char *)"-f";
+        rm[2] = (char *)path;
+        rm[3] = NULL;
         (void)run_as_user(rm, NULL, 0);
         return;
     }
@@ -511,7 +535,9 @@ static int cmd_set(const char *key, const char *value) {
 }
 
 /* osr_state_set -- what `osr state set` does, without the fork. */
-int osr_state_set(const char *key, const char *value) { return cmd_set(key, value) == 0; }
+int osr_state_set(const char *key, const char *value) {
+    return cmd_set(key, value) == 0;
+}
 
 /* --- the installed-module record ---------------------------------------------
  *
@@ -539,7 +565,7 @@ int osr_installed_add(const char *name) {
     while (next_line(str_text(&mods), mods.len, &pos, &l)) {
         if (l.len == nlen && memcmp(l.start, name, nlen) == 0) {
             str_freev(&kv, &mods, &content, (Str *)NULL);
-            return 1;   /* already recorded -- adding twice is a no-op */
+            return 1; /* already recorded -- adding twice is a no-op */
         }
     }
     str_addzz(&mods, name, "\n", (const char *)NULL);
@@ -552,11 +578,16 @@ int osr_installed_add(const char *name) {
 
 static int usage(void) {
     fputs("usage: osr state <subcommand> [args]\n\n", stderr);
-    fputs("  file                  path to the state file (no trailing newline)\n", stderr);
+    fputs(
+        "  file                  path to the state file (no trailing newline)\n",
+        stderr);
     fputs("  get <key>             the value, \"\" when unset\n", stderr);
-    fputs("  set <key> <value>     write one key, preserving the others\n", stderr);
+    fputs("  set <key> <value>     write one key, preserving the others\n",
+          stderr);
     fputs("  compose <key> <value> the whole new file, to stdout\n", stderr);
-    fputs("  installed             the modules recorded as installed, one per line\n", stderr);
+    fputs(
+        "  installed             the modules recorded as installed, one per line\n",
+        stderr);
     fputs("  installed add <name>  record one (idempotent)\n", stderr);
     return 2;
 }
@@ -573,8 +604,10 @@ int osr_state_main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(argv[1], "get") == 0 && argc == 3) return cmd_get(argv[2]);
-    if (strcmp(argv[1], "set") == 0 && argc == 4) return cmd_set(argv[2], argv[3]);
-    if (strcmp(argv[1], "compose") == 0 && argc == 4) return cmd_compose(argv[2], argv[3]);
+    if (strcmp(argv[1], "set") == 0 && argc == 4)
+        return cmd_set(argv[2], argv[3]);
+    if (strcmp(argv[1], "compose") == 0 && argc == 4)
+        return cmd_compose(argv[2], argv[3]);
     if (strcmp(argv[1], "installed") == 0 && argc == 2) {
         Str list;
         str_init(&list);
@@ -583,7 +616,8 @@ int osr_state_main(int argc, char **argv) {
         str_free(&list);
         return 0;
     }
-    if (strcmp(argv[1], "installed") == 0 && argc == 4 && strcmp(argv[2], "add") == 0)
+    if (strcmp(argv[1], "installed") == 0 && argc == 4
+        && strcmp(argv[2], "add") == 0)
         return osr_installed_add(argv[3]) ? 0 : 1;
     return usage();
 }

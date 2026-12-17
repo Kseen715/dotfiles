@@ -1,7 +1,8 @@
 /* modules/pacman-multilib.c -- enable Arch's [multilib] repo (needed for 32-bit
- * packages: steam, lib32-*). ONE copy, POSIX (was .../modules/pacman-multilib.sh).
- * Arch-specific by nature; idempotent — the repo is added only once, then the
- * index refreshed. No-op on non-pacman hosts (the rice is Arch-only anyway).
+ * packages: steam, lib32-*). ONE copy, POSIX (was
+ * .../modules/pacman-multilib.sh). Arch-specific by nature; idempotent - the
+ * repo is added only once, then the index refreshed. No-op on non-pacman hosts
+ * (the rice is Arch-only anyway).
  *
  * Was modules/pacman-multilib.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.
@@ -36,8 +37,10 @@ int osrm_pacman_multilib(void) {
     }
     /* A shell, deliberately: the append IS the mutation, and `sh -c` keeps it
      * one privileged command rather than a read, an edit and a write. */
-    argv[0] = (char *)"sh"; argv[1] = (char *)"-c";
-    argv[2] = (char *)"printf \"\\n[multilib]\\nInclude = /etc/pacman.d/mirrorlist\\n\" "
+    argv[0] = (char *)"sh";
+    argv[1] = (char *)"-c";
+    argv[2] = (char *)"printf \"\\n[multilib]\\n"
+                      "Include = /etc/pacman.d/mirrorlist\\n\" "
                       ">> /etc/pacman.conf";
     argv[3] = NULL;
     if (!osr_run_step_root("Enabling [multilib] repository", argv)) return 0;

@@ -1,4 +1,4 @@
-# os-rice/themes/osr-rice/theme.list — a Windows-native palette, same
+# os-rice/themes/osr-rice/theme.list - a Windows-native palette, same
 # `key: value` shape as every other themes/<name>/theme.list (this is not a
 # separate Windows-only format -- see lib/theme_list.c/theme_render.c). It
 # lives in the same themes/ tree as every Linux theme now (ingested from the

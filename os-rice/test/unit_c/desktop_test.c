@@ -97,23 +97,25 @@ int main(void) {
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "pacman",
-        "case \"$1\" in -Q*) exit 1 ;; esac\n"
-        "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "case \"$1\" in -Q*) exit 1 ;; esac\n"
+                     "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "systemctl",
-        "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 1\n");
+                     "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 1\n");
 
     /* The `source:` rows a desktop pulls in -- autotiling, the lock screen --
      * are already present, so their builders' own probes short-circuit and
      * nothing here reaches the network. What is under test is the desktop's
      * configuration, not a Python build. */
     {
-        static const char *const present[] = {
-            "autotiling", "betterlockscreen", "i3lock", "xidlehook",
-            "xautolock", "rofi", "picom", "polybar", "hyprland", "Hyprland",
-            "waybar", "mako", "wleave", NULL
-        };
+        static const char *const present[] = { "autotiling", "betterlockscreen",
+                                               "i3lock",     "xidlehook",
+                                               "xautolock",  "rofi",
+                                               "picom",      "polybar",
+                                               "hyprland",   "Hyprland",
+                                               "waybar",     "mako",
+                                               "wleave",     NULL };
         int i;
         for (i = 0; present[i] != NULL; i++)
             osr_sb_stub_body(&sb, present[i], "exit 0\n");
@@ -129,7 +131,8 @@ int main(void) {
      * a real box, which is what the assertions read; $SYSROOT is only how the
      * test gets to look at what landed. */
     osr_sb_env(&sb, "SYSROOT", at("sys"));
-    osr_sb_stub_body(&sb, "sudo",
+    osr_sb_stub_body(
+        &sb, "sudo",
         "printf 'sudo %s\\n' \"$*\" >>\"$LOG\"\n"
         /* Only a ROOT escalation is redirected. `sudo -u <user>` writes into
          * the sandbox home, which is a real directory the module is supposed
@@ -199,60 +202,69 @@ int main(void) {
     osr_sb_mkdir(&sb, "xorgconf");
     hs_path(&p, hs_text(&sb.root), "xorgconf");
     osr_sb_env(&sb, "OSR_XORGCONF_DIR", hs_text(&p));
-    osr_sb_write(&sb, "xorgconf/20-gpu-quirks.conf",
+    osr_sb_write(
+        &sb, "xorgconf/20-gpu-quirks.conf",
         "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
         "Section \"Device\"\n"
         "    Identifier \"osr-gpu0\"\n"
         "    Driver \"modesetting\"\n"
         "    Option \"AccelMethod\" \"none\"\n"
-        "EndSection\n", 0644);
+        "EndSection\n",
+        0644);
     osr_sb_env(&sb, "OSR_KERNEL_LOG", "");
     run_module("xorg");
-    did_not("rm -f",
+    did_not(
+        "rm -f",
         "xorg: an applied glamor quirk is never removed for lack of evidence - "
         "the silence IS the fix working");
-    said("already disabled on this machine",
+    said(
+        "already disabled on this machine",
         "xorg: and the run says the quirk stands because it is already applied, "
         "not because it re-proved the crash");
 
     /* The kernel's record of the crash, for a box that has not been fixed yet:
      * the Xorg log cannot show this one - the server does not know it hung. */
     osr_sb_rm(&sb, "xorgconf/20-gpu-quirks.conf");
-    osr_sb_write(&sb, "kernel.log",
+    osr_sb_write(
+        &sb, "kernel.log",
         "i915 0000:00:02.0: [drm] GPU HANG: ecode 5:1:020fff7f, in Xorg [6117]\n",
         0644);
     hs_path(&p, hs_text(&sb.root), "kernel.log");
     osr_sb_env(&sb, "OSR_KERNEL_LOG", hs_text(&p));
     run_module("xorg");
     said("GPU hang owned by Xorg",
-        "xorg: a GPU hang owned by Xorg turns 2D acceleration off - the Xorg "
-        "log cannot show this one, the server does not know it hung");
+         "xorg: a GPU hang owned by Xorg turns 2D acceleration off - the Xorg "
+         "log cannot show this one, the server does not know it hung");
     said("disabling X 2D acceleration",
-        "xorg: and that is what it does about it");
+         "xorg: and that is what it does about it");
 
-    /* A hang owned by some OTHER process is a client's problem, not glamor's. */
+    /* A hang owned by some OTHER process is a client's problem, not glamor's.
+     */
     osr_sb_rm(&sb, "xorgconf/20-gpu-quirks.conf");
-    osr_sb_write(&sb, "kernel.log",
+    osr_sb_write(
+        &sb, "kernel.log",
         "i915 0000:00:02.0: [drm] GPU HANG: ecode 5:1:020fff7f, in firefox [900]\n",
         0644);
     run_module("xorg");
-    did_not_say("disabling X 2D acceleration",
+    did_not_say(
+        "disabling X 2D acceleration",
         "xorg: a hang owned by a CLIENT is not glamor's doing and changes "
         "nothing - the server is not what hung");
 
     /* And the operator can always ask for the acceleration back. */
-    osr_sb_write(&sb, "xorgconf/20-gpu-quirks.conf",
+    osr_sb_write(
+        &sb, "xorgconf/20-gpu-quirks.conf",
         "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
         "Section \"Device\"\n"
         "    Option \"AccelMethod\" \"none\"\n"
-        "EndSection\n", 0644);
+        "EndSection\n",
+        0644);
     osr_sb_env(&sb, "OSR_X_DISABLE_GLAMOR", "0");
     run_module("xorg");
     said("leaving X 2D acceleration on",
-        "xorg: OSR_X_DISABLE_GLAMOR=0 gives 2D acceleration back - stickiness "
-        "is a default, not a one-way door");
-    ran("rm -f",
-        "xorg: and the file it wrote is taken away again");
+         "xorg: OSR_X_DISABLE_GLAMOR=0 gives 2D acceleration back - stickiness "
+         "is a default, not a one-way door");
+    ran("rm -f", "xorg: and the file it wrote is taken away again");
     osr_sb_env(&sb, "OSR_X_DISABLE_GLAMOR", "");
     osr_sb_env(&sb, "OSR_KERNEL_LOG", "");
 
@@ -293,16 +305,17 @@ int main(void) {
     hs_path(&p, hs_text(&sb.root), "sysmod");
     osr_sb_env(&sb, "OSR_SYSMOD", hs_text(&p));
     /* X opened the OTHER card. */
-    osr_sb_write(&sb, "xorg.log",
-        "(II) modeset(0): using drv /dev/dri/card1\n", 0644);
+    osr_sb_write(&sb, "xorg.log", "(II) modeset(0): using drv /dev/dri/card1\n",
+                 0644);
     hs_path(&p, hs_text(&sb.root), "xorg.log");
     osr_sb_env(&sb, "OSR_XORG_LOG", hs_text(&p));
-    osr_sb_write(&sb, "kernel.log",
+    osr_sb_write(
+        &sb, "kernel.log",
         "nouveau 0000:01:00.0: drm: failed to create ce channel, -22\n", 0644);
     hs_path(&p, hs_text(&sb.root), "kernel.log");
     osr_sb_env(&sb, "OSR_KERNEL_LOG", hs_text(&p));
     osr_sb_stub_body(&sb, "dracut",
-        "printf 'dracut %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'dracut %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_env(&sb, "OSR_GPU_COUNT", "2");
     osr_sb_env(&sb, "OSR_GPU_VENDOR", "NVIDIA Intel");
     osr_sb_env(&sb, "OSR_GPU_DEVICES", "NVIDIA|GF108\nIntel|Core Processor\n");
@@ -320,7 +333,8 @@ int main(void) {
      * is the box where nouveau IS the display driver. */
     osr_sb_env(&sb, "OSR_GPU_COUNT", "1");
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: a single-GPU box is never blacklisted, however bad the log looks "
         "- it would leave the machine with no display driver at all");
     osr_sb_env(&sb, "OSR_GPU_COUNT", "2");
@@ -330,42 +344,47 @@ int main(void) {
      * is not a licence to take a working driver away. */
     osr_sb_env(&sb, "OSR_GPU_DEVICES", "NVIDIA|TU106\nIntel|Core Processor\n");
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: a modern NVIDIA card is left alone even with the same evidence "
         "- nouveau is maintained there and somebody is using it");
     osr_sb_env(&sb, "OSR_GPU_DEVICES", "NVIDIA|GK107\nIntel|Core Processor\n");
     run_module("xorg");
     did_not("blacklist-nouveau",
-        "xorg: and the line is drawn at Fermi - Kepler is already on the "
-        "maintained side of it");
+            "xorg: and the line is drawn at Fermi - Kepler is already on the "
+            "maintained side of it");
     osr_sb_env(&sb, "OSR_GPU_DEVICES", "NVIDIA|\nIntel|Core Processor\n");
     run_module("xorg");
     did_not("blacklist-nouveau",
-        "xorg: an unrecognised codename counts as modern, not as ancient - "
-        "unknown means newer than this lspci far more often than older");
+            "xorg: an unrecognised codename counts as modern, not as ancient - "
+            "unknown means newer than this lspci far more often than older");
     osr_sb_env(&sb, "OSR_GPU_DEVICES", "NVIDIA|GF108\nIntel|Core Processor\n");
 
     /* GUARD 4: X is on the nouveau card. The strongest "somebody is using
      * this" signal there is, and it vetoes. */
-    osr_sb_write(&sb, "xorg.log",
-        "(II) modeset(0): using drv /dev/dri/card0\n", 0644);
+    osr_sb_write(&sb, "xorg.log", "(II) modeset(0): using drv /dev/dri/card0\n",
+                 0644);
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: when X is running ON the nouveau card, nothing is blacklisted");
     /* An unreadable Xorg log is an unanswerable question, and an unanswerable
      * question is a no. */
-    osr_sb_write(&sb, "xorg.log", "(II) modeset(0): no drm device here\n", 0644);
+    osr_sb_write(&sb, "xorg.log", "(II) modeset(0): no drm device here\n",
+                 0644);
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: nor when the log cannot say which card X opened - no answer is "
         "not a yes");
-    osr_sb_write(&sb, "xorg.log",
-        "(II) modeset(0): using drv /dev/dri/card1\n", 0644);
+    osr_sb_write(&sb, "xorg.log", "(II) modeset(0): using drv /dev/dri/card1\n",
+                 0644);
 
     /* And nouveau bound to nothing at all: there is no driver to disable. */
     osr_sb_write(&sb, "drm/card0/device/uevent", "DRIVER=nvidia\n", 0644);
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: with the proprietary driver bound instead, gpu-drivers.c owns "
         "that machine and this writes nothing");
     osr_sb_write(&sb, "drm/card0/device/uevent", "DRIVER=nouveau\n", 0644);
@@ -374,36 +393,42 @@ int main(void) {
      * charge and modules/gpu-drivers.c owns that machine. */
     osr_sb_mkdir(&sb, "sysmod/nvidia");
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: a box running the proprietary nvidia module is left entirely "
         "alone");
     osr_sb_rm(&sb, "sysmod/nvidia");
 
     /* GUARD 5: a clean log. Every other guard passes here. */
     osr_sb_write(&sb, "kernel.log",
-        "nouveau 0000:01:00.0: drm: VRAM: 1024 MiB\n", 0644);
+                 "nouveau 0000:01:00.0: drm: VRAM: 1024 MiB\n", 0644);
     run_module("xorg");
     did_not("blacklist-nouveau",
-        "xorg: a nouveau that came up clean is left alone - the rule is "
-        "evidence, not a table of PCI IDs");
-    osr_sb_write(&sb, "kernel.log",
+            "xorg: a nouveau that came up clean is left alone - the rule is "
+            "evidence, not a table of PCI IDs");
+    osr_sb_write(
+        &sb, "kernel.log",
         "nouveau 0000:01:00.0: drm: failed to create ce channel, -22\n", 0644);
 
     /* THE LOOP THIS MUST NOT BE. Once the blacklist works, nouveau binds
      * nothing and logs nothing - so guards 4 and 5 stop matching BY
      * CONSTRUCTION. A run that read that as "no longer needed" would delete
      * its own file and hand the driver back, every single install. */
-    osr_sb_write(&sb, "modprobe.d/blacklist-nouveau.conf",
+    osr_sb_write(
+        &sb, "modprobe.d/blacklist-nouveau.conf",
         "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
-        "blacklist nouveau\n", 0644);
+        "blacklist nouveau\n",
+        0644);
     osr_sb_write(&sb, "drm/card0/device/uevent", "DRIVER=\n", 0644);
     osr_sb_write(&sb, "kernel.log", "", 0644);
     run_module("xorg");
-    did_not("rm -f",
+    did_not(
+        "rm -f",
         "xorg: a blacklist that is WORKING is not mistaken for one that is no "
         "longer needed - the absent driver is the effect, not a change of mind");
     osr_sb_write(&sb, "drm/card0/device/uevent", "DRIVER=nouveau\n", 0644);
-    osr_sb_write(&sb, "kernel.log",
+    osr_sb_write(
+        &sb, "kernel.log",
         "nouveau 0000:01:00.0: drm: failed to create ce channel, -22\n", 0644);
 
     /* It goes when something positively says so: the box has no NVIDIA GPU any
@@ -418,7 +443,8 @@ int main(void) {
     /* Both overrides, in both directions: the operator outranks all five. */
     osr_sb_env(&sb, "OSR_BLACKLIST_NOUVEAU", "0");
     run_module("xorg");
-    did_not("blacklist-nouveau",
+    did_not(
+        "blacklist-nouveau",
         "xorg: OSR_BLACKLIST_NOUVEAU=0 forbids it even on the machine it was "
         "written for");
     osr_sb_env(&sb, "OSR_BLACKLIST_NOUVEAU", "1");
@@ -442,7 +468,7 @@ int main(void) {
 
     run_module("i3");
 
-    ran("i3",   "i3: the window manager is installed");
+    ran("i3", "i3: the window manager is installed");
     ran("i3status",
         "i3: and i3status, which the shipped config's bar block execs -- a bar "
         "with no status command is an empty grey strip");
@@ -452,30 +478,34 @@ int main(void) {
         "i3: the xfixes unclutter, not the original -- the original polls, and "
         "on a modern X server it hides the pointer over the wrong window");
 
-    holds("home/.config/i3/config", "include ~/.config/i3/config.d/*.conf",
+    holds(
+        "home/.config/i3/config", "include ~/.config/i3/config.d/*.conf",
         "i3: the base config includes a drop-in directory, which is what makes "
         "the theme layer and the user's own layer separable at all");
     holds("home/.config/i3/config.d/90-theme.conf", "client.focused",
-        "i3: the theme layer carries the window border colours");
-    osr_assert_true(access(at("home/.config/i3/config.d/99-local.conf"), F_OK) == 0,
+          "i3: the theme layer carries the window border colours");
+    osr_assert_true(
+        access(at("home/.config/i3/config.d/99-local.conf"), F_OK) == 0,
         "i3: and a 99-local layer is seeded empty, so the user has an obvious "
         "place to put their own bindings that a rice switch will not touch");
 
-    exists_x("home/.config/i3/scripts/osd.sh",
+    exists_x(
+        "home/.config/i3/scripts/osd.sh",
         "i3: the on-screen-display script is installed AND executable -- a "
         "binding to a non-executable script is a key that silently does nothing");
     holds("home/.config/i3/config", "osd.sh volume-up",
-        "i3: the volume keys are bound to it");
+          "i3: the volume keys are bound to it");
     holds("home/.config/i3/config", "osd.sh light-up",
-        "i3: and the brightness keys");
-    holds("home/.config/i3/scripts/osd.sh", "pactl",
+          "i3: and the brightness keys");
+    holds(
+        "home/.config/i3/scripts/osd.sh", "pactl",
         "i3: and the script really drives the mixer, rather than being a stub");
 
     holds("home/.config/i3/config", "xidlehook --not-when-audio",
-        "i3: the idle locker does not fire while audio is playing -- locking "
-        "the screen in the middle of a call is the bug this prevents");
+          "i3: the idle locker does not fire while audio is playing -- locking "
+          "the screen in the middle of a call is the bug this prevents");
     holds("home/.config/i3/config", "xautolock -time 10",
-        "i3: and there is a fallback locker with an explicit timeout");
+          "i3: and there is a fallback locker with an explicit timeout");
 
     /* ================================================================
      * 2. Hyprland -- a Wayland desktop, and the VM special case
@@ -488,11 +518,13 @@ int main(void) {
     /* The rice's Hyprland tree: the config, the exec-once scripts it starts,
      * the Qt theme, and the two session entries. */
     osr_sb_write(&sb, "theme/config/hypr/hyprland.conf",
-        "# RICE-HYPR-MARKER\nmonitor=,preferred,auto,1\n", 0644);
+                 "# RICE-HYPR-MARKER\nmonitor=,preferred,auto,1\n", 0644);
     {
         static const char *const scripts[] = {
-            "start-audio", "start-amnezia-vpn-client", "start-mako",
-            "start-easyeffects", "start-top", "start-wleave", NULL
+            "start-audio", "start-amnezia-vpn-client",
+            "start-mako",  "start-easyeffects",
+            "start-top",   "start-wleave",
+            NULL
         };
         int i;
         for (i = 0; scripts[i] != NULL; i++) {
@@ -507,13 +539,13 @@ int main(void) {
     }
     osr_sb_write(&sb, "theme/config/qt6ct/qt6ct.conf", "qt6ct\n", 0644);
     osr_sb_write(&sb, "theme/config/wayland-sessions/hyprland.desktop",
-        "Exec=/usr/share/wayland-sessions/start-hyprland.sh\n", 0644);
+                 "Exec=/usr/share/wayland-sessions/start-hyprland.sh\n", 0644);
     osr_sb_write(&sb, "theme/config/wayland-sessions/start-hyprland.sh",
-        "exec Hyprland\n", 0644);
+                 "exec Hyprland\n", 0644);
     osr_sb_write(&sb, "theme/config/wayland-sessions/hyprland-vmware.desktop",
-        "Name=Hyprland (VMware)\n", 0644);
+                 "Name=Hyprland (VMware)\n", 0644);
     osr_sb_write(&sb, "theme/config/wayland-sessions/start-hyprland-vmware.sh",
-        "export GSK_RENDERER=cairo\nexec Hyprland\n", 0644);
+                 "export GSK_RENDERER=cairo\nexec Hyprland\n", 0644);
 
     osr_sb_env(&sb, "OSR_VIRT", "none");
     osr_sb_rm(&sb, "home");
@@ -523,11 +555,13 @@ int main(void) {
 
     ran("hyprland", "hyprland: the compositor is installed");
     holds("home/.config/hypr/hyprland.conf", "RICE-HYPR-MARKER",
-        "hyprland: the rice's own config is what lands");
+          "hyprland: the rice's own config is what lands");
     {
         static const char *const scripts[] = {
-            "start-audio", "start-amnezia-vpn-client", "start-mako",
-            "start-easyeffects", "start-top", "start-wleave", NULL
+            "start-audio", "start-amnezia-vpn-client",
+            "start-mako",  "start-easyeffects",
+            "start-top",   "start-wleave",
+            NULL
         };
         int i;
         int all_x = 1;
@@ -540,19 +574,23 @@ int main(void) {
             if (access(at(hs_text(&rel)), X_OK) != 0) all_x = 0;
             hs_free(&rel);
         }
-        osr_assert_true(all_x,
+        osr_assert_true(
+            all_x,
             "hyprland: every exec-once script the config starts is installed "
             "AND executable -- Hyprland reports nothing when one is not, it "
             "simply does not start");
     }
-    osr_assert_true(access(at("home/.config/qt6ct/qt6ct.conf"), F_OK) == 0,
+    osr_assert_true(
+        access(at("home/.config/qt6ct/qt6ct.conf"), F_OK) == 0,
         "hyprland: the Qt theme lands too, so Qt applications are not the one "
         "unthemed thing on the desktop");
     osr_assert_true(
-        access(at("sys/usr/share/wayland-sessions/start-hyprland.sh"), F_OK) == 0,
+        access(at("sys/usr/share/wayland-sessions/start-hyprland.sh"), F_OK)
+            == 0,
         "hyprland: the session launcher goes into the SYSTEM path, because the "
         "display manager reads it before any user session exists");
-    osr_assert_absent(&sb, "sys/usr/share/wayland-sessions/hyprland-vmware.desktop",
+    osr_assert_absent(
+        &sb, "sys/usr/share/wayland-sessions/hyprland-vmware.desktop",
         "hyprland: and no VMware session entry on bare metal -- offering a "
         "session that forces software rendering would be a trap");
 
@@ -562,11 +600,14 @@ int main(void) {
     osr_sb_mkdir(&sb, "home");
     run_module("hyprland");
     osr_assert_true(
-        access(at("sys/usr/share/wayland-sessions/hyprland-vmware.desktop"), F_OK) == 0,
+        access(at("sys/usr/share/wayland-sessions/hyprland-vmware.desktop"),
+               F_OK)
+            == 0,
         "hyprland: under VMware a second session entry IS offered -- its "
         "launcher forces the cairo renderer, without which Hyprland does not "
         "start on VMware's GPU at all");
-    did_not("chown",
+    did_not(
+        "chown",
         "hyprland: the session launchers are NOT chowned to the user -- they "
         "are read by the display manager before any user session exists, and "
         "an earlier version chowned them \"so sddm can run it\", which sddm "
@@ -622,22 +663,23 @@ int main(void) {
     run_module("starship");
 
     holds("home/.config/osr/zsh/rc.d/90-theme.zsh", "nord",
-        "switch: the theme layer swapped to the new rice");
-    holds("home/.config/osr/zsh/rc.d/00-env.zsh", "MY_MACHINE_VAR",
+          "switch: the theme layer swapped to the new rice");
+    holds(
+        "home/.config/osr/zsh/rc.d/00-env.zsh", "MY_MACHINE_VAR",
         "switch: 00-env.zsh is untouched -- it is the user's, seeded once and "
         "never rewritten (SS5)");
     holds("home/.config/osr/zsh/rc.d/99-local.zsh", "alias mine",
-        "switch: and so is 99-local.zsh");
+          "switch: and so is 99-local.zsh");
     holds("home/.config/osr/zsh/rc.d/20-aliases.zsh", "lsd",
-        "switch: while the dotfiles-owned layer is still there, rewritten");
+          "switch: while the dotfiles-owned layer is still there, rewritten");
 
     holds("home/.config/starship.toml", "88c0d0",
-        "switch: starship's palette swapped to the new theme's colours");
+          "switch: starship's palette swapped to the new theme's colours");
     holds("home/.config/starship.toml", "palette = \"theme\"",
-        "switch: with the base body composed in around it");
+          "switch: with the base body composed in around it");
     lacks("home/.config/starship.toml", "fabd2f",
-        "switch: and the previous rice's accent is GONE -- only the palette "
-        "table swaps, and a leftover duplicate would be a TOML parse error");
+          "switch: and the previous rice's accent is GONE -- only the palette "
+          "table swaps, and a leftover duplicate would be a TOML parse error");
 
     /* ================================================================
      * 4. The front end
@@ -649,14 +691,15 @@ int main(void) {
     osr_sb_mkdir(&sb, "home/.config/osr");
 
     {
-        static const char *const listings[] = { "list", "themes", "modules", NULL };
+        static const char *const listings[] = { "list", "themes", "modules",
+                                                NULL };
         int i;
         for (i = 0; listings[i] != NULL; i++) {
             HStr label;
             osr_assert_rc(osr_front(listings[i], NULL), 0,
-                          listings[i][0] == 'l' ? "osr list exits 0"
-                        : listings[i][0] == 't' ? "osr themes exits 0"
-                                                : "osr modules exits 0");
+                          listings[i][0] == 'l'   ? "osr list exits 0"
+                          : listings[i][0] == 't' ? "osr themes exits 0"
+                                                  : "osr modules exits 0");
             hs_init(&label);
             hs_add(&label, "osr ");
             hs_add(&label, listings[i]);
@@ -667,19 +710,22 @@ int main(void) {
     }
 
     osr_front("theme", NULL);
-    osr_assert_out(&sb, "(none applied)",
+    osr_assert_out(
+        &sb, "(none applied)",
         "osr theme with nothing applied says so rather than printing a blank");
 
     osr_sb_write(&sb, "home/.config/osr/state", "theme=nord\n", 0644);
     osr_front("theme", NULL);
-    osr_assert_out(&sb, "nord",
+    osr_assert_out(
+        &sb, "nord",
         "osr theme with a theme recorded prints it -- this is the verb that "
         "silently sourced a deleted lib/state.sh for years");
 
     /* An OPTION is still the question, not a theme name: `osr theme
      * --no-reload` must not try to apply a theme called "--no-reload". */
     osr_front("theme", "--no-reload");
-    osr_assert_out(&sb, "nord",
+    osr_assert_out(
+        &sb, "nord",
         "osr theme <option> is still the question, not an apply of a theme "
         "named after the option");
 
@@ -689,17 +735,19 @@ int main(void) {
     osr_assert_out(&sb, "osr install", "and prints the same usage");
 
     osr_assert_rc(osr_front("no-such-verb", NULL), 1,
-        "an unknown verb exits 1");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "unknown command") != NULL,
+                  "an unknown verb exits 1");
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "unknown command") != NULL,
         "and says so rather than falling through to something else");
 
     /* Every verb the usage block documents has a real arm in the dispatcher.
      * A verb listed in the header and missing from the case is the same class
-     * of bug as the dead `osr theme` above -- documentation that does not run. */
+     * of bug as the dead `osr theme` above -- documentation that does not run.
+     */
     {
         static const char *const verbs[] = {
-            "install", "switch", "theme", "wallpaper", "module", "list",
-            "themes", "modules", "benchmark", "undervolt", "test", NULL
+            "install", "switch",  "theme",     "wallpaper", "module", "list",
+            "themes",  "modules", "benchmark", "undervolt", "test",   NULL
         };
         HStr path;
         char *front;
@@ -711,18 +759,30 @@ int main(void) {
         front = h_slurp(hs_text(&path));
         for (i = 0; verbs[i] != NULL; i++) {
             HStr a, b, c;
-            hs_init(&a); hs_init(&b); hs_init(&c);
-            hs_add(&a, "\n    "); hs_add(&a, verbs[i]); hs_add(&a, ")");
-            hs_add(&b, "\n    "); hs_add(&b, verbs[i]); hs_add(&b, "|");
-            hs_add(&c, "|"); hs_add(&c, verbs[i]); hs_add(&c, ")");
-            if (strstr(front, hs_text(&a)) == NULL &&
-                strstr(front, hs_text(&b)) == NULL &&
-                strstr(front, hs_text(&c)) == NULL) missing = 1;
-            hs_free(&a); hs_free(&b); hs_free(&c);
+            hs_init(&a);
+            hs_init(&b);
+            hs_init(&c);
+            hs_add(&a, "\n    ");
+            hs_add(&a, verbs[i]);
+            hs_add(&a, ")");
+            hs_add(&b, "\n    ");
+            hs_add(&b, verbs[i]);
+            hs_add(&b, "|");
+            hs_add(&c, "|");
+            hs_add(&c, verbs[i]);
+            hs_add(&c, ")");
+            if (strstr(front, hs_text(&a)) == NULL
+                && strstr(front, hs_text(&b)) == NULL
+                && strstr(front, hs_text(&c)) == NULL)
+                missing = 1;
+            hs_free(&a);
+            hs_free(&b);
+            hs_free(&c);
         }
         free(front);
         hs_free(&path);
-        osr_assert_true(!missing,
+        osr_assert_true(
+            !missing,
             "every verb the usage block documents has an arm in the "
             "dispatcher -- a documented verb with no arm is a promise the "
             "front end does not keep");
@@ -740,7 +800,8 @@ int main(void) {
         HStr script;
         char *argv[4];
         hs_init(&script);
-        hs_add(&script,
+        hs_add(
+            &script,
             "PATH=/usr/bin:/bin; export PATH\n"
             "mkdir -p \"$HOME/.cargo/bin\"\n"
             ". \"$OSR_DOTFILES/zsh/rc.d/00-env.zsh\"\n"
@@ -754,7 +815,8 @@ int main(void) {
         argv[2] = (char *)hs_text(&script);
         argv[3] = NULL;
         h_run(&sb, argv);
-        osr_assert_out_is(&sb, "1\n",
+        osr_assert_out_is(
+            &sb, "1\n",
             "sourcing 00-env.zsh twice leaves each PATH entry exactly once -- "
             "the guard is what makes the environment layer re-runnable");
         hs_free(&script);

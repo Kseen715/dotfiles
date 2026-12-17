@@ -32,18 +32,16 @@
  * for the scheme (443/80) when the URL names none, and path with "/" when it
  * has none. Returns 1 on a URL this client can act on, 0 otherwise.
  */
-int osr_url_split(const char *url,
-                  char *scheme, unsigned long scheme_sz,
-                  char *host, unsigned long host_sz,
-                  int *port,
-                  char *path, unsigned long path_sz);
+int osr_url_split(const char *url, char *scheme, unsigned long scheme_sz,
+                  char *host, unsigned long host_sz, int *port, char *path,
+                  unsigned long path_sz);
 
 /* osr_url_resolve -- a Location: value against the URL it came from, which
  * may be absolute ("https://host/x"), root-relative ("/x") or neither
  * ("x"). Returns 1 when out holds a usable absolute URL.
  */
-int osr_url_resolve(const char *base, const char *location,
-                    char *out, unsigned long out_sz);
+int osr_url_resolve(const char *base, const char *location, char *out,
+                    unsigned long out_sz);
 
 /* --- the transport ------------------------------------------------------- */
 
@@ -68,7 +66,7 @@ int osr_tls_needed(void);
  * outputs describing the response that was finally read; content_length is
  * -1 when the server did not say. Returns OSR_NET_* (see fetch.h).
  */
-int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx,
-                char *final_url, unsigned long final_sz, long *content_length);
+int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx, char *final_url,
+                unsigned long final_sz, long *content_length);
 
 #endif /* OSR_TLS_H */

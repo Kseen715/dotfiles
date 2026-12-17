@@ -35,7 +35,8 @@
 static void try_step(const char *desc, const char *cmd) {
     if (osr_run_step_cmd(desc, cmd) != 0) {
         osr_warnf("win-update: '%s' did not report success (may not be this "
-                 "Windows version's interface)", cmd);
+                  "Windows version's interface)",
+                  cmd);
     }
 }
 
@@ -56,15 +57,17 @@ int osrm_win_update(void) {
      * only queues work for the next. */
     if (osr_have_cmd("usoclient")) {
         try_step("windows update: scan (usoclient)", "usoclient StartScan");
-        try_step("windows update: download (usoclient)", "usoclient StartDownload");
-        try_step("windows update: install (usoclient)", "usoclient StartInstall");
+        try_step("windows update: download (usoclient)",
+                 "usoclient StartDownload");
+        try_step("windows update: install (usoclient)",
+                 "usoclient StartInstall");
     }
 
     /* Deliberately no claim that anything was installed: every interface
      * here is asynchronous -- it hands work to a service and returns long
      * before that service is done. */
     osr_successf("win-update: update run requested -- Windows Update continues "
-                "in the background");
+                 "in the background");
     return 1;
 }
 

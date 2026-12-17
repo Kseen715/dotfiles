@@ -12,7 +12,7 @@ tags:
 
 A shell + KDE/Plasma gruvbox desktop. Originally the standalone
 `linux-debian-x86_64-kde-gruvbox` bundle (Debian 12 / KDE Plasma / KWin), now a
-declarative os-rice rice — install it with:
+declarative os-rice rice - install it with:
 
 ```sh
 osr install gruvbox          # or: ./install.sh gruvbox
@@ -45,17 +45,17 @@ fetched, not committed:
 
 **Vendored here (rice-owned config):**
 
-- `config/gtk-4.0/`, `config/fontconfig/`, `config/xsettingsd/` — GTK theme
+- `config/gtk-4.0/`, `config/fontconfig/`, `config/xsettingsd/` - GTK theme
   selection, font rendering, and xsettings for GTK apps under KDE. Applied to
   `~/.config` automatically via the manifest `config:` directive.
-- `kde-theme/color-schemes/GruvboxColors.colors` — KDE color scheme.
-- `kde-theme/konsole/` — Konsole gruvbox colorscheme + profile.
-- `kde-theme/gtkrc-2.0` — GTK2 rc (copy to `~/.gtkrc-2.0`).
+- `kde-theme/color-schemes/GruvboxColors.colors` - KDE color scheme.
+- `kde-theme/konsole/` - Konsole gruvbox colorscheme + profile.
+- `kde-theme/gtkrc-2.0` - GTK2 rc (copy to `~/.gtkrc-2.0`).
 
-The `kde-theme/` files are applied manually (see below) — full KDE/Plasma
+The `kde-theme/` files are applied manually (see below) - full KDE/Plasma
 theming is a desktop concern outside the container-tested install path.
 
-**Download separately (not vendored — installed packs / large binaries):**
+**Download separately (not vendored - installed packs / large binaries):**
 
 - **Global Theme (Plasma look-and-feel, aurorae, desktop theme):** [store.kde.org/p/1327723](https://store.kde.org/p/1327723)
 - **Login Screen (SDDM):** [store.kde.org/p/1214121](https://store.kde.org/p/1214121)

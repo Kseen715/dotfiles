@@ -30,18 +30,17 @@
 
 /* --- pure parsers: no I/O, portable, unit-testable everywhere ------------ */
 
-static void copy_bounded(char *out, unsigned long out_sz, const char *src, unsigned long len) {
+static void copy_bounded(char *out, unsigned long out_sz, const char *src,
+                         unsigned long len) {
     if (out_sz == 0) return;
     if (len >= out_sz) len = out_sz - 1;
     memcpy(out, src, (size_t)len);
     out[len] = '\0';
 }
 
-int osr_url_split(const char *url,
-                  char *scheme, unsigned long scheme_sz,
-                  char *host, unsigned long host_sz,
-                  int *port,
-                  char *path, unsigned long path_sz) {
+int osr_url_split(const char *url, char *scheme, unsigned long scheme_sz,
+                  char *host, unsigned long host_sz, int *port, char *path,
+                  unsigned long path_sz) {
     const char *sep;
     const char *host_start;
     const char *host_end;
@@ -67,21 +66,25 @@ int osr_url_split(const char *url,
     if (colon != NULL) {
         *port = atoi(colon + 1);
         if (*port <= 0 || *port > 65535) return 0;
-        copy_bounded(host, host_sz, host_start, (unsigned long)(colon - host_start));
+        copy_bounded(host, host_sz, host_start,
+                     (unsigned long)(colon - host_start));
     } else {
         *port = (strcmp(scheme, "http") == 0) ? 80 : 443;
-        copy_bounded(host, host_sz, host_start, (unsigned long)(host_end - host_start));
+        copy_bounded(host, host_sz, host_start,
+                     (unsigned long)(host_end - host_start));
     }
     if (host[0] == '\0') return 0;
 
-    if (slash != NULL) copy_bounded(path, path_sz, slash, (unsigned long)strlen(slash));
-    else copy_bounded(path, path_sz, "/", 1);
+    if (slash != NULL)
+        copy_bounded(path, path_sz, slash, (unsigned long)strlen(slash));
+    else
+        copy_bounded(path, path_sz, "/", 1);
 
     return 1;
 }
 
-int osr_url_resolve(const char *base, const char *location,
-                    char *out, unsigned long out_sz) {
+int osr_url_resolve(const char *base, const char *location, char *out,
+                    unsigned long out_sz) {
     char scheme[16];
     char host[256];
     char path[2048];
@@ -95,8 +98,8 @@ int osr_url_resolve(const char *base, const char *location,
         copy_bounded(out, out_sz, location, (unsigned long)strlen(location));
         return 1;
     }
-    if (!osr_url_split(base, scheme, sizeof(scheme), host, sizeof(host),
-                       &port, path, sizeof(path))) {
+    if (!osr_url_split(base, scheme, sizeof(scheme), host, sizeof(host), &port,
+                       path, sizeof(path))) {
         return 0;
     }
 
@@ -117,7 +120,8 @@ int osr_url_resolve(const char *base, const char *location,
      * everything up to and including its last '/'. */
     {
         char *last = strrchr(path, '/');
-        unsigned long keep = (last != NULL) ? (unsigned long)(last - path) + 1 : 1;
+        unsigned long keep =
+            (last != NULL) ? (unsigned long)(last - path) + 1 : 1;
         if (strlen(out) + keep + strlen(location) >= out_sz) return 0;
         strncat(out, path, (size_t)keep);
         strcat(out, location);
@@ -240,7 +244,10 @@ static int add_anchor(const unsigned char *der, size_t der_len) {
     br_x509_decoder_init(&dc, blob_sink, &dn);
     br_x509_decoder_push(&dc, der, der_len);
     pk = br_x509_decoder_get_pkey(&dc);
-    if (pk == NULL) { free(dn.data); return 0; }
+    if (pk == NULL) {
+        free(dn.data);
+        return 0;
+    }
 
     memset(&ta, 0, sizeof(ta));
     ta.dn.data = dn.data;
@@ -268,17 +275,21 @@ static int add_anchor(const unsigned char *der, size_t der_len) {
         ta.pkey.key.ec.curve = pk->key.ec.curve;
         ta.pkey.key.ec.qlen = pk->key.ec.qlen;
         ta.pkey.key.ec.q = (unsigned char *)malloc(pk->key.ec.qlen);
-        if (ta.pkey.key.ec.q == NULL) { free(dn.data); return 0; }
+        if (ta.pkey.key.ec.q == NULL) {
+            free(dn.data);
+            return 0;
+        }
         memcpy(ta.pkey.key.ec.q, pk->key.ec.q, pk->key.ec.qlen);
         break;
-    default:
+    default: free(dn.data); return 0;
+    }
+
+    grown = (br_x509_trust_anchor *)realloc(
+        g_anchors, (g_anchor_count + 1) * sizeof(br_x509_trust_anchor));
+    if (grown == NULL) {
         free(dn.data);
         return 0;
     }
-
-    grown = (br_x509_trust_anchor *)realloc(g_anchors,
-                (g_anchor_count + 1) * sizeof(br_x509_trust_anchor));
-    if (grown == NULL) { free(dn.data); return 0; }
     g_anchors = grown;
     g_anchors[g_anchor_count++] = ta;
     return 1;
@@ -308,8 +319,10 @@ static int load_anchors(void) {
         case BR_PEM_BEGIN_OBJ:
             in_cert = (strcmp(br_pem_decoder_name(&pc), "CERTIFICATE") == 0);
             der.len = 0;
-            if (in_cert) br_pem_decoder_setdest(&pc, blob_sink, &der);
-            else br_pem_decoder_setdest(&pc, NULL, NULL);
+            if (in_cert)
+                br_pem_decoder_setdest(&pc, blob_sink, &der);
+            else
+                br_pem_decoder_setdest(&pc, NULL, NULL);
             break;
         case BR_PEM_END_OBJ:
             if (in_cert && der.len > 0) add_anchor(der.data, der.len);
@@ -319,8 +332,7 @@ static int load_anchors(void) {
             free(der.data);
             osr_warnf("CA bundle is not readable PEM -- HTTPS will not work");
             return 0;
-        default:
-            break;
+        default: break;
         }
     }
     free(der.data);
@@ -339,7 +351,7 @@ static int winsock_up(void) {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 0;
     started = 1;
 #endif
-    return 1;   /* nothing to start on POSIX */
+    return 1; /* nothing to start on POSIX */
 }
 
 /* sock_deadline -- a receive/send timeout on the socket.
@@ -384,7 +396,8 @@ static SOCKET tcp_connect(const char *host, int port) {
     sprintf(service, "%d", port);
 
     res = NULL;
-    if (getaddrinfo(host, service, &hints, &res) != 0 || res == NULL) return INVALID_SOCKET;
+    if (getaddrinfo(host, service, &hints, &res) != 0 || res == NULL)
+        return INVALID_SOCKET;
 
     sock = INVALID_SOCKET;
     for (p = res; p != NULL; p = p->ai_next) {
@@ -433,13 +446,14 @@ typedef struct {
  */
 static void http_request(char *out, size_t out_sz, const char *method,
                          const char *host, const char *path) {
-    sprintf(out, "%s %.1500s HTTP/1.0\r\n"
-                 "Host: %.250s\r\n"
-                 "User-Agent: os-rice/1.0\r\n"
-                 "Accept: */*\r\n"
-                 "Connection: close\r\n\r\n",
+    sprintf(out,
+            "%s %.1500s HTTP/1.0\r\n"
+            "Host: %.250s\r\n"
+            "User-Agent: os-rice/1.0\r\n"
+            "Accept: */*\r\n"
+            "Connection: close\r\n\r\n",
             method, path, host);
-    (void)out_sz;   /* the %.Ns widths above are what bounds this, not out_sz */
+    (void)out_sz; /* the %.Ns widths above are what bounds this, not out_sz */
 }
 
 static void parse_response_head(const char *head, Response *rsp) {
@@ -482,10 +496,10 @@ static int https_once(const char *host, int port, const char *path,
     br_sslio_init(&ioc, &sc.eng, sock_read, &sock, sock_write, &sock);
 
     http_request(request, sizeof(request), method, host, path);
-    if (br_sslio_write_all(&ioc, request, strlen(request)) != 0 ||
-        br_sslio_flush(&ioc) != 0) {
-        osr_warnf("TLS handshake with %s failed (error %d)",
-                  host, br_ssl_engine_last_error(&sc.eng));
+    if (br_sslio_write_all(&ioc, request, strlen(request)) != 0
+        || br_sslio_flush(&ioc) != 0) {
+        osr_warnf("TLS handshake with %s failed (error %d)", host,
+                  br_ssl_engine_last_error(&sc.eng));
         closesocket(sock);
         return OSR_NET_ERR;
     }
@@ -508,8 +522,8 @@ static int https_once(const char *host, int port, const char *path,
     head[head_len] = '\0';
 
     if (rc != OSR_NET_OK) {
-        osr_warnf("no HTTP response from %s (TLS error %d)",
-                  host, br_ssl_engine_last_error(&sc.eng));
+        osr_warnf("no HTTP response from %s (TLS error %d)", host,
+                  br_ssl_engine_last_error(&sc.eng));
         closesocket(sock);
         return OSR_NET_ERR;
     }
@@ -520,7 +534,10 @@ static int https_once(const char *host, int port, const char *path,
         for (;;) {
             int got = br_sslio_read(&ioc, body, sizeof(body));
             if (got <= 0) break;
-            if (!sink(ctx, body, (unsigned long)got)) { rc = OSR_NET_ERR; break; }
+            if (!sink(ctx, body, (unsigned long)got)) {
+                rc = OSR_NET_ERR;
+                break;
+            }
         }
         /* A server that closes the connection without a close_notify is
          * ordinary on the public web; BR_ERR_IO here means the body ended,
@@ -533,8 +550,8 @@ static int https_once(const char *host, int port, const char *path,
     return rc;
 }
 
-int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx,
-                char *final_url, unsigned long final_sz, long *content_length) {
+int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx, char *final_url,
+                unsigned long final_sz, long *content_length) {
     char current[2048];
     int hop;
 
@@ -558,12 +575,14 @@ int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx,
             return OSR_NET_ERR;
         }
         if (strcmp(scheme, "https") != 0) {
-            osr_warnf("this transport speaks HTTPS only, not %s: %s", scheme, current);
+            osr_warnf("this transport speaks HTTPS only, not %s: %s", scheme,
+                      current);
             return OSR_NET_ERR;
         }
 
         memset(&rsp, 0, sizeof(rsp));
-        rc = https_once(host, port, path, sink == NULL ? "HEAD" : "GET", sink, ctx, &rsp);
+        rc = https_once(host, port, path, sink == NULL ? "HEAD" : "GET", sink,
+                        ctx, &rsp);
         if (rc != OSR_NET_OK) return rc;
 
         if (rsp.status >= 300 && rsp.status < 400 && rsp.location[0] != '\0') {
@@ -572,12 +591,16 @@ int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx,
                 osr_warnf("cannot follow redirect to: %s", rsp.location);
                 return OSR_NET_ERR;
             }
-            memcpy(current, next, sizeof(current) < sizeof(next) ? sizeof(current) : sizeof(next));
+            memcpy(current, next,
+                   sizeof(current) < sizeof(next) ? sizeof(current)
+                                                  : sizeof(next));
             current[sizeof(current) - 1] = '\0';
             continue;
         }
 
-        if (final_url != NULL) copy_bounded(final_url, final_sz, current, (unsigned long)strlen(current));
+        if (final_url != NULL)
+            copy_bounded(final_url, final_sz, current,
+                         (unsigned long)strlen(current));
         if (content_length != NULL) *content_length = rsp.content_length;
         if (rsp.status < 200 || rsp.status >= 300) {
             osr_warnf("HTTP %d for %s", rsp.status, current);
@@ -594,14 +617,17 @@ int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx,
 
 /* POSIX runs curl or wget, and modern Windows has WinINet: both brought a
  * current TLS with them, so neither needs this one built in. Only the parsers
- * above are built here, and the suite asserts them on whichever host runs it. */
+ * above are built here, and the suite asserts them on whichever host runs it.
+ */
 
 int osr_tls_available(void) { return 0; }
 int osr_tls_needed(void) { return 0; }
 
-int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx,
-                char *final_url, unsigned long final_sz, long *content_length) {
-    (void)url; (void)sink; (void)ctx;
+int osr_tls_get(const char *url, osr_tls_sink sink, void *ctx, char *final_url,
+                unsigned long final_sz, long *content_length) {
+    (void)url;
+    (void)sink;
+    (void)ctx;
     if (final_url != NULL && final_sz > 0) final_url[0] = '\0';
     if (content_length != NULL) *content_length = -1;
     return OSR_NET_UNSUPPORTED;

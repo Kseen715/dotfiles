@@ -21,8 +21,8 @@
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
-#define _DEFAULT_SOURCE 1
-#define _BSD_SOURCE 1
+#define _DEFAULT_SOURCE  1
+#define _BSD_SOURCE      1
 #define _DARWIN_C_SOURCE 1
 #endif
 
@@ -56,13 +56,20 @@
 #endif
 
 enum {
-    FMT_UNKNOWN = 0, FMT_TAR, FMT_GZIP, FMT_BZIP2, FMT_XZ, FMT_ZSTD,
-    FMT_ZIP, FMT_7Z, FMT_RAR, FMT_AR
+    FMT_UNKNOWN = 0,
+    FMT_TAR,
+    FMT_GZIP,
+    FMT_BZIP2,
+    FMT_XZ,
+    FMT_ZSTD,
+    FMT_ZIP,
+    FMT_7Z,
+    FMT_RAR,
+    FMT_AR
 };
 
-static const char *const fmt_names[] = {
-    "", "tar", "gzip", "bzip2", "xz", "zstd", "zip", "7z", "rar", "ar"
-};
+static const char *const fmt_names[] = { "",     "tar", "gzip", "bzip2", "xz",
+                                         "zstd", "zip", "7z",   "rar",   "ar" };
 
 /* How many layers of "this decompresses to another archive" to follow. A
  * .tar.gz is two; nothing real is three, and a file that claims to be more
@@ -74,13 +81,20 @@ static const char *const fmt_names[] = {
  * --------------------------------------------------------------- */
 
 static int sniff_bytes(const unsigned char *b, size_t n) {
-    if (n >= 6 && memcmp(b, "\xfd" "7zXZ\0", 6) == 0) return FMT_XZ;
+    if (n >= 6
+        && memcmp(b,
+                  "\xfd"
+                  "7zXZ\0",
+                  6)
+               == 0)
+        return FMT_XZ;
     if (n >= 6 && memcmp(b, "7z\xbc\xaf\x27\x1c", 6) == 0) return FMT_7Z;
     if (n >= 8 && memcmp(b, "!<arch>\n", 8) == 0) return FMT_AR;
     if (n >= 7 && memcmp(b, "Rar!\x1a\x07", 6) == 0) return FMT_RAR;
     if (n >= 4 && memcmp(b, "\x28\xb5\x2f\xfd", 4) == 0) return FMT_ZSTD;
-    if (n >= 4 && memcmp(b, "PK", 2) == 0 &&
-        (b[2] == 3 || b[2] == 5 || b[2] == 7)) return FMT_ZIP;
+    if (n >= 4 && memcmp(b, "PK", 2) == 0
+        && (b[2] == 3 || b[2] == 5 || b[2] == 7))
+        return FMT_ZIP;
     if (n >= 4 && memcmp(b, "BZh", 3) == 0 && b[3] >= '1' && b[3] <= '9')
         return FMT_BZIP2;
     if (n >= 2 && b[0] == 0x1f && b[1] == 0x8b) return FMT_GZIP;
@@ -88,8 +102,10 @@ static int sniff_bytes(const unsigned char *b, size_t n) {
      * ancient v7 format has not even that. A 512-byte header whose checksum
      * field agrees with the block is the only honest test, and it is the one
      * `file` uses too. */
-    if (n >= 265 && (memcmp(b + 257, "ustar\0", 6) == 0 ||
-                     memcmp(b + 257, "ustar  ", 7) == 0)) return FMT_TAR;
+    if (n >= 265
+        && (memcmp(b + 257, "ustar\0", 6) == 0
+            || memcmp(b + 257, "ustar  ", 7) == 0))
+        return FMT_TAR;
     return FMT_UNKNOWN;
 }
 
@@ -133,8 +149,8 @@ void osr_extract_init(OsrExtract *o) {
  * are treated as separators no matter which system is running: a zip written
  * on Windows carries backslashes, and a `..\..\x` that only Windows would
  * split is still an escape when POSIX writes the file. */
-static int safe_dest(const OsrExtract *o, const char *name,
-                     char *out, unsigned long out_sz) {
+static int safe_dest(const OsrExtract *o, const char *name, char *out,
+                     unsigned long out_sz) {
     char clean[OSR_PATH_MAX];
     const char *p = name;
     unsigned long w = 0;
@@ -229,7 +245,8 @@ static void apply_mode(const char *path, long mode) {
     if (mode <= 0) return;
     chmod(path, (mode_t)(mode & 0777));
 #else
-    (void)path; (void)mode;
+    (void)path;
+    (void)mode;
 #endif
 }
 
@@ -264,10 +281,10 @@ static int make_symlink(const char *target, const char *path) {
         return 0;
     }
     for (p = target; *p != '\0'; p++) {
-        if (p[0] == '.' && p[1] == '.' &&
-            (p[2] == '/' || p[2] == '\0') &&
-            (p == target || p[-1] == '/')) {
-            osr_warnf("archive: refusing escaping symlink %s -> %s", path, target);
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\0')
+            && (p == target || p[-1] == '/')) {
+            osr_warnf("archive: refusing escaping symlink %s -> %s", path,
+                      target);
             return 0;
         }
     }
@@ -356,8 +373,7 @@ static int tar_checksum_ok(const TarHdr *h) {
     const unsigned char *b = (const unsigned char *)h;
     long sum = 0;
     int i;
-    for (i = 0; i < TAR_BLK; i++)
-        sum += (i >= 148 && i < 156) ? ' ' : b[i];
+    for (i = 0; i < TAR_BLK; i++) sum += (i >= 148 && i < 156) ? ' ' : b[i];
     return sum == (long)tar_octal(h->chksum, sizeof(h->chksum));
 }
 
@@ -396,8 +412,8 @@ static int tar_body_str(FILE *f, int64_t size, Str *out) {
 }
 
 /* pax records are "<len> <key>=<value>\n", len counting itself. */
-static void pax_lookup(const char *rec, size_t n, const char *key,
-                       char *out, unsigned long out_sz) {
+static void pax_lookup(const char *rec, size_t n, const char *key, char *out,
+                       unsigned long out_sz) {
     size_t i = 0;
     size_t klen = strlen(key);
     while (i < n) {
@@ -406,8 +422,8 @@ static void pax_lookup(const char *rec, size_t n, const char *key,
             len = len * 10 + (size_t)(rec[j++] - '0');
         if (len == 0 || i + len > n || j >= n || rec[j] != ' ') return;
         j++;
-        if (j + klen + 1 <= i + len && strncmp(rec + j, key, klen) == 0 &&
-            rec[j + klen] == '=') {
+        if (j + klen + 1 <= i + len && strncmp(rec + j, key, klen) == 0
+            && rec[j + klen] == '=') {
             size_t vlen = (i + len) - (j + klen + 1);
             if (vlen > 0 && rec[i + len - 1] == '\n') vlen--;
             if (vlen + 1 <= out_sz) {
@@ -456,26 +472,39 @@ static int extract_tar(const OsrExtract *o, FILE *f) {
 
         if (h.typeflag == 'L' || h.typeflag == 'K') {
             Str *dst = (h.typeflag == 'L') ? &next_name : &next_link;
-            if (!tar_body_str(f, size, dst)) { ok = 0; break; }
+            if (!tar_body_str(f, size, dst)) {
+                ok = 0;
+                break;
+            }
             continue;
         }
         if (h.typeflag == 'x' || h.typeflag == 'X' || h.typeflag == 'g') {
             char v[OSR_PATH_MAX];
-            if (!tar_body_str(f, size, &pax)) { ok = 0; break; }
+            if (!tar_body_str(f, size, &pax)) {
+                ok = 0;
+                break;
+            }
             if (h.typeflag == 'g') continue;
             v[0] = '\0';
             pax_lookup(str_text(&pax), pax.len, "path", v, sizeof(v));
-            if (v[0] != '\0') { str_reset(&next_name); str_addz(&next_name, v); }
+            if (v[0] != '\0') {
+                str_reset(&next_name);
+                str_addz(&next_name, v);
+            }
             v[0] = '\0';
             pax_lookup(str_text(&pax), pax.len, "linkpath", v, sizeof(v));
-            if (v[0] != '\0') { str_reset(&next_link); str_addz(&next_link, v); }
+            if (v[0] != '\0') {
+                str_reset(&next_link);
+                str_addz(&next_link, v);
+            }
             continue;
         }
 
         /* The name: a long-name member's payload if one came, else prefix +
          * name, which ustar splits when the whole is over 100 bytes. */
         if (next_name.len > 0) {
-            if (!osr_copy_bounded(name, sizeof(name), str_text(&next_name))) name[0] = '\0';
+            if (!osr_copy_bounded(name, sizeof(name), str_text(&next_name)))
+                name[0] = '\0';
         } else {
             char base[101];
             memcpy(base, h.name, 100);
@@ -484,13 +513,15 @@ static int extract_tar(const OsrExtract *o, FILE *f) {
                 char pre[156];
                 memcpy(pre, h.prefix, 155);
                 pre[155] = '\0';
-                if (!osr_path_join(name, sizeof(name), pre, base)) name[0] = '\0';
+                if (!osr_path_join(name, sizeof(name), pre, base))
+                    name[0] = '\0';
             } else if (!osr_copy_bounded(name, sizeof(name), base)) {
                 name[0] = '\0';
             }
         }
         if (next_link.len > 0) {
-            if (!osr_copy_bounded(link, sizeof(link), str_text(&next_link))) link[0] = '\0';
+            if (!osr_copy_bounded(link, sizeof(link), str_text(&next_link)))
+                link[0] = '\0';
         } else {
             memcpy(link, h.linkname, 100);
             link[100] = '\0';
@@ -499,28 +530,35 @@ static int extract_tar(const OsrExtract *o, FILE *f) {
         str_reset(&next_link);
 
         if (name[0] == '\0' || !safe_dest(o, name, dest, sizeof(dest))) {
-            if (!tar_skip(f, tar_padded(size))) { ok = 0; break; }
+            if (!tar_skip(f, tar_padded(size))) {
+                ok = 0;
+                break;
+            }
             continue;
         }
 
         switch (h.typeflag) {
-        case '5':
-            make_dir_member(dest, mode);
-            break;
-        case '1':   /* hard link: made as a copy of nothing -- see below */
-        case '2':
-            make_symlink(link, dest);
-            break;
-        case '3': case '4': case '6':
+        case '5': make_dir_member(dest, mode); break;
+        case '1': /* hard link: made as a copy of nothing -- see below */
+        case '2': make_symlink(link, dest); break;
+        case '3':
+        case '4':
+        case '6':
             /* Device and FIFO members. A dotfiles install has no business
              * creating either, and creating one needs privilege anyway. */
             osr_warnf("archive: skipping special file %s", name);
             break;
         default: {
             FILE *out;
-            if (!make_parents(dest)) { ok = 0; break; }
+            if (!make_parents(dest)) {
+                ok = 0;
+                break;
+            }
             out = open_member(dest);
-            if (out == NULL) { ok = 0; break; }
+            if (out == NULL) {
+                ok = 0;
+                break;
+            }
             if (!copy_stream(f, out, size)) {
                 fclose(out);
                 osr_warnf("archive: truncated tar member %s", name);
@@ -537,9 +575,12 @@ static int extract_tar(const OsrExtract *o, FILE *f) {
         }
         }
         if (!ok) break;
-        if (h.typeflag == '5' || h.typeflag == '1' || h.typeflag == '2' ||
-            h.typeflag == '3' || h.typeflag == '4' || h.typeflag == '6') {
-            if (!tar_skip(f, tar_padded(size))) { ok = 0; break; }
+        if (h.typeflag == '5' || h.typeflag == '1' || h.typeflag == '2'
+            || h.typeflag == '3' || h.typeflag == '4' || h.typeflag == '6') {
+            if (!tar_skip(f, tar_padded(size))) {
+                ok = 0;
+                break;
+            }
         }
     }
 
@@ -618,26 +659,34 @@ static int extract_ar(const OsrExtract *o, FILE *f) {
  *
  * ponytail: buffers are 64 KiB in, 256 KiB out. Bigger buys nothing here --
  * the download that produced the file took a thousand times longer. */
-#define DEC_IN 65536
+#define DEC_IN  65536
 #define DEC_OUT 262144
 
 static int gzip_skip_header(FILE *in) {
     int flg, c, i;
     unsigned xlen;
     if (fgetc(in) != 0x1f || fgetc(in) != 0x8b) return 0;
-    if (fgetc(in) != 8) return 0;   /* deflate is the only method defined */
+    if (fgetc(in) != 8) return 0; /* deflate is the only method defined */
     flg = fgetc(in);
     if (flg < 0) return 0;
-    for (i = 0; i < 6; i++) if (fgetc(in) < 0) return 0;   /* mtime, xfl, os */
+    for (i = 0; i < 6; i++)
+        if (fgetc(in) < 0) return 0; /* mtime, xfl, os */
     if (flg & 4) {
         int lo = fgetc(in), hi = fgetc(in);
         if (lo < 0 || hi < 0) return 0;
         xlen = (unsigned)lo | ((unsigned)hi << 8);
-        while (xlen-- > 0) if (fgetc(in) < 0) return 0;
+        while (xlen-- > 0)
+            if (fgetc(in) < 0) return 0;
     }
-    if (flg & 8) while ((c = fgetc(in)) != 0) if (c < 0) return 0;
-    if (flg & 16) while ((c = fgetc(in)) != 0) if (c < 0) return 0;
-    if (flg & 2) { if (fgetc(in) < 0 || fgetc(in) < 0) return 0; }
+    if (flg & 8)
+        while ((c = fgetc(in)) != 0)
+            if (c < 0) return 0;
+    if (flg & 16)
+        while ((c = fgetc(in)) != 0)
+            if (c < 0) return 0;
+    if (flg & 2) {
+        if (fgetc(in) < 0 || fgetc(in) < 0) return 0;
+    }
     return 1;
 }
 
@@ -682,11 +731,14 @@ static int decode_gzip(FILE *in, FILE *out) {
                               &out_bytes, flags);
         in_avail -= in_bytes;
         next_in += in_bytes;
-        if (out_bytes > 0 && fwrite(dict + dict_ofs, 1, out_bytes, out) != out_bytes)
+        if (out_bytes > 0
+            && fwrite(dict + dict_ofs, 1, out_bytes, out) != out_bytes)
             ok = 0;
         dict_ofs = (dict_ofs + out_bytes) & (TINFL_LZ_DICT_SIZE - 1);
-        if (st == TINFL_STATUS_DONE) done = 1;
-        else if (st < TINFL_STATUS_DONE) ok = 0;
+        if (st == TINFL_STATUS_DONE)
+            done = 1;
+        else if (st < TINFL_STATUS_DONE)
+            ok = 0;
     }
     tinfl_decompressor_free(inf);
     free(ibuf);
@@ -703,14 +755,22 @@ static int decode_bzip2(FILE *in, FILE *out) {
     if (BZ2_bzDecompressInit(&s, 0, 0) != BZ_OK) return 0;
     ibuf = (char *)malloc(DEC_IN);
     obuf = (char *)malloc(DEC_OUT);
-    if (ibuf == NULL || obuf == NULL) { free(ibuf); free(obuf); BZ2_bzDecompressEnd(&s); return 0; }
+    if (ibuf == NULL || obuf == NULL) {
+        free(ibuf);
+        free(obuf);
+        BZ2_bzDecompressEnd(&s);
+        return 0;
+    }
 
     while (ok && !done) {
         int r;
         if (s.avail_in == 0) {
             s.next_in = ibuf;
             s.avail_in = (unsigned int)fread(ibuf, 1, DEC_IN, in);
-            if (s.avail_in == 0) { ok = 0; break; }
+            if (s.avail_in == 0) {
+                ok = 0;
+                break;
+            }
         }
         s.next_out = obuf;
         s.avail_out = DEC_OUT;
@@ -751,7 +811,12 @@ static int decode_xz(FILE *in, FILE *out) {
     XzUnpacker_Init(&u);
     ibuf = (Byte *)malloc(DEC_IN);
     obuf = (Byte *)malloc(DEC_OUT);
-    if (ibuf == NULL || obuf == NULL) { free(ibuf); free(obuf); XzUnpacker_Free(&u); return 0; }
+    if (ibuf == NULL || obuf == NULL) {
+        free(ibuf);
+        free(obuf);
+        XzUnpacker_Free(&u);
+        return 0;
+    }
 
     while (ok && !done) {
         SizeT inlen, outlen;
@@ -771,8 +836,9 @@ static int decode_xz(FILE *in, FILE *out) {
         if (r != SZ_OK) ok = 0;
         used += inlen;
         if (outlen > 0 && fwrite(obuf, 1, outlen, out) != outlen) ok = 0;
-        if (status == CODER_STATUS_FINISHED_WITH_MARK ||
-            (srcFinished && inlen == 0 && outlen == 0)) done = 1;
+        if (status == CODER_STATUS_FINISHED_WITH_MARK
+            || (srcFinished && inlen == 0 && outlen == 0))
+            done = 1;
     }
     if (ok && !XzUnpacker_IsStreamWasFinished(&u)) ok = 0;
     XzUnpacker_Free(&u);
@@ -790,7 +856,12 @@ static int decode_zstd(FILE *in, FILE *out) {
     if (!d) return 0;
     ibuf = (char *)malloc(DEC_IN);
     obuf = (char *)malloc(DEC_OUT);
-    if (ibuf == NULL || obuf == NULL) { free(ibuf); free(obuf); ZSTD_freeDStream(d); return 0; }
+    if (ibuf == NULL || obuf == NULL) {
+        free(ibuf);
+        free(obuf);
+        ZSTD_freeDStream(d);
+        return 0;
+    }
     zin.src = ibuf;
     zin.size = 0;
     zin.pos = 0;
@@ -801,7 +872,10 @@ static int decode_zstd(FILE *in, FILE *out) {
         if (zin.pos == zin.size) {
             zin.size = fread(ibuf, 1, DEC_IN, in);
             zin.pos = 0;
-            if (zin.size == 0) { ok = 0; break; }
+            if (zin.size == 0) {
+                ok = 0;
+                break;
+            }
         }
         zout.dst = obuf;
         zout.size = DEC_OUT;
@@ -809,7 +883,7 @@ static int decode_zstd(FILE *in, FILE *out) {
         r = ZSTD_decompressStream(d, &zout, &zin);
         if (ZSTD_isError(r)) ok = 0;
         if (zout.pos > 0 && fwrite(obuf, 1, zout.pos, out) != zout.pos) ok = 0;
-        if (r == 0) done = 1;   /* a frame ended cleanly */
+        if (r == 0) done = 1; /* a frame ended cleanly */
     }
     ZSTD_freeDStream(d);
     free(ibuf);
@@ -843,7 +917,10 @@ static int extract_zip(const OsrExtract *o, const char *path) {
         FILE *out;
         long mode;
 
-        if (!mz_zip_reader_file_stat(&z, i, &st)) { ok = 0; break; }
+        if (!mz_zip_reader_file_stat(&z, i, &st)) {
+            ok = 0;
+            break;
+        }
         if (!safe_dest(o, st.m_filename, dest, sizeof(dest))) continue;
         if (mz_zip_reader_is_file_a_directory(&z, i)) {
             make_dir_member(dest, 0755);
@@ -858,8 +935,8 @@ static int extract_zip(const OsrExtract *o, const char *path) {
         /* A symlink in a zip is a member whose body is the target text and
          * whose file-type bits say S_IFLNK. Writing it as a regular file
          * full of a path is worse than useless. */
-        if (((st.m_external_attr >> 16) & 0xf000) == 0xa000 &&
-            st.m_uncomp_size > 0 && st.m_uncomp_size < OSR_PATH_MAX) {
+        if (((st.m_external_attr >> 16) & 0xf000) == 0xa000
+            && st.m_uncomp_size > 0 && st.m_uncomp_size < OSR_PATH_MAX) {
             char target[OSR_PATH_MAX];
             size_t got = (size_t)st.m_uncomp_size;
             if (mz_zip_reader_extract_to_mem(&z, i, target, got, 0)) {
@@ -868,9 +945,15 @@ static int extract_zip(const OsrExtract *o, const char *path) {
                 continue;
             }
         }
-        if (!make_parents(dest)) { ok = 0; break; }
+        if (!make_parents(dest)) {
+            ok = 0;
+            break;
+        }
         out = open_member(dest);
-        if (out == NULL) { ok = 0; break; }
+        if (out == NULL) {
+            ok = 0;
+            break;
+        }
         if (!mz_zip_reader_extract_to_callback(&z, i, zip_sink, out, 0)) {
             osr_warnf("archive: cannot unpack %s", st.m_filename);
             ok = 0;
@@ -893,12 +976,13 @@ static int extract_zip(const OsrExtract *o, const char *path) {
 /* 7z keeps names as UTF-16; everything this program touches wants UTF-8.
  * Surrogate pairs are folded back into one code point so a name outside the
  * BMP survives -- an emoji in a filename is rare but not invalid. */
-static void utf16_to_utf8(const UInt16 *src, size_t n, char *out, size_t out_sz) {
+static void utf16_to_utf8(const UInt16 *src, size_t n, char *out,
+                          size_t out_sz) {
     size_t i, w = 0;
     for (i = 0; i < n && src[i] != 0; i++) {
         unsigned long c = src[i];
-        if (c >= 0xd800 && c <= 0xdbff && i + 1 < n &&
-            src[i + 1] >= 0xdc00 && src[i + 1] <= 0xdfff) {
+        if (c >= 0xd800 && c <= 0xdbff && i + 1 < n && src[i + 1] >= 0xdc00
+            && src[i + 1] <= 0xdfff) {
             c = 0x10000 + ((c - 0xd800) << 10) + (src[i + 1] - 0xdc00);
             i++;
         }
@@ -943,12 +1027,15 @@ static int extract_7z(const OsrExtract *o, const char *path) {
     FileInStream_CreateVTable(&fs);
     LookToRead2_CreateVTable(&look, False);
     look.buf = (Byte *)malloc(DEC_IN);
-    if (look.buf == NULL) { File_Close(&fs.file); return 0; }
+    if (look.buf == NULL) {
+        File_Close(&fs.file);
+        return 0;
+    }
     look.bufSize = DEC_IN;
     look.realStream = &fs.vt;
     LookToRead2_INIT(&look)
 
-    crc_tables_once();
+        crc_tables_once();
     SzArEx_Init(&db);
     if (SzArEx_Open(&db, &look.vt, &g_Alloc, &g_Alloc) != SZ_OK) {
         osr_warnf("archive: %s is not a readable 7z", path);
@@ -964,7 +1051,10 @@ static int extract_7z(const OsrExtract *o, const char *path) {
 
         if (len > namecap) {
             UInt16 *p = (UInt16 *)realloc(namebuf, len * sizeof(UInt16));
-            if (p == NULL) { ok = 0; break; }
+            if (p == NULL) {
+                ok = 0;
+                break;
+            }
             namebuf = p;
             namecap = len;
         }
@@ -976,27 +1066,34 @@ static int extract_7z(const OsrExtract *o, const char *path) {
             continue;
         }
         if (SzArEx_Extract(&db, &look.vt, i, &blockIndex, &outBuf, &outBufSize,
-                           &offset, &processed, &g_Alloc, &g_Alloc) != SZ_OK) {
+                           &offset, &processed, &g_Alloc, &g_Alloc)
+            != SZ_OK) {
             osr_warnf("archive: cannot unpack %s", name);
             ok = 0;
             break;
         }
         /* As in the zip walker: a symlink is a member whose body is the
          * target text, marked by the Unix file-type bits in Attribs. */
-        if (SzBitWithVals_Check(&db.Attribs, i) &&
-            (db.Attribs.Vals[i] & 0x8000) &&
-            ((db.Attribs.Vals[i] >> 16) & 0xf000) == 0xa000 &&
-            processed > 0 && processed < OSR_PATH_MAX) {
+        if (SzBitWithVals_Check(&db.Attribs, i) && (db.Attribs.Vals[i] & 0x8000)
+            && ((db.Attribs.Vals[i] >> 16) & 0xf000) == 0xa000 && processed > 0
+            && processed < OSR_PATH_MAX) {
             char target[OSR_PATH_MAX];
             memcpy(target, outBuf + offset, processed);
             target[processed] = '\0';
             make_symlink(target, dest);
             continue;
         }
-        if (!make_parents(dest)) { ok = 0; break; }
+        if (!make_parents(dest)) {
+            ok = 0;
+            break;
+        }
         out = open_member(dest);
-        if (out == NULL) { ok = 0; break; }
-        if (processed > 0 && fwrite(outBuf + offset, 1, processed, out) != processed)
+        if (out == NULL) {
+            ok = 0;
+            break;
+        }
+        if (processed > 0
+            && fwrite(outBuf + offset, 1, processed, out) != processed)
             ok = 0;
         fclose(out);
         /* 7z carries Windows attributes; the Unix mode, when the archive was
@@ -1049,23 +1146,30 @@ static int extract_rar(const OsrExtract *o, const char *path) {
             continue;
         }
         if (e.kind != OSR_RAR_FILE) continue;
-        if (!make_parents(dest)) { ok = 0; break; }
+        if (!make_parents(dest)) {
+            ok = 0;
+            break;
+        }
         out = open_member(dest);
-        if (out == NULL) { ok = 0; break; }
+        if (out == NULL) {
+            ok = 0;
+            break;
+        }
         /* RAR stores sparse members as blocks with gaps, so a block says
          * where it belongs rather than simply following the last one. */
         while ((rc = osr_rar_read(r, &buf, &len, &off)) > 0) {
-            if (fseek(out, (long)off, SEEK_SET) != 0 ||
-                fwrite(buf, 1, len, out) != len) { ok = 0; break; }
+            if (fseek(out, (long)off, SEEK_SET) != 0
+                || fwrite(buf, 1, len, out) != len) {
+                ok = 0;
+                break;
+            }
         }
         if (rc < 0) {
             osr_warnf("archive: %s: %s", e.name, osr_rar_error(r));
             ok = 0;
         }
         fclose(out);
-        if (ok) {
-            apply_mode(dest, e.mode);
-        }
+        if (ok) { apply_mode(dest, e.mode); }
     }
     if (rc < 0) {
         osr_warnf("archive: %s: %s", path, osr_rar_error(r));
@@ -1118,11 +1222,11 @@ static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
         return 0;
     }
     switch (fmt) {
-    case FMT_GZIP:  ok = decode_gzip(in, out); break;
+    case FMT_GZIP: ok = decode_gzip(in, out); break;
     case FMT_BZIP2: ok = decode_bzip2(in, out); break;
-    case FMT_XZ:    ok = decode_xz(in, out); break;
-    case FMT_ZSTD:  ok = decode_zstd(in, out); break;
-    default:        ok = 0; break;
+    case FMT_XZ: ok = decode_xz(in, out); break;
+    case FMT_ZSTD: ok = decode_zstd(in, out); break;
+    default: ok = 0; break;
     }
     fclose(in);
     if (fclose(out) != 0) ok = 0;
@@ -1160,7 +1264,10 @@ static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
             size_t n;
             ok = 1;
             while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
-                if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+                if (fwrite(buf, 1, n, out) != n) {
+                    ok = 0;
+                    break;
+                }
             fclose(out);
         }
         if (in != NULL) fclose(in);
@@ -1175,12 +1282,14 @@ static int extract_vendored(const OsrExtract *o, int fmt, int depth) {
 
     switch (fmt) {
     case FMT_ZIP: return extract_zip(o, o->archive);
-    case FMT_7Z:  return extract_7z(o, o->archive);
+    case FMT_7Z: return extract_7z(o, o->archive);
     case FMT_RAR: return extract_rar(o, o->archive);
-    case FMT_GZIP: case FMT_BZIP2: case FMT_XZ: case FMT_ZSTD:
-        return extract_compressed(o, fmt, depth);
-    case FMT_TAR: case FMT_AR:
-        break;
+    case FMT_GZIP:
+    case FMT_BZIP2:
+    case FMT_XZ:
+    case FMT_ZSTD: return extract_compressed(o, fmt, depth);
+    case FMT_TAR:
+    case FMT_AR: break;
     default:
         osr_warnf("archive: %s is in no format this program reads", o->archive);
         return 0;
@@ -1208,8 +1317,9 @@ static int extract_vendored(const OsrExtract *o, int fmt, int depth) {
     (void)depth;
 
     if (fmt != FMT_TAR && fmt != FMT_AR) {
-        osr_warnf("archive: no built-in extractor for %s (built with NOB_ARCHIVE=0)",
-                  o->archive);
+        osr_warnf(
+            "archive: no built-in extractor for %s (built with NOB_ARCHIVE=0)",
+            o->archive);
         return 0;
     }
     f = fopen(o->archive, "rb");
@@ -1239,12 +1349,15 @@ static int system_tool(const OsrExtract *o, int fmt) {
     const char *dot;
 
     switch (fmt) {
-    case FMT_TAR: case FMT_GZIP: case FMT_BZIP2: case FMT_XZ: case FMT_ZSTD:
-        tool = osr_have_cmd("tar") ? "tar" : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
+    case FMT_TAR:
+    case FMT_GZIP:
+    case FMT_BZIP2:
+    case FMT_XZ:
+    case FMT_ZSTD:
+        tool = osr_have_cmd("tar") ? "tar"
+                                   : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
         break;
-    case FMT_ZIP:
-        tool = osr_have_cmd("unzip") ? "unzip" : NULL;
-        break;
+    case FMT_ZIP: tool = osr_have_cmd("unzip") ? "unzip" : NULL; break;
     case FMT_UNKNOWN:
         /* Nothing matched the magic bytes, which does not mean nothing can
          * read it: .Z, .lz and .lzo are all formats tar knows and this file
@@ -1255,7 +1368,9 @@ static int system_tool(const OsrExtract *o, int fmt) {
         if (dot != NULL && strcmp(dot, ".zip") == 0)
             tool = osr_have_cmd("unzip") ? "unzip" : NULL;
         else
-            tool = osr_have_cmd("tar") ? "tar" : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
+            tool = osr_have_cmd("tar")
+                       ? "tar"
+                       : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
         break;
     default:
         /* 7z, RAR and ar: the vendored readers are the only ones this tree
@@ -1288,7 +1403,8 @@ static int system_tool(const OsrExtract *o, int fmt) {
      * files one level too deep is worse than not running it. */
     if (strcmp(tool, "unzip") == 0 && o->strip_components > 0) return 0;
 
-    if (o->as_user) return (o->quiet ? osr_run_user_quiet(argv) : osr_run_user(argv)) == 0;
+    if (o->as_user)
+        return (o->quiet ? osr_run_user_quiet(argv) : osr_run_user(argv)) == 0;
     return (o->as_root ? osr_run_root(argv) : osr_run(argv)) == 0;
 }
 
@@ -1304,8 +1420,11 @@ static void give_to_user(const char *dir) {
 
     str_init(&owner);
     str_addzz(&owner, osr_mod_user(), ":", osr_mod_user(), (const char *)NULL);
-    argv[0] = (char *)"chown"; argv[1] = (char *)"-R";
-    argv[2] = (char *)str_text(&owner); argv[3] = (char *)dir; argv[4] = NULL;
+    argv[0] = (char *)"chown";
+    argv[1] = (char *)"-R";
+    argv[2] = (char *)str_text(&owner);
+    argv[3] = (char *)dir;
+    argv[4] = NULL;
     (void)osr_run_root_quiet(argv);
     str_free(&owner);
 #else
@@ -1323,8 +1442,10 @@ int osr_extract(const OsrExtract *o) {
          * makes it the way everything else in the tree does. */
         if (o->as_root) {
             char *mk[4];
-            mk[0] = (char *)"mkdir"; mk[1] = (char *)"-p";
-            mk[2] = (char *)o->dest_dir; mk[3] = NULL;
+            mk[0] = (char *)"mkdir";
+            mk[1] = (char *)"-p";
+            mk[2] = (char *)o->dest_dir;
+            mk[3] = NULL;
             (void)osr_run_root_quiet(mk);
         } else if (!osr_mkdir_parents(o->dest_dir)) {
             osr_warnf("archive: cannot create %s", o->dest_dir);

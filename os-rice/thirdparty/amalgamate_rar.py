@@ -36,7 +36,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amalgamate_lib as A
 
-PROLOGUE = r'''/*
+PROLOGUE = r"""/*
  * rar.h -- libarchive 3.8.1's RAR readers, amalgamated into one
  * single-header library for os-rice.
  *
@@ -168,23 +168,27 @@ typedef unsigned short mode_t;
 #endif
 #define __LA_LIBC_CC
 #define la_stat(path, stref) stat(path, stref)
-'''
+"""
 
 SOURCES = [
-    'archive_read_support_format_rar.c',
-    'archive_read_support_format_rar5.c',
-    'archive_ppmd7.c',
-    'archive_blake2s_ref.c',
-    'archive_blake2sp_ref.c',
-    'archive_time.c',
+    "archive_read_support_format_rar.c",
+    "archive_read_support_format_rar5.c",
+    "archive_ppmd7.c",
+    "archive_blake2s_ref.c",
+    "archive_blake2sp_ref.c",
+    "archive_time.c",
 ]
 
 # Everything lib/rar_shim.c and lib/archive.c need to see. The private ones
 # are here because the shim implements against them: struct archive_read and
 # struct archive_entry are upstream's definitions, not copies.
 HEADERS = [
-    'archive.h', 'archive_entry.h', 'archive_private.h',
-    'archive_read_private.h', 'archive_entry_locale.h', 'archive_string.h',
+    "archive.h",
+    "archive_entry.h",
+    "archive_private.h",
+    "archive_read_private.h",
+    "archive_entry_locale.h",
+    "archive_string.h",
 ]
 
 # archive_platform.h is replaced by PROLOGUE (it #errors without a
@@ -196,23 +200,32 @@ HEADERS = [
 # this does not carry -- archive_windows.h and archive_xxhash.h to other
 # formats, android_lf.h to upstream's Android large-file shim, and the two
 # blake2 headers to the self-test vectors and the installed-blake2 build.
-SKIP = ('archive_platform.h', 'config.h', 'archive_entry_private.h',
-        'archive_windows.h', 'archive_xxhash.h', 'android_lf.h',
-        'blake2-kat.h', 'blake2.h')
+SKIP = (
+    "archive_platform.h",
+    "config.h",
+    "archive_entry_private.h",
+    "archive_windows.h",
+    "archive_xxhash.h",
+    "android_lf.h",
+    "blake2-kat.h",
+    "blake2.h",
+)
 
 
 LLDIV = re.compile(
-    r'\t\tlldiv_t tdiv;\n'
-    r'(\t\tint64_t value = [^\n]*\n)'
-    r'\n'
-    r'\t\ttdiv = lldiv\(value, NTFS_TICKS\);\n'
-    r'\t\t\*secs = tdiv\.quot;\n'
-    r'\t\t\*nsecs = \(uint32_t\)\(tdiv\.rem \* 100\);\n')
+    r"\t\tlldiv_t tdiv;\n"
+    r"(\t\tint64_t value = [^\n]*\n)"
+    r"\n"
+    r"\t\ttdiv = lldiv\(value, NTFS_TICKS\);\n"
+    r"\t\t\*secs = tdiv\.quot;\n"
+    r"\t\t\*nsecs = \(uint32_t\)\(tdiv\.rem \* 100\);\n"
+)
 
 
 PACKED_FALLBACK = re.compile(
     r'^#define BLAKE2_PACKED\(x\) _Pragma\("pack 1"\) x _Pragma\("pack 0"\)$',
-    re.M)
+    re.M,
+)
 
 
 # archive_crc32.h's crc32() guards its lazy table init with a `static
@@ -221,7 +234,9 @@ PACKED_FALLBACK = re.compile(
 # nothing here even where it compiles: the table is filled with the same 256
 # constants by whoever gets there first, and libarchive reads the flag with
 # an ordinary load either way.
-CRC_TBL_VOLATILE = re.compile(r'^\tstatic volatile int crc_tbl_inited = 0;$', re.M)
+CRC_TBL_VOLATILE = re.compile(
+    r"^\tstatic volatile int crc_tbl_inited = 0;$", re.M
+)
 
 
 def clean(text, path):
@@ -233,57 +248,74 @@ def clean(text, path):
     targets) truncates, and lldiv is specified to truncate too. The branch is
     reached only for NTFS timestamps before 1970 in the first place.
     """
-    if os.path.basename(path) == 'archive_blake2.h':
+    if os.path.basename(path) == "archive_blake2.h":
         text, n = PACKED_FALLBACK.subn(
-            '/* amalgamated: the non-MSVC, non-GNU fallback spelled itself with\n'
-            ' * _Pragma, which tcc 0.9.27 -- one of the compilers nob.c drives\n'
-            ' * -- does not parse at all. Dropping the packing costs nothing:\n'
-            ' * both blake2 parameter blocks are already naturally packed (every\n'
-            ' * field lands on its own alignment, 32 and 64 bytes exactly), which\n'
+            "/* amalgamated: the non-MSVC, non-GNU fallback spelled itself with\n"
+            " * _Pragma, which tcc 0.9.27 -- one of the compilers nob.c drives\n"
+            " * -- does not parse at all. Dropping the packing costs nothing:\n"
+            " * both blake2 parameter blocks are already naturally packed (every\n"
+            " * field lands on its own alignment, 32 and 64 bytes exactly), which\n"
             " * is why the MSVC and GNU branches above agree with it. */\n"
-            '#define BLAKE2_PACKED(x) x', text)
-        assert n == 1, 'archive_blake2.h no longer has the _Pragma BLAKE2_PACKED'
+            "#define BLAKE2_PACKED(x) x",
+            text,
+        )
+        assert n == 1, (
+            "archive_blake2.h no longer has the _Pragma BLAKE2_PACKED"
+        )
         return text
-    if os.path.basename(path) == 'archive_crc32.h':
+    if os.path.basename(path) == "archive_crc32.h":
         text, n = CRC_TBL_VOLATILE.subn(
-            '\t/* amalgamated: `volatile` dropped -- cproc, one of the compilers\n'
-            '\t * nob.c drives, has no volatile store. The flag guards a lazy\n'
-            '\t * table of 256 constants that any racing thread would fill\n'
-            '\t * identically, and upstream reads it with a plain load. */\n'
-            '\tstatic int crc_tbl_inited = 0;', text)
-        assert n == 1, 'archive_crc32.h no longer guards its table with a volatile int'
+            "\t/* amalgamated: `volatile` dropped -- cproc, one of the compilers\n"
+            "\t * nob.c drives, has no volatile store. The flag guards a lazy\n"
+            "\t * table of 256 constants that any racing thread would fill\n"
+            "\t * identically, and upstream reads it with a plain load. */\n"
+            "\tstatic int crc_tbl_inited = 0;",
+            text,
+        )
+        assert n == 1, (
+            "archive_crc32.h no longer guards its table with a volatile int"
+        )
         return text
-    if os.path.basename(path) != 'archive_time.c':
+    if os.path.basename(path) != "archive_time.c":
         return text
     text, n = LLDIV.subn(
-        r'\1\n'
-        '\t\t/* amalgamated: lldiv() is C99; plain division truncates the same */\n'
-        '\t\t*secs = value / NTFS_TICKS;\n'
-        '\t\t*nsecs = (uint32_t)((value % NTFS_TICKS) * 100);\n', text)
-    assert n == 1, 'archive_time.c no longer converts NTFS time with lldiv()'
+        r"\1\n"
+        "\t\t/* amalgamated: lldiv() is C99; plain division truncates the same */\n"
+        "\t\t*secs = value / NTFS_TICKS;\n"
+        "\t\t*nsecs = (uint32_t)((value % NTFS_TICKS) * 100);\n",
+        text,
+    )
+    assert n == 1, "archive_time.c no longer converts NTFS time with lldiv()"
     return text
 
 
 def main():
-    src = os.path.join(sys.argv[1], 'libarchive')
+    src = os.path.join(sys.argv[1], "libarchive")
     out = sys.argv[2]
-    assert os.path.isdir(src), '%s: not an unpacked libarchive' % sys.argv[1]
+    assert os.path.isdir(src), "%s: not an unpacked libarchive" % sys.argv[1]
 
     text, nh, ns, renames = A.build(
         prologue=PROLOGUE,
-        macro='RAR',
+        macro="RAR",
         headers=[os.path.join(src, h) for h in HEADERS],
         sources=[os.path.join(src, s) for s in SOURCES],
         roots=[src],
         skip=SKIP,
         clean=clean,
-        prefix='rar_amalg',
+        prefix="rar_amalg",
     )
-    open(out, 'w', encoding='utf-8').write(text)
-    print('%s: %d headers, %d sources, %d renamed statics, %d lines'
-          % (out, nh, ns, len(set(n for v in renames.values() for n in v)),
-             text.count('\n')))
+    open(out, "w", encoding="utf-8").write(text)
+    print(
+        "%s: %d headers, %d sources, %d renamed statics, %d lines"
+        % (
+            out,
+            nh,
+            ns,
+            len(set(n for v in renames.values() for n in v)),
+            text.count("\n"),
+        )
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

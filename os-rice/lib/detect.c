@@ -66,15 +66,19 @@ typedef struct {
 } Facts;
 
 static void facts_init(Facts *f) {
-    str_initv(&f->distro, &f->id_like, &f->codename, &f->version_id, &f->version, &f->arch,
-        &f->arch_deb, &f->pkg, &f->init, &f->etc_default, &f->cpu_vendor, &f->cpu_model,
-        &f->cpu_arch, (Str *)NULL);
-    f->cpu_cores = 0; f->cpu_threads = 0;
+    str_initv(&f->distro, &f->id_like, &f->codename, &f->version_id,
+              &f->version, &f->arch, &f->arch_deb, &f->pkg, &f->init,
+              &f->etc_default, &f->cpu_vendor, &f->cpu_model, &f->cpu_arch,
+              (Str *)NULL);
+    f->cpu_cores = 0;
+    f->cpu_threads = 0;
     str_initv(&f->ram_total, &f->ram_type, &f->ram_speed, (Str *)NULL);
-    f->ram_sticks = 0; f->ram_channels = 0;
+    f->ram_sticks = 0;
+    f->ram_channels = 0;
     str_initv(&f->gpu_vendor, &f->gpu_model, &f->gpu_devices, (Str *)NULL);
     f->gpu_count = 0;
-    str_init(&f->npu_vendor); f->npu_count = 0;
+    str_init(&f->npu_vendor);
+    f->npu_count = 0;
     str_init(&f->virt);
 }
 
@@ -134,7 +138,8 @@ static void emit_npu(Sink put, void *ctx, const Facts *f) {
     emit_num(put, ctx, "OSR_NPU_COUNT", f->npu_count);
 }
 
-/* emit_release -- the ten os-release/arch facets, which `all` alone publishes. */
+/* emit_release -- the ten os-release/arch facets, which `all` alone publishes.
+ */
 static void emit_release(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_DISTRO", str_text(&f->distro));
     put(ctx, "OSR_PKG", str_text(&f->pkg));
@@ -150,7 +155,8 @@ static void emit_release(Sink put, void *ctx, const Facts *f) {
 
 #ifndef _WIN32
 
-/* --- little helpers -------------------------------------------------------- */
+/* --- little helpers --------------------------------------------------------
+ */
 
 /* run_capture -- a command's stdout, stderr discarded, as the sh probes ran
  * them (`lscpu 2>/dev/null`). NULL when it cannot be started. */
@@ -177,7 +183,8 @@ static void trim_field(Str *out, const char *s) {
     const char *end;
     while (*s == ' ' || *s == '\t') s++;
     end = s + strlen(s);
-    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
+        end--;
     str_add(out, s, (size_t)(end - s));
 }
 
@@ -209,7 +216,8 @@ static void uniq_add(Str *list, const char *item) {
     while (*p != '\0') {
         const char *start = p;
         while (*p != '\0' && *p != ' ') p++;
-        if ((size_t)(p - start) == ilen && strncmp(start, item, ilen) == 0) return;
+        if ((size_t)(p - start) == ilen && strncmp(start, item, ilen) == 0)
+            return;
         while (*p == ' ') p++;
     }
     if (list->len > 0) str_addc(list, ' ');
@@ -222,25 +230,36 @@ static int contains(const char *hay, const char *needle) {
 
 /* norm_gpu -- _osr_norm_gpu: a vendor/model string to a canonical tag. */
 static const char *norm_gpu(const char *text) {
-    if (contains(text, "NVIDIA") || contains(text, "nVidia") || contains(text, "GeForce") ||
-        contains(text, "Quadro") || contains(text, "Tesla") || contains(text, "RTX") ||
-        contains(text, "GTX")) return "NVIDIA";
-    if (contains(text, "AMD") || contains(text, "ATI") || contains(text, "Radeon")) return "AMD";
-    if (contains(text, "Intel") || contains(text, "HD Graphics") || contains(text, "Iris") ||
-        contains(text, "Arc")) return "Intel";
+    if (contains(text, "NVIDIA") || contains(text, "nVidia")
+        || contains(text, "GeForce") || contains(text, "Quadro")
+        || contains(text, "Tesla") || contains(text, "RTX")
+        || contains(text, "GTX"))
+        return "NVIDIA";
+    if (contains(text, "AMD") || contains(text, "ATI")
+        || contains(text, "Radeon"))
+        return "AMD";
+    if (contains(text, "Intel") || contains(text, "HD Graphics")
+        || contains(text, "Iris") || contains(text, "Arc"))
+        return "Intel";
     if (contains(text, "VMware") || contains(text, "VMWARE")) return "VMware";
-    if (contains(text, "VirtualBox") || contains(text, "VBOX")) return "VirtualBox";
-    if (contains(text, "QEMU") || contains(text, "virtio") || contains(text, "Red Hat") ||
-        contains(text, "QXL")) return "QEMU";
-    if (contains(text, "Microsoft") || contains(text, "Hyper-V")) return "Microsoft";
+    if (contains(text, "VirtualBox") || contains(text, "VBOX"))
+        return "VirtualBox";
+    if (contains(text, "QEMU") || contains(text, "virtio")
+        || contains(text, "Red Hat") || contains(text, "QXL"))
+        return "QEMU";
+    if (contains(text, "Microsoft") || contains(text, "Hyper-V"))
+        return "Microsoft";
     if (contains(text, "Cirrus")) return "Cirrus";
     /* Device-tree compatible strings, for SoCs with no PCI GPU at all: the
      * Pi's "brcm,bcm2711-vc5", a Mali "arm,mali-g52", "qcom,adreno". */
-    if (contains(text, "brcm") || contains(text, "Broadcom") ||
-        contains(text, "vc4") || contains(text, "vc5") || contains(text, "v3d")) return "Broadcom";
+    if (contains(text, "brcm") || contains(text, "Broadcom")
+        || contains(text, "vc4") || contains(text, "vc5")
+        || contains(text, "v3d"))
+        return "Broadcom";
     if (contains(text, "mali") || contains(text, "arm,")) return "ARM";
     if (contains(text, "qcom") || contains(text, "adreno")) return "Qualcomm";
-    if (contains(text, "img,") || contains(text, "powervr")) return "Imagination";
+    if (contains(text, "img,") || contains(text, "powervr"))
+        return "Imagination";
     return "Unknown";
 }
 
@@ -251,7 +270,7 @@ static void quoted_field(Str *out, const char *line, int n) {
     int f = 1;
     const char *start = line;
     const char *p;
-    for (p = line; ; p++) {
+    for (p = line;; p++) {
         if (*p == '"' || *p == '\0') {
             if (f == n) {
                 str_add(out, start, (size_t)(p - start));
@@ -264,7 +283,8 @@ static void quoted_field(Str *out, const char *line, int n) {
     }
 }
 
-/* --- the facts ------------------------------------------------------------- */
+/* --- the facts -------------------------------------------------------------
+ */
 
 /* os_release_value -- what `. /etc/os-release && printf %s "${KEY:-}"` gives:
  * the file is SOURCED, so quotes come off and a later assignment wins. */
@@ -280,12 +300,15 @@ static void os_release_value(Str *out, const char *key) {
     while (next_line(buf, len, &pos, &line)) {
         const char *p = line.start;
         size_t remaining = line.len;
-        if (remaining <= klen || strncmp(p, key, klen) != 0 || p[klen] != '=') continue;
+        if (remaining <= klen || strncmp(p, key, klen) != 0 || p[klen] != '=')
+            continue;
         p += klen + 1;
         remaining -= klen + 1;
         str_reset(out);
-        if (remaining >= 2 && (*p == '"' || *p == '\'') && p[remaining - 1] == *p) {
-            str_add(out, p + 1, remaining - 2);  /* the shell strips the quotes */
+        if (remaining >= 2 && (*p == '"' || *p == '\'')
+            && p[remaining - 1] == *p) {
+            str_add(out, p + 1,
+                    remaining - 2); /* the shell strips the quotes */
         } else {
             str_add(out, p, remaining);
         }
@@ -296,7 +319,7 @@ static void os_release_value(Str *out, const char *key) {
 static void detect_release(Facts *f) {
     struct stat st;
     const char *path = env_str("OSR_OS_RELEASE", "/etc/os-release");
-    if (stat(path, &st) != 0 || access(path, R_OK) != 0) return;  /* [ -r ] */
+    if (stat(path, &st) != 0 || access(path, R_OK) != 0) return; /* [ -r ] */
     os_release_value(&f->distro, "ID");
     os_release_value(&f->id_like, "ID_LIKE");
     os_release_value(&f->codename, "VERSION_CODENAME");
@@ -307,19 +330,25 @@ static void detect_release(Facts *f) {
 static void detect_arch(Facts *f) {
     struct utsname u;
     if (uname(&u) == 0) str_addz(&f->arch, u.machine);
-    if (strcmp(str_text(&f->arch), "x86_64") == 0) str_addz(&f->arch_deb, "amd64");
-    else if (strcmp(str_text(&f->arch), "aarch64") == 0) str_addz(&f->arch_deb, "arm64");
-    else if (strcmp(str_text(&f->arch), "armv7l") == 0) str_addz(&f->arch_deb, "armhf");
-    else str_addz(&f->arch_deb, str_text(&f->arch));   /* unknown -> pass through */
+    if (strcmp(str_text(&f->arch), "x86_64") == 0)
+        str_addz(&f->arch_deb, "amd64");
+    else if (strcmp(str_text(&f->arch), "aarch64") == 0)
+        str_addz(&f->arch_deb, "arm64");
+    else if (strcmp(str_text(&f->arch), "armv7l") == 0)
+        str_addz(&f->arch_deb, "armhf");
+    else
+        str_addz(&f->arch_deb,
+                 str_text(&f->arch)); /* unknown -> pass through */
 }
 
-/* word_in_list -- the `case " $OSR_DISTRO $OSR_ID_LIKE " in *" debian "*)` test. */
+/* word_in_list -- the `case " $OSR_DISTRO $OSR_ID_LIKE " in *" debian "*)`
+ * test. */
 static int word_in_list(const Facts *f, const char *word) {
     Str hay;
     int found;
     str_init(&hay);
     str_addzz(&hay, " ", str_text(&f->distro), " ", str_text(&f->id_like), " ",
-        (const char *)NULL);
+              (const char *)NULL);
     {
         Str needle;
         str_init(&needle);
@@ -338,35 +367,58 @@ static void detect_pkg(Facts *f) {
      * Termux ships apt-get and dpkg, but its package NAMES are its own and it
      * has no sudo, so calling it "apt" would resolve Debian rows and prefix
      * every install with a sudo that is not there. See osr_on_termux. */
-    if (osr_on_termux())                             str_addz(&f->pkg, "termux");
-    else if (osr_path_lookup("apt-get", NULL))       str_addz(&f->pkg, "apt");
-    else if (osr_path_lookup("dnf", NULL))           str_addz(&f->pkg, "dnf");
-    else if (osr_path_lookup("pacman", NULL))        str_addz(&f->pkg, "pacman");
-    else if (osr_path_lookup("apk", NULL))           str_addz(&f->pkg, "apk");
-    else if (osr_path_lookup("xbps-install", NULL))  str_addz(&f->pkg, "xbps");
-    else if (osr_path_lookup("emerge", NULL))        str_addz(&f->pkg, "portage");
-    else if (word_in_list(f, "debian") || word_in_list(f, "ubuntu")) str_addz(&f->pkg, "apt");
-    else if (word_in_list(f, "fedora") || word_in_list(f, "rhel"))   str_addz(&f->pkg, "dnf");
-    else if (word_in_list(f, "arch"))    str_addz(&f->pkg, "pacman");
-    else if (word_in_list(f, "alpine"))  str_addz(&f->pkg, "apk");
-    else if (word_in_list(f, "void"))    str_addz(&f->pkg, "xbps");
-    else if (word_in_list(f, "gentoo"))  str_addz(&f->pkg, "portage");
+    if (osr_on_termux())
+        str_addz(&f->pkg, "termux");
+    else if (osr_path_lookup("apt-get", NULL))
+        str_addz(&f->pkg, "apt");
+    else if (osr_path_lookup("dnf", NULL))
+        str_addz(&f->pkg, "dnf");
+    else if (osr_path_lookup("pacman", NULL))
+        str_addz(&f->pkg, "pacman");
+    else if (osr_path_lookup("apk", NULL))
+        str_addz(&f->pkg, "apk");
+    else if (osr_path_lookup("xbps-install", NULL))
+        str_addz(&f->pkg, "xbps");
+    else if (osr_path_lookup("emerge", NULL))
+        str_addz(&f->pkg, "portage");
+    else if (word_in_list(f, "debian") || word_in_list(f, "ubuntu"))
+        str_addz(&f->pkg, "apt");
+    else if (word_in_list(f, "fedora") || word_in_list(f, "rhel"))
+        str_addz(&f->pkg, "dnf");
+    else if (word_in_list(f, "arch"))
+        str_addz(&f->pkg, "pacman");
+    else if (word_in_list(f, "alpine"))
+        str_addz(&f->pkg, "apk");
+    else if (word_in_list(f, "void"))
+        str_addz(&f->pkg, "xbps");
+    else if (word_in_list(f, "gentoo"))
+        str_addz(&f->pkg, "portage");
 }
 
 /* Probe by evidence, not by PID 1's name: that works inside containers where
  * PID 1 is a shell. */
 static void detect_init(Facts *f) {
-    if (osr_path_lookup("systemctl", NULL) && dir_exists("/run/systemd/system")) str_addz(&f->init, "systemd");
-    else if (osr_path_lookup("rc-service", NULL))                                str_addz(&f->init, "openrc");
-    else if (osr_path_lookup("sv", NULL) && dir_exists("/var/service"))          str_addz(&f->init, "runit");
-    else if (osr_path_lookup("systemctl", NULL))                                 str_addz(&f->init, "systemd");
-    else if (osr_path_lookup("rc-update", NULL))                                 str_addz(&f->init, "openrc");
-    else                                                                  str_addz(&f->init, "sysvinit");
+    if (osr_path_lookup("systemctl", NULL) && dir_exists("/run/systemd/system"))
+        str_addz(&f->init, "systemd");
+    else if (osr_path_lookup("rc-service", NULL))
+        str_addz(&f->init, "openrc");
+    else if (osr_path_lookup("sv", NULL) && dir_exists("/var/service"))
+        str_addz(&f->init, "runit");
+    else if (osr_path_lookup("systemctl", NULL))
+        str_addz(&f->init, "systemd");
+    else if (osr_path_lookup("rc-update", NULL))
+        str_addz(&f->init, "openrc");
+    else
+        str_addz(&f->init, "sysvinit");
 
-    /* System config base dir -- varies by distro FAMILY, not per-package (G7). */
-    if (strcmp(str_text(&f->init), "openrc") == 0) str_addz(&f->etc_default, "/etc/conf.d");
-    else if (dir_exists("/etc/sysconfig"))         str_addz(&f->etc_default, "/etc/sysconfig");
-    else                                           str_addz(&f->etc_default, "/etc/default");
+    /* System config base dir -- varies by distro FAMILY, not per-package (G7).
+     */
+    if (strcmp(str_text(&f->init), "openrc") == 0)
+        str_addz(&f->etc_default, "/etc/conf.d");
+    else if (dir_exists("/etc/sysconfig"))
+        str_addz(&f->etc_default, "/etc/sysconfig");
+    else
+        str_addz(&f->etc_default, "/etc/default");
 }
 
 /* dt_soc -- the SoC name from the device tree's `compatible` list, "" on a
@@ -381,8 +433,8 @@ static int dt_soc(Str *out) {
     Str path;
 
     str_init(&path);
-    str_addzz(&path, env_str("OSR_DEVICETREE", "/proc/device-tree"), "/compatible",
-        (const char *)NULL);
+    str_addzz(&path, env_str("OSR_DEVICETREE", "/proc/device-tree"),
+              "/compatible", (const char *)NULL);
     buf = slurp(str_text(&path), &len);
     str_free(&path);
     if (buf == NULL) return 0;
@@ -396,7 +448,10 @@ static int dt_soc(Str *out) {
     }
     chip = strchr(last, ',');
     chip = (chip != NULL) ? chip + 1 : last;
-    while (*chip != '\0') { str_addc(out, (char)toupper((unsigned char)*chip)); chip++; }
+    while (*chip != '\0') {
+        str_addc(out, (char)toupper((unsigned char)*chip));
+        chip++;
+    }
     free(buf);
     return out->len > 0;
 }
@@ -414,7 +469,7 @@ static const char *arm_core_name(const char *part) {
         "0xd44", "Cortex-X1",   "0xd46", "Cortex-A510", "0xd47", "Cortex-A710",
         "0xd48", "Cortex-X2",   "0xd49", "Neoverse-N2", "0xd4d", "Cortex-A715",
         "0xd4e", "Cortex-X3",   "0xd4f", "Neoverse-V2", "0xd80", "Cortex-A520",
-        "0xd81", "Cortex-A720", "0xd82", "Cortex-X4",   NULL, NULL
+        "0xd81", "Cortex-A720", "0xd82", "Cortex-X4",   NULL,    NULL
     };
     int i;
     for (i = 0; table[i] != NULL; i += 2)
@@ -460,7 +515,7 @@ static long cpu_max_khz(long cpu) {
 
     str_init(&path);
     str_addzz(&path, env_str("OSR_SYSCPU", "/sys/devices/system/cpu"), "/cpu",
-        (const char *)NULL);
+              (const char *)NULL);
     str_addl(&path, cpu);
     str_addz(&path, "/cpufreq/cpuinfo_max_freq");
     buf = slurp(str_text(&path), &len);
@@ -558,8 +613,14 @@ static int arm_core_groups(CoreGroup *g) {
         }
         if (!cpuinfo_field(&val, str_text(&l), "CPU part")) continue;
         name = arm_core_name(str_text(&val));
-        if (name == NULL) { arm = 0; break; }
-        if (!group_add(g, &n, name, cpu)) { arm = 0; break; }
+        if (name == NULL) {
+            arm = 0;
+            break;
+        }
+        if (!group_add(g, &n, name, cpu)) {
+            arm = 0;
+            break;
+        }
     }
     str_freev(&val, &l, (Str *)NULL);
     free(info);
@@ -581,8 +642,8 @@ static int cpu_has_l3(long cpu) {
         char *buf;
         size_t len;
         str_init(&path);
-        str_addzz(&path, env_str("OSR_SYSCPU", "/sys/devices/system/cpu"), "/cpu",
-            (const char *)NULL);
+        str_addzz(&path, env_str("OSR_SYSCPU", "/sys/devices/system/cpu"),
+                  "/cpu", (const char *)NULL);
         str_addl(&path, cpu);
         str_addz(&path, "/cache/index");
         str_addl(&path, (long)i);
@@ -591,7 +652,10 @@ static int cpu_has_l3(long cpu) {
         str_free(&path);
         if (buf == NULL) continue;
         seen = 1;
-        if (strtol(buf, NULL, 10) == 3) { free(buf); return 1; }
+        if (strtol(buf, NULL, 10) == 3) {
+            free(buf);
+            return 1;
+        }
         free(buf);
     }
     return seen ? 0 : 1;
@@ -608,7 +672,7 @@ static void x86_group(CoreGroup *g, int *n, const char *dev, const char *name) {
 
     str_init(&path);
     str_addzz(&path, env_str("OSR_SYSDEV", "/sys/devices"), "/", dev, "/cpus",
-        (const char *)NULL);
+              (const char *)NULL);
     buf = slurp(str_text(&path), &len);
     str_free(&path);
     if (buf == NULL) return;
@@ -616,7 +680,10 @@ static void x86_group(CoreGroup *g, int *n, const char *dev, const char *name) {
     p = buf;
     while (*p != '\0') {
         long lo, hi, i;
-        if (*p < '0' || *p > '9') { p++; continue; }
+        if (*p < '0' || *p > '9') {
+            p++;
+            continue;
+        }
         lo = strtol(p, (char **)&p, 10);
         hi = lo;
         if (*p == '-') hi = strtol(p + 1, (char **)&p, 10);
@@ -624,7 +691,8 @@ static void x86_group(CoreGroup *g, int *n, const char *dev, const char *name) {
             /* The atom PMU covers both kinds of small core; the L3 is what
              * tells them apart. */
             const char *kind = name;
-            if (strcmp(name, "E-core") == 0 && !cpu_has_l3(i)) kind = "LP E-core";
+            if (strcmp(name, "E-core") == 0 && !cpu_has_l3(i))
+                kind = "LP E-core";
             if (!group_add(g, n, kind, i)) break;
         }
     }
@@ -671,7 +739,10 @@ static void cpu_soc_name(Facts *f) {
     Str soc;
     str_init(&soc);
     if (dt_soc(&soc)) {
-        if (f->cpu_model.len > 0) { str_addc(&soc, ' '); str_addz(&soc, str_text(&f->cpu_model)); }
+        if (f->cpu_model.len > 0) {
+            str_addc(&soc, ' ');
+            str_addz(&soc, str_text(&f->cpu_model));
+        }
         str_reset(&f->cpu_model);
         str_addz(&f->cpu_model, str_text(&soc));
     }
@@ -688,8 +759,9 @@ static void cpu_clock(Facts *f, const char *lscpu) {
     Str mhz;
     long v;
 
-    if (contains(str_text(&f->cpu_model), "GHz") ||
-        contains(str_text(&f->cpu_model), "MHz")) return;
+    if (contains(str_text(&f->cpu_model), "GHz")
+        || contains(str_text(&f->cpu_model), "MHz"))
+        return;
     str_init(&mhz);
     if (field_after(&mhz, lscpu, "CPU max MHz:") && mhz.len > 0) {
         v = strtol(str_text(&mhz), NULL, 10);
@@ -734,14 +806,16 @@ static void detect_cpu(Facts *f) {
     /* `CPU(s)` is the logical count (threads). Physical cores = sockets x
      * cores-per-socket; falls back to threads on a CPU without SMT info. */
     str_reset(&tmp);
-    if (field_after(&tmp, cpu, "CPU(s):") && tmp.len > 0) f->cpu_threads = strtol(str_text(&tmp), NULL, 10);
+    if (field_after(&tmp, cpu, "CPU(s):") && tmp.len > 0)
+        f->cpu_threads = strtol(str_text(&tmp), NULL, 10);
     str_reset(&tmp);
     if (field_after(&tmp, cpu, "Core(s) per socket:") && tmp.len > 0) {
         long per = strtol(str_text(&tmp), NULL, 10);
         long sockets = 1;
         Str s;
         str_init(&s);
-        if (field_after(&s, cpu, "Socket(s):") && s.len > 0) sockets = strtol(str_text(&s), NULL, 10);
+        if (field_after(&s, cpu, "Socket(s):") && s.len > 0)
+            sockets = strtol(str_text(&s), NULL, 10);
         str_free(&s);
         f->cpu_cores = per * sockets;
     }
@@ -764,7 +838,10 @@ static char *dmi17(const char *cmd_prefix) {
     out = run_capture(str_text(&cmd));
     str_free(&cmd);
     if (out == NULL) return NULL;
-    if (!contains(out, "Memory Device")) { free(out); return NULL; }
+    if (!contains(out, "Memory Device")) {
+        free(out);
+        return NULL;
+    }
     return out;
 }
 
@@ -790,7 +867,8 @@ static void ram_edac(Facts *f) {
             if (buf == NULL) continue;
             buf[strcspn(buf, "\r\n")] = '\0';
             f->ram_sticks++;
-            if (f->ram_type.len == 0 && buf[0] != '\0' && strncmp(buf, "Unknown", 7) != 0)
+            if (f->ram_type.len == 0 && buf[0] != '\0'
+                && strncmp(buf, "Unknown", 7) != 0)
                 str_addz(&f->ram_type, buf);
             free(buf);
         }
@@ -816,15 +894,12 @@ static void ram_edac(Facts *f) {
  * guessed at, and a probe that DID find something is never overwritten.
  * ponytail: a table, not a probe -- add a row when a board turns up. */
 static void ram_soc(Facts *f) {
-    static const char *table[] = {
-        "BCM2835",   "LPDDR2",  "400",
-        "BCM2836",   "LPDDR2",  "400",
-        "BCM2837",   "LPDDR2",  "900",
-        "BCM2837B0", "LPDDR2",  "900",
-        "BCM2711",   "LPDDR4",  "3200",
-        "BCM2712",   "LPDDR4X", "4267",
-        NULL, NULL, NULL
-    };
+    static const char *table[] = { "BCM2835", "LPDDR2",    "400",     "BCM2836",
+                                   "LPDDR2",  "400",       "BCM2837", "LPDDR2",
+                                   "900",     "BCM2837B0", "LPDDR2",  "900",
+                                   "BCM2711", "LPDDR4",    "3200",    "BCM2712",
+                                   "LPDDR4X", "4267",      NULL,      NULL,
+                                   NULL };
     Str soc;
     int i;
 
@@ -834,7 +909,8 @@ static void ram_soc(Facts *f) {
             if (strcmp(table[i], str_text(&soc)) != 0) continue;
             if (f->ram_type.len == 0) str_addz(&f->ram_type, table[i + 1]);
             if (f->ram_speed.len == 0) {
-                str_addzz(&f->ram_speed, table[i + 2], "MT/s", (const char *)NULL);
+                str_addzz(&f->ram_speed, table[i + 2], "MT/s",
+                          (const char *)NULL);
             }
             break;
         }
@@ -864,7 +940,8 @@ static void detect_ram(Facts *f) {
              * 7.19 -- showing the fraction makes that visible. */
             long v = strtol(str_text(&kb), NULL, 10);
             char buf[64];
-            sprintf(buf, "%ld.%02ldGiB", v / 1048576, (v % 1048576) * 100 / 1048576);
+            sprintf(buf, "%ld.%02ldGiB", v / 1048576,
+                    (v % 1048576) * 100 / 1048576);
             str_addz(&f->ram_total, buf);
         }
         str_free(&kb);
@@ -890,7 +967,8 @@ static void detect_ram(Facts *f) {
     if (dmi != NULL) {
         /* One pass over the type-17 records: a slot counts only once its Size
          * line shows a number ("No Module Installed" = empty slot), and the
-         * Type/Speed/Locator lines that follow belong to that populated slot. */
+         * Type/Speed/Locator lines that follow belong to that populated slot.
+         */
         size_t dlen = strlen(dmi);
         size_t pos = 0;
         Line line;
@@ -912,15 +990,17 @@ static void detect_ram(Facts *f) {
                 const char *rest = t;
                 str_init(&first);
                 while (*rest == ' ' || *rest == '\t') rest++;
-                while (*rest != '\0' && *rest != ' ' && *rest != '\t') str_addc(&first, *rest++);
+                while (*rest != '\0' && *rest != ' ' && *rest != '\t')
+                    str_addc(&first, *rest++);
                 while (*rest == ' ' || *rest == '\t') rest++;
                 if (strcmp(str_text(&first), "Size:") == 0) {
                     populated = (*rest >= '0' && *rest <= '9');
                     if (populated) f->ram_sticks++;
-                } else if (populated && strcmp(str_text(&first), "Type:") == 0 &&
-                           f->ram_type.len == 0 &&
-                           ((*rest >= 'A' && *rest <= 'Z') || (*rest >= 'a' && *rest <= 'z')) &&
-                           strncmp(rest, "Unknown", 7) != 0) {
+                } else if (populated && strcmp(str_text(&first), "Type:") == 0
+                           && f->ram_type.len == 0
+                           && ((*rest >= 'A' && *rest <= 'Z')
+                               || (*rest >= 'a' && *rest <= 'z'))
+                           && strncmp(rest, "Unknown", 7) != 0) {
                     str_reset(&field);
                     trim_field(&field, rest);
                     str_addz(&f->ram_type, str_text(&field));
@@ -941,8 +1021,8 @@ static void detect_ram(Facts *f) {
                     if (p != NULL) {
                         const char *c = p + 7;
                         if (*c == ' ') c++;
-                        if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') ||
-                            (*c >= '0' && *c <= '9')) {
+                        if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')
+                            || (*c >= '0' && *c <= '9')) {
                             Str one;
                             str_init(&one);
                             str_addc(&one, *c);
@@ -1008,12 +1088,18 @@ static void each_vendor_id(const char *dir, const char *pattern,
 static void gpu_from_sysfs(const char *id, void *ctx) {
     Facts *f = (Facts *)ctx;
     const char *n = NULL;
-    if (strcmp(id, "0x10de") == 0) n = "NVIDIA";
-    else if (strcmp(id, "0x1002") == 0) n = "AMD";
-    else if (strcmp(id, "0x8086") == 0) n = "Intel";
-    else if (strcmp(id, "0x15ad") == 0) n = "VMware";
-    else if (strcmp(id, "0x1af4") == 0) n = "QEMU";
-    else if (strcmp(id, "0x1414") == 0) n = "Microsoft";
+    if (strcmp(id, "0x10de") == 0)
+        n = "NVIDIA";
+    else if (strcmp(id, "0x1002") == 0)
+        n = "AMD";
+    else if (strcmp(id, "0x8086") == 0)
+        n = "Intel";
+    else if (strcmp(id, "0x15ad") == 0)
+        n = "VMware";
+    else if (strcmp(id, "0x1af4") == 0)
+        n = "QEMU";
+    else if (strcmp(id, "0x1414") == 0)
+        n = "Microsoft";
     if (n == NULL) return;
     uniq_add(&f->gpu_vendor, n);
     /* sysfs knows the vendor id, never the codename -- empty chip, which every
@@ -1036,7 +1122,9 @@ static void gpu_from_dt(const char *compat, void *ctx) {
     if (strcmp(tag, "Unknown") == 0) return;
     chip = (chip != NULL) ? chip + 1 : compat;
     if (f->gpu_count > 0) {
-        if (contains(chip, "v3d") || !contains(str_text(&f->gpu_devices), "v3d")) return;
+        if (contains(chip, "v3d")
+            || !contains(str_text(&f->gpu_devices), "v3d"))
+            return;
         str_reset(&f->gpu_vendor);
         str_reset(&f->gpu_model);
         str_reset(&f->gpu_devices);
@@ -1050,10 +1138,14 @@ static void gpu_from_dt(const char *compat, void *ctx) {
 static void npu_from_sysfs(const char *id, void *ctx) {
     Facts *f = (Facts *)ctx;
     const char *n;
-    if (strcmp(id, "0x8086") == 0) n = "Intel";
-    else if (strcmp(id, "0x1022") == 0 || strcmp(id, "0x1002") == 0) n = "AMD";
-    else if (strcmp(id, "0x10de") == 0) n = "NVIDIA";
-    else n = "Unknown";
+    if (strcmp(id, "0x8086") == 0)
+        n = "Intel";
+    else if (strcmp(id, "0x1022") == 0 || strcmp(id, "0x1002") == 0)
+        n = "AMD";
+    else if (strcmp(id, "0x10de") == 0)
+        n = "NVIDIA";
+    else
+        n = "Unknown";
     uniq_add(&f->npu_vendor, n);
     f->npu_count++;
 }
@@ -1085,8 +1177,8 @@ static void detect_gpu(Facts *f) {
             const char *tag;
             str_init(&l);
             str_add(&l, line.start, line.len);
-            if (!contains(str_text(&l), "VGA compatible controller") &&
-                !contains(str_text(&l), "3D controller")) {
+            if (!contains(str_text(&l), "VGA compatible controller")
+                && !contains(str_text(&l), "3D controller")) {
                 str_free(&l);
                 continue;
             }
@@ -1096,7 +1188,8 @@ static void detect_gpu(Facts *f) {
             {
                 Str both;
                 str_init(&both);
-                str_addzz(&both, str_text(&vendor), " ", str_text(&dev), (const char *)NULL);
+                str_addzz(&both, str_text(&vendor), " ", str_text(&dev),
+                          (const char *)NULL);
                 tag = norm_gpu(str_text(&both));
                 str_free(&both);
             }
@@ -1110,13 +1203,16 @@ static void detect_gpu(Facts *f) {
             {
                 const char *open = strchr(str_text(&dev), '[');
                 const char *close = open != NULL ? strchr(open, ']') : NULL;
-                if (open != NULL && close != NULL) str_add(&model, open + 1, (size_t)(close - open - 1));
-                else str_addz(&model, str_text(&dev));
+                if (open != NULL && close != NULL)
+                    str_add(&model, open + 1, (size_t)(close - open - 1));
+                else
+                    str_addz(&model, str_text(&dev));
             }
             if (strncmp(str_text(&model), tag, strlen(tag)) != 0) {
                 Str prefixed;
                 str_init(&prefixed);
-                str_addzz(&prefixed, tag, " ", str_text(&model), (const char *)NULL);
+                str_addzz(&prefixed, tag, " ", str_text(&model),
+                          (const char *)NULL);
                 str_free(&model);
                 model = prefixed;
             }
@@ -1129,10 +1225,14 @@ static void detect_gpu(Facts *f) {
                 Str chip;
                 const char *sp = strstr(str_text(&dev), " [");
                 str_init(&chip);
-                if (sp != NULL) str_add(&chip, str_text(&dev), (size_t)(sp - str_text(&dev)));
-                else str_addz(&chip, str_text(&dev));
+                if (sp != NULL)
+                    str_add(&chip, str_text(&dev),
+                            (size_t)(sp - str_text(&dev)));
+                else
+                    str_addz(&chip, str_text(&dev));
                 if (f->gpu_devices.len > 0) str_addc(&f->gpu_devices, '\n');
-                str_addzz(&f->gpu_devices, tag, "|", str_text(&chip), (const char *)NULL);
+                str_addzz(&f->gpu_devices, tag, "|", str_text(&chip),
+                          (const char *)NULL);
                 str_free(&chip);
             }
             f->gpu_count++;
@@ -1142,20 +1242,20 @@ static void detect_gpu(Facts *f) {
     }
 
     if (f->gpu_vendor.len == 0) {
-        each_vendor_id(env_str("OSR_DRM", "/sys/class/drm"), "card*/device/vendor",
-                       gpu_from_sysfs, f);
+        each_vendor_id(env_str("OSR_DRM", "/sys/class/drm"),
+                       "card*/device/vendor", gpu_from_sysfs, f);
     }
     if (f->gpu_vendor.len == 0) {
-        each_vendor_id(env_str("OSR_DRM", "/sys/class/drm"), "card*/device/of_node/compatible",
-                       gpu_from_dt, f);
+        each_vendor_id(env_str("OSR_DRM", "/sys/class/drm"),
+                       "card*/device/of_node/compatible", gpu_from_dt, f);
     }
 }
 
 static void detect_npu(Facts *f) {
     str_reset(&f->npu_vendor);
     f->npu_count = 0;
-    each_vendor_id(env_str("OSR_ACCEL", "/sys/class/accel"), "accel*/device/vendor",
-                   npu_from_sysfs, f);
+    each_vendor_id(env_str("OSR_ACCEL", "/sys/class/accel"),
+                   "accel*/device/vendor", npu_from_sysfs, f);
     if (f->npu_vendor.len == 0) {
         char *out = lspci_lines();
         if (out != NULL) {
@@ -1169,12 +1269,16 @@ static void detect_npu(Facts *f) {
                 Str both;
                 str_init(&l);
                 str_add(&l, line.start, line.len);
-                if (!contains(str_text(&l), "Processing accelerators")) { str_free(&l); continue; }
+                if (!contains(str_text(&l), "Processing accelerators")) {
+                    str_free(&l);
+                    continue;
+                }
                 str_initv(&vendor, &dev, (Str *)NULL);
                 quoted_field(&vendor, str_text(&l), 4);
                 quoted_field(&dev, str_text(&l), 6);
                 str_init(&both);
-                str_addzz(&both, str_text(&vendor), " ", str_text(&dev), (const char *)NULL);
+                str_addzz(&both, str_text(&vendor), " ", str_text(&dev),
+                          (const char *)NULL);
                 uniq_add(&f->npu_vendor, norm_gpu(str_text(&both)));
                 f->npu_count++;
                 str_freev(&both, &vendor, &dev, &l, (Str *)NULL);
@@ -1202,21 +1306,32 @@ static void detect_virt(Facts *f) {
             free(v);
         }
     }
-    if (strcmp(str_text(&f->virt), "none") == 0 && osr_path_lookup("lscpu", NULL)) {
+    if (strcmp(str_text(&f->virt), "none") == 0
+        && osr_path_lookup("lscpu", NULL)) {
         char *cpu = run_capture("lscpu");
         if (cpu != NULL) {
             /* the sh grep was case-insensitive over four patterns, then a case
              * over the matching text */
-            if (contains(cpu, "VMware")) { str_reset(&f->virt); str_addz(&f->virt, "vmware"); }
-            else if (contains(cpu, "VirtualBox")) { str_reset(&f->virt); str_addz(&f->virt, "virtualbox"); }
-            else if (contains(cpu, "KVM")) { str_reset(&f->virt); str_addz(&f->virt, "kvm"); }
-            else if (contains(cpu, "QEMU")) { str_reset(&f->virt); str_addz(&f->virt, "qemu"); }
+            if (contains(cpu, "VMware")) {
+                str_reset(&f->virt);
+                str_addz(&f->virt, "vmware");
+            } else if (contains(cpu, "VirtualBox")) {
+                str_reset(&f->virt);
+                str_addz(&f->virt, "virtualbox");
+            } else if (contains(cpu, "KVM")) {
+                str_reset(&f->virt);
+                str_addz(&f->virt, "kvm");
+            } else if (contains(cpu, "QEMU")) {
+                str_reset(&f->virt);
+                str_addz(&f->virt, "qemu");
+            }
             free(cpu);
         }
     }
 }
 
-/* --- output ---------------------------------------------------------------- */
+/* --- output ----------------------------------------------------------------
+ */
 
 /* --- publishing the facts --------------------------------------------------
  *
@@ -1262,13 +1377,18 @@ void osr_detect_export(const char *what) {
             osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
                       str_text(&f.distro));
     } else if (strcmp(what, "cpu") == 0) {
-        detect_arch(&f); detect_cpu(&f); emit_cpu(env_sink, NULL, &f);
+        detect_arch(&f);
+        detect_cpu(&f);
+        emit_cpu(env_sink, NULL, &f);
     } else if (strcmp(what, "ram") == 0) {
-        detect_ram(&f); emit_ram(env_sink, NULL, &f);
+        detect_ram(&f);
+        emit_ram(env_sink, NULL, &f);
     } else if (strcmp(what, "gpu") == 0) {
-        detect_gpu(&f); emit_gpu(env_sink, NULL, &f);
+        detect_gpu(&f);
+        emit_gpu(env_sink, NULL, &f);
     } else if (strcmp(what, "npu") == 0) {
-        detect_npu(&f); emit_npu(env_sink, NULL, &f);
+        detect_npu(&f);
+        emit_npu(env_sink, NULL, &f);
     } else if (strcmp(what, "virt") == 0) {
         detect_virt(&f);
         osr_setenv("OSR_VIRT", str_text(&f.virt));
@@ -1287,7 +1407,8 @@ int osr_gpu_chip(Str *out, const char *vendor) {
     int found = 0;
 
     while (!found && next_line(devices, len, &pos, &line)) {
-        if (line.len >= vlen && strncmp(line.start, vendor, vlen) == 0 && line.start[vlen] == '|') {
+        if (line.len >= vlen && strncmp(line.start, vendor, vlen) == 0
+            && line.start[vlen] == '|') {
             str_add(out, line.start + vlen + 1, line.len - vlen - 1);
             found = 1;
         }
@@ -1309,7 +1430,8 @@ static int usage(void) {
     fputs("usage: osr detect <subcommand>\n\n", stderr);
     fputs("  all                every fact, as shell assignments\n", stderr);
     fputs("  cpu | ram | gpu | npu | virt   one probe's facts\n", stderr);
-    fputs("  gpu-chip <vendor>  the chip codename of the first such GPU\n", stderr);
+    fputs("  gpu-chip <vendor>  the chip codename of the first such GPU\n",
+          stderr);
     return 2;
 }
 
@@ -1320,7 +1442,8 @@ int osr_detect_main(int argc, char **argv) {
 
     if (argc < 2) return usage();
     what = argv[1];
-    if (strcmp(what, "gpu-chip") == 0 && argc == 3) return cmd_gpu_chip(argv[2]);
+    if (strcmp(what, "gpu-chip") == 0 && argc == 3)
+        return cmd_gpu_chip(argv[2]);
 
     facts_init(&f);
     str_init(&out);
@@ -1329,7 +1452,8 @@ int osr_detect_main(int argc, char **argv) {
         int found = detect_all(sh_sink, &out, &f);
         out_flush(&out);
         str_free(&out);
-        /* `[ -n "$OSR_PKG" ] || warn ...` -- the one line osr_detect printed. */
+        /* `[ -n "$OSR_PKG" ] || warn ...` -- the one line osr_detect printed.
+         */
         if (!found)
             osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
                       str_text(&f.distro));
@@ -1425,7 +1549,8 @@ static void detect_release(Facts *f) {
     /* Windows 11 still reports major version 10, so the build number is the
      * only honest way to tell the two apart: 22000 is the threshold. */
     reg(&tmp, OSR_WINVER_KEY, "CurrentBuild");
-    str_addz(&f->version_id, (tmp.len > 0 && atoi(str_text(&tmp)) >= 22000) ? "11" : "10");
+    str_addz(&f->version_id,
+             (tmp.len > 0 && atoi(str_text(&tmp)) >= 22000) ? "11" : "10");
 
     /* OSR_VERSION is the full one on the POSIX side (VERSION= from
      * os-release); here that is the build, which is what a support answer
@@ -1444,10 +1569,10 @@ static void detect_arch(Facts *f) {
      * binary it can only emulate. Names match the POSIX branch's OSR_ARCH. */
     GetNativeSystemInfo(&si);
     switch (si.wProcessorArchitecture) {
-        case PROCESSOR_ARCHITECTURE_AMD64: str_addz(&f->arch, "x86_64"); break;
-        case PROCESSOR_ARCHITECTURE_ARM64: str_addz(&f->arch, "arm64");  break;
-        case PROCESSOR_ARCHITECTURE_INTEL: str_addz(&f->arch, "x86");    break;
-        default: break;
+    case PROCESSOR_ARCHITECTURE_AMD64: str_addz(&f->arch, "x86_64"); break;
+    case PROCESSOR_ARCHITECTURE_ARM64: str_addz(&f->arch, "arm64"); break;
+    case PROCESSOR_ARCHITECTURE_INTEL: str_addz(&f->arch, "x86"); break;
+    default: break;
     }
     /* No dpkg here, so no Debian architecture name to carry. */
 }
@@ -1485,8 +1610,9 @@ static void detect_ram(Facts *f) {
      * gives MemTotal -- so the two report one number the same way. The type,
      * speed, stick and channel counts come from SMBIOS, which is what
      * dmidecode reads on the other side and what nothing here reads yet. */
-    str_addl(&f->ram_total, (long)((mem.ullTotalPhys + (1024UL * 1024UL * 512UL))
-                                   / (1024UL * 1024UL * 1024UL)));
+    str_addl(&f->ram_total,
+             (long)((mem.ullTotalPhys + (1024UL * 1024UL * 512UL))
+                    / (1024UL * 1024UL * 1024UL)));
     str_addz(&f->ram_total, "G");
 }
 
@@ -1543,8 +1669,10 @@ int osr_gpu_chip(Str *out, const char *vendor) {
 
 static int usage(void) {
     fputs("usage: osr detect <what>\n\n", stderr);
-    fputs("  all              every fact, as shell assignments to eval\n", stderr);
-    fputs("  gpu-chip <v>     the chip codename of the first <v> GPU\n", stderr);
+    fputs("  all              every fact, as shell assignments to eval\n",
+          stderr);
+    fputs("  gpu-chip <v>     the chip codename of the first <v> GPU\n",
+          stderr);
     return 2;
 }
 
@@ -1553,7 +1681,8 @@ int osr_detect_main(int argc, char **argv) {
     Str out;
 
     if (argc < 2) return usage();
-    if (strcmp(argv[1], "gpu-chip") == 0 && argc == 3) return 1;   /* never detected */
+    if (strcmp(argv[1], "gpu-chip") == 0 && argc == 3)
+        return 1; /* never detected */
     if (strcmp(argv[1], "all") != 0) return usage();
 
     facts_init(&f);

@@ -16,7 +16,8 @@
 
 #include <time.h>
 
-/* bench_is_wsl -- a WSL2 kernel is built as "5.15.153.1-microsoft-standard-WSL2".
+/* bench_is_wsl -- a WSL2 kernel is built as
+ * "5.15.153.1-microsoft-standard-WSL2".
  *
  * Asked so that neither the detector nor the diagnostic hands out advice that
  * cannot work: a Hyper-V guest has no RAPL to load a driver for and no hwmon
@@ -36,7 +37,8 @@ int bench_is_wsl(void) {
     buf = slurp(env_str("OSR_OSRELEASE", "/proc/sys/kernel/osrelease"), &len);
     if (buf == NULL) return 0;
     for (i = 0; i + 9 <= len; i++) {
-        if (memcmp(buf + i, "microsoft", 9) == 0 || memcmp(buf + i, "Microsoft", 9) == 0) {
+        if (memcmp(buf + i, "microsoft", 9) == 0
+            || memcmp(buf + i, "Microsoft", 9) == 0) {
             yes = 1;
             break;
         }
@@ -51,7 +53,10 @@ int bench_is_wsl(void) {
 void bench_row(Str *out, const char *label, const char *value) {
     size_t n = strlen(label);
     str_addzz(out, "  ", label, (const char *)NULL);
-    while (n < BENCH_LABEL) { str_addc(out, ' '); n++; }
+    while (n < BENCH_LABEL) {
+        str_addc(out, ' ');
+        n++;
+    }
     str_addzz(out, value, "\n", (const char *)NULL);
 }
 

@@ -26,9 +26,7 @@
 int osrm_lacc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };
     static const OsrCcSource lacc = {
-        "lacc",
-        "https://github.com/larmel/lacc",
-        pkgs,
+        "lacc", "https://github.com/larmel/lacc", pkgs,
         "git apply \"$MODROOT/modules/src/lacc-macro-newline.patch\"\n"
         "./configure --prefix=\"$PREFIX\"\n"
         "make\n"

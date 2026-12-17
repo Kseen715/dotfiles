@@ -43,11 +43,11 @@
 /* --- records -------------------------------------------------------------- */
 
 typedef enum {
-    UV_J_TRY = 0,  /* about to apply this; nothing is known yet */
-    UV_J_OK,       /* applied, tested, passed */
-    UV_J_FAIL,     /* applied, machine survived, test said no */
-    UV_J_CRASH,    /* synthesized on the next boot for a TRY that never resolved */
-    UV_J_RESET,    /* everything put back to stock */
+    UV_J_TRY = 0, /* about to apply this; nothing is known yet */
+    UV_J_OK,      /* applied, tested, passed */
+    UV_J_FAIL,    /* applied, machine survived, test said no */
+    UV_J_CRASH, /* synthesized on the next boot for a TRY that never resolved */
+    UV_J_RESET, /* everything put back to stock */
     UV_J_KIND_MAX
 } UvJKind;
 
@@ -60,11 +60,11 @@ typedef struct {
     UvJKind kind;
     char backend[UV_J_STRMAX];
     UvDomain domain;
-    int idx;                     /* core index, or 0 for whole-domain planes */
+    int idx; /* core index, or 0 for whole-domain planes */
     int mv;
-    char phase[UV_J_STRMAX];     /* "coarse", "refine", "soak", ... */
+    char phase[UV_J_STRMAX]; /* "coarse", "refine", "soak", ... */
     char boot_id[UV_J_STRMAX];
-    long ts;                     /* time(NULL) */
+    long ts; /* time(NULL) */
 } UvJRec;
 
 /* uv_jrec_init -- a zeroed record with sane strings, so a caller only fills in
@@ -99,7 +99,8 @@ void uv_boot_id(Str *out);
 
 /* uv_journal_append -- one record, durably. Creates the directory if needed,
  * then fsyncs the file and its directory before returning. This is the call
- * that must complete BEFORE the voltage write it describes. Returns UV_OK/UV_ERR. */
+ * that must complete BEFORE the voltage write it describes. Returns
+ * UV_OK/UV_ERR. */
 int uv_journal_append(const UvJRec *r);
 
 /* uv_journal_load -- the whole journal as an array the caller frees. Returns
@@ -131,7 +132,8 @@ typedef struct {
     UvJRec last_good;
 
     int crashes_total;
-    int crashes_at_step;    /* crashes matching crash_rec's step, this one included */
+    int crashes_at_step; /* crashes matching crash_rec's step, this one included
+                          */
 
     /* Stop. Either brake tripped, and no further automatic descent may happen
      * until a person clears the journal. */
@@ -141,8 +143,8 @@ typedef struct {
 
 /* uv_journal_analyze -- the pure core: what does this history mean, given the
  * boot we are in now? No I/O, so the tests can hand it any history at all. */
-void uv_journal_analyze(const UvJRec *recs, size_t n,
-                        const char *cur_boot_id, UvRecovery *out);
+void uv_journal_analyze(const UvJRec *recs, size_t n, const char *cur_boot_id,
+                        UvRecovery *out);
 
 /* uv_journal_recover -- uv_journal_load + uv_journal_analyze against the real
  * boot id. Returns UV_OK unless the journal could not be read. */

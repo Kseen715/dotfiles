@@ -36,9 +36,9 @@ const char *osr_mod_user(void);      /* the account being riced (§8) */
 const char *osr_mod_home(void);      /* that account's home */
 const char *osr_mod_theme(void);     /* the resolved theme name, "" if none */
 const char *osr_mod_theme_dir(void); /* themes/<name>, "" if none */
-const char *osr_mod_pkg(void);       /* apt|dnf|pacman|apk|xbps|portage|termux */
-const char *osr_mod_distro(void);    /* the os-release ID */
-const char *osr_mod_init(void);      /* systemd | openrc | runit | sysvinit */
+const char *osr_mod_pkg(void);    /* apt|dnf|pacman|apk|xbps|portage|termux */
+const char *osr_mod_distro(void); /* the os-release ID */
+const char *osr_mod_init(void);   /* systemd | openrc | runit | sysvinit */
 
 /* --- saying things --------------------------------------------------------
  * The same five lines as lib/log.sh, printf-style: osr_infof, osr_debugf,
@@ -262,16 +262,18 @@ int osr_pkg_nonfree(const char *reason);
 
 /* osr_pkg_aur_helper -- "paru", "yay", or "" (_osr_aur_helper). Resolved at
  * call time, not during detection: paru is often BUILT mid-run. A module needs
- * it only to pass flags no `aur:` row can carry (curseforge's --skipchecksums). */
+ * it only to pass flags no `aur:` row can carry (curseforge's --skipchecksums).
+ */
 const char *osr_pkg_aur_helper(void);
 /* osr_pkgmap_resolve -- the logical name -> real package name(s) mapping by
- * itself (lib/pkgmap/<manager>.map then any.map, facet-qualified keys first). */
+ * itself (lib/pkgmap/<manager>.map then any.map, facet-qualified keys first).
+ */
 void osr_pkgmap_resolve(Str *out, const char *name);
 
-/* osr_apt_prune_bootstrap_lists -- drop the bootstrap source lists os-rice wrote
- * for a repo whose vendor package has since written its own. Two lists for one
- * URI with different signed-by keys is what apt 3.0 refuses to parse at all,
- * taking every later apt call on the box down with it. */
+/* osr_apt_prune_bootstrap_lists -- drop the bootstrap source lists os-rice
+ * wrote for a repo whose vendor package has since written its own. Two lists
+ * for one URI with different signed-by keys is what apt 3.0 refuses to parse at
+ * all, taking every later apt call on the box down with it. */
 void osr_apt_prune_bootstrap_lists(void);
 
 /* osr_apt_repo_configured -- does an apt list beside this path already describe
@@ -322,7 +324,8 @@ int osr_mkdir_p_all(const char *const dirs[]);
  * file this program owns at a path only root can write (a .desktop entry, an
  * apt source list, a PAM stack line). Content is written verbatim - include the
  * trailing newline. Distinct from osr_seed_file_root, which writes ONCE and
- * never again: these two rewrite, which is right only where the file is ours. */
+ * never again: these two rewrite, which is right only where the file is ours.
+ */
 int osr_write_root(const char *path, const char *text);
 int osr_append_root(const char *path, const char *text);
 

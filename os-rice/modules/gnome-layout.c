@@ -41,8 +41,11 @@ int osrm_gnome_layout(void) {
     if (!osr_gnome_is_session()) return 1;
 
     str_initv(&existing, &value, (Str *)NULL);
-    argv[0] = (char *)osr_gsettings(); argv[1] = (char *)"get";
-    argv[2] = (char *)GL_SCHEMA; argv[3] = (char *)"xkb-options"; argv[4] = NULL;
+    argv[0] = (char *)osr_gsettings();
+    argv[1] = (char *)"get";
+    argv[2] = (char *)GL_SCHEMA;
+    argv[3] = (char *)"xkb-options";
+    argv[4] = NULL;
     (void)osr_run_user_capture(argv, &existing);
     str_trim_trailing(&existing, '\n');
 
@@ -64,7 +67,9 @@ int osrm_gnome_layout(void) {
         str_addz(&value, "['" GL_TOGGLE "']");
     }
 
-    argv[1] = (char *)"set"; argv[4] = (char *)str_text(&value); argv[5] = NULL;
+    argv[1] = (char *)"set";
+    argv[4] = (char *)str_text(&value);
+    argv[5] = NULL;
     rc = osr_run_step_user("Switching layouts with Alt+Shift (no popup)", argv);
     str_freev(&existing, &value, (Str *)NULL);
     return rc;

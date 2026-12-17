@@ -1,4 +1,4 @@
-# xbps.map — logical name -> real Void Linux package(s).
+# xbps.map - logical name -> real Void Linux package(s).
 # Only rows where the name actually differs from the logical name (§1); anything
 # not listed passes through unchanged (zsh, git, curl, lsd, foot, unzip,
 # fontconfig, fd are all identical on xbps, so they need no row).
@@ -74,7 +74,7 @@ gst-plugin-pipewire = pipewire
 # which is what actually gets used on Intel/AMD here.
 mesa-vdpau = libvdpau-va-gl
 
-# gvfs has no NFS backend on Void (afc/afp/cdda/goa/gphoto2/mtp/smb only) —
+# gvfs has no NFS backend on Void (afc/afp/cdda/goa/gphoto2/mtp/smb only) -
 # NFS is a kernel mount via nfs-utils, so the logical name resolves to that.
 gvfs-nfs = nfs-utils
 
@@ -88,7 +88,7 @@ gtk-dark-theme = gnome-themes-extra gtk-engine-murrine
 # --- not packaged: provider rows ---------------------------------------------
 # xidlehook (the --not-when-audio idle daemon) has no Void package. This row
 # makes `xidlehook` installable, but it needs a Rust toolchain, so list `rust`
-# BEFORE it in a rice (§4) — which the i3 rices do. modules/i3lock.sh takes this
+# BEFORE it in a rice (§4) - which the i3 rices do. modules/i3lock.sh takes this
 # route when cargo is present and falls back to the packaged xautolock when it
 # is not; xautolock cannot honour audio/fullscreen inhibits, so this is the
 # preferred one, not the exotic one.
@@ -134,7 +134,7 @@ kernel-tools = linux-tools
 xidlehook-build-deps = libxcb-devel xcb-util-devel pulseaudio-devel pkg-config
 
 # Void's `unrar` is the nonfree upstream binary and lives in void-repo-nonfree,
-# which is opt-in and off on a stock install — the same reason lib32-libnm gets
+# which is opt-in and off on a stock install - the same reason lib32-libnm gets
 # no row above. `unar` (The Unarchiver) is in `current`, is what both archive
 # GUIs modules/archives.sh installs (xarchiver, file-roller) probe for as their
 # free RAR backend, and ships lsar alongside it. Same call apt.map makes with

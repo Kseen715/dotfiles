@@ -1,11 +1,14 @@
 /* modules/yazi.c -- Yazi file manager + layered config. ONE copy, POSIX,
  * distro-agnostic. Config split by ownership (§5):
  *
- *   yazi.toml     dotfiles-owned (10) -- keymaps/manager settings, rice-independent
+ *   yazi.toml     dotfiles-owned (10) -- keymaps/manager settings,
+ *                 rice-independent
  *   package.toml  dotfiles-owned (10) -- declared plugin/flavor set
- *   flavors/      dotfiles-owned       -- installed flavor programs (G5: not config)
- *   theme.toml    rice-owned theme (90) -- selects the flavor, swapped on switch
- *                 (§6); falls back to the dotfiles default when a rice ships none.
+ *   flavors/      dotfiles-owned       -- installed flavor programs
+ *                 (G5: not config)
+ *   theme.toml    rice-owned theme (90) -- selects the flavor, swapped on
+ *                 switch (§6); falls back to the dotfiles default when a
+ *                 rice ships none.
  *
  * Yazi's adapter ladder is kitty graphics -> iTerm2 inline images -> sixel ->
  * Ueberzug++ -> chafa (unicode half-blocks). Which one it reaches is decided by
@@ -42,7 +45,8 @@ static int build_chafa(void *ctx) {
 static int needs_ueberzug(void) {
     /* The four compositors yazi's Ueberzug::supported_compositor() accepts. */
     int wl = env_is_set("NIRI_SOCKET") || env_is_set("SWAYSOCK")
-          || env_is_set("HYPRLAND_INSTANCE_SIGNATURE") || env_is_set("WAYFIRE_SOCKET");
+             || env_is_set("HYPRLAND_INSTANCE_SIGNATURE")
+             || env_is_set("WAYFIRE_SOCKET");
     const char *type = env_str("XDG_SESSION_TYPE", "");
 
     if (strcmp(type, "x11") == 0) return 1;
@@ -59,8 +63,10 @@ int osrm_yazi(void) {
 
     ok = osr_pkg_install_step("Installing Yazi", pkgs);
     if (!osr_chafa_ok())
-        ok = osr_step("Building chafa >= " OSR_CHAFA_MIN " (yazi image previews)",
-                      build_chafa, NULL) && ok;
+        ok = osr_step("Building chafa >= " OSR_CHAFA_MIN
+                      " (yazi image previews)",
+                      build_chafa, NULL)
+             && ok;
 
     /* Ueberzug++ draws real pixels in a terminal with no graphics protocol of
      * its own, which is the entire reason an image preview works under
@@ -68,7 +74,8 @@ int osrm_yazi(void) {
      * to provide_ueberzugpp. */
     if (needs_ueberzug())
         ok = osr_pkg_install_step("Installing Ueberzug++ (yazi image previews)",
-                                  ueberzug) && ok;
+                                  ueberzug)
+             && ok;
 
     str_init(&cfg);
     str_addzz(&cfg, osr_mod_home(), "/.config/yazi", (const char *)NULL);
@@ -81,19 +88,20 @@ int osrm_yazi(void) {
 
     str_reset(&src);
     str_reset(&dst);
-    str_addzz(&src, osr_mod_dotfiles(), "/yazi/package.toml", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/yazi/package.toml",
+              (const char *)NULL);
     str_addzz(&dst, str_text(&cfg), "/package.toml", (const char *)NULL);
     if (file_exists(str_text(&src)))
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
 
-    /* The flavor itself (theme-owned, §6b). yazi wants a DIRECTORY per flavor --
-     * flavor.toml plus the tmtheme.xml that colors file previews -- so the theme
-     * renders one named after itself. */
+    /* The flavor itself (theme-owned, §6b). yazi wants a DIRECTORY per flavor
+     * -- flavor.toml plus the tmtheme.xml that colors file previews -- so the
+     * theme renders one named after itself. */
     if (*osr_mod_theme() != '\0') {
         Str fl;
         str_init(&fl);
         str_addzz(&fl, str_text(&cfg), "/flavors/", osr_mod_theme(), ".yazi",
-            (const char *)NULL);
+                  (const char *)NULL);
         (void)osr_mkdir_p(str_text(&fl));
         str_setz(&dst, str_text(&fl), "/flavor.toml", (const char *)NULL);
         (void)osr_install_theme_layer("yazi", "flavor.toml", str_text(&dst));
@@ -105,7 +113,8 @@ int osrm_yazi(void) {
     /* ...and the one-line file that selects it. */
     str_setz(&dst, str_text(&cfg), "/theme.toml", (const char *)NULL);
     if (!osr_install_theme_layer("yazi", "theme.toml", str_text(&dst))) {
-        str_setz(&src, osr_mod_dotfiles(), "/yazi/theme.toml", (const char *)NULL);
+        str_setz(&src, osr_mod_dotfiles(), "/yazi/theme.toml",
+                 (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }

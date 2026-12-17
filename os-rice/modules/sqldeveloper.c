@@ -44,8 +44,10 @@ int osrm_sqldeveloper(void) {
     int ok;
 
     ok = osr_pkg_install_step("Installing a JDK 17 for SQL Developer", jdk);
-    ok = osr_step("Installing Oracle SQL Developer", build_sqldeveloper, NULL) && ok;
-    osr_info("SQL Developer installed to /opt/sqldeveloper - run 'sqldeveloper' "
-             "or use the menu entry");
+    ok = osr_step("Installing Oracle SQL Developer", build_sqldeveloper, NULL)
+         && ok;
+    osr_info(
+        "SQL Developer installed to /opt/sqldeveloper - run 'sqldeveloper' "
+        "or use the menu entry");
     return ok;
 }

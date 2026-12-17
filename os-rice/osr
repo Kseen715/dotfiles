@@ -1,15 +1,19 @@
 #!/bin/sh
-# osr — front-end CLI for the os-rice harness.
+# osr - front-end CLI for the os-rice harness.
 #
 #   osr install <rice> [--theme <t>] [--user <name>] [--verbose]
 #                                                    full install of a rice
-#   osr switch  <rice> [--user <name>] [--verbose]   move to a rice (§6):
-#                                                    additive packages, the
-#                                                    theme-owned 90-* config and
-#                                                    wallpaper are replaced;
-#                                                    00-env / aliases / installed
-#                                                    packages are left untouched.
-#   osr theme   [<name>] [--no-reload]               apply a THEME only (§6a):
+#   osr switch                                       <rice> [--user <name>]
+#                                                    [--verbose]   move to a
+#                                                    rice (§6): additive
+#                                                    packages, the theme-owned
+#                                                    90-* config and wallpaper
+#                                                    are replaced; 00-env /
+#                                                    aliases / installed
+#                                                    packages are left
+#                                                    untouched.
+#   osr theme                                        [<name>] [--no-reload]
+#                                                    apply a THEME only (§6a):
 #                                                    rewires the 90-* layers and
 #                                                    reloads the running apps.
 #                                                    No packages, no sudo, no
@@ -17,56 +21,65 @@
 #                                                    to bind to a hotkey. With
 #                                                    no name, prints the current
 #                                                    theme.
-#   osr wallpaper [<path>]                           set (or print) the wallpaper
-#                                                    for the current theme.
-#   osr module  <name>... [--theme <t>]              install module(s), no rice;
+#   osr wallpaper [<path>]                           set (or print) the
+#                                                    wallpaper for the current
+#                                                    theme.
+#   osr module                                       <name>... [--theme <t>]
+#                                                    install module(s), no rice;
 #                                                    --theme picks which theme
 #                                                    supplies the 90-* layers
 #                                                    (omitted: the theme already
 #                                                    applied, else the picker,
-#                                                    else the default if no TTY).
-#   osr update [--src]                               replace this osr with a newer
-#                                                    one: the release built for
-#                                                    this machine, or --src to
-#                                                    fetch the sources and
-#                                                    recompile. A checkout has to
-#                                                    use --src - the launcher
-#                                                    rebuilds build/osr on every
-#                                                    run, so a downloaded binary
-#                                                    would not survive one.
+#                                                    else the default if no
+#                                                    TTY).
+#   osr update [--src]                               replace this osr with a
+#                                                    newer one: the release
+#                                                    built for this machine, or
+#                                                    --src to fetch the sources
+#                                                    and recompile. A checkout
+#                                                    has to use --src - the
+#                                                    launcher rebuilds build/osr
+#                                                    on every run, so a
+#                                                    downloaded binary would not
+#                                                    survive one.
 #   osr list                                         list available rices
 #   osr themes                                       list available themes
 #   osr modules                                      list available modules
-#   osr benchmark cpu [--seconds N] [--json]         measure the CPU: single- and
-#                     [--save NAME] [--compare NAME]  all-core throughput, package
-#                                                    power under load and idle,
-#                                                    peak temp and clock. Short
-#                                                    output by default; installs
-#                                                    its workload if missing.
+#   osr benchmark cpu [--seconds N] [--json]         measure the CPU: single-
+#                     [--save NAME] [--compare NAME]
+#                                                    and all-core throughput,
+#                                                    package power under load
+#                                                    and idle, peak temp and
+#                                                    clock. Short output by
+#                                                    default; installs its
+#                                                    workload if missing.
 #   osr undervolt cpu <verb>                         CPU voltage offsets. Start
 #                                                    with `probe`: it never
 #                                                    writes and tells you
-#                                                    whether this machine can
-#                                                    be undervolted at all.
+#                                                    whether this machine can be
+#                                                    undervolted at all.
 #   osr test                                         run the test suite
 #   osr --check                                      report what a barebone box
 #                                                    is missing, then exit
-#   OSR_C_MODULE_BACKEND=runtime osr module <name>    compile/load C modules on
+#   OSR_C_MODULE_BACKEND=runtime osr module <name>   compile/load C modules on
 #                                                    demand; default is static
-#                                                    (OSR_MODULE_CC overrides cc)
+#                                                    (OSR_MODULE_CC overrides
+#                                                    cc)
 #
 # It is also the barebone entry point. Piped from curl there is no checkout
 # yet, so it installs git and a compiler, clones the repo and re-execs the
 # copy inside it with the same arguments:
 #
-#   curl -fsSL https://raw.githubusercontent.com/Kseen715/dotfiles/main/os-rice/osr \
+#   curl -fsSL \
+#       https://raw.githubusercontent.com/Kseen715/dotfiles/main/os-rice/osr \
 #       | sh -s -- install gruvbox
 #
 # switch and install share one idempotent engine (`osr install run`, which
-# install.sh is a shim over -- it delegates here): because installs never uninstall and install_layer
-# overwrites only os-rice-owned layers, "move A -> B" is just applying B on top
-# of A. `theme` is the same engine again with every mutating verb neutralized
-# (osr_theme_only, lib/module.h) - one code path, three verbs.
+# install.sh is a shim over -- it delegates here): because installs never
+# uninstall and install_layer overwrites only os-rice-owned layers,
+# "move A -> B" is just applying B on top of A. `theme` is the same engine
+# again with every mutating verb neutralized (osr_theme_only, lib/module.h) -
+# one code path, three verbs.
 set -eu
 
 # --- self-bootstrap: the `curl | sh` entry point ------------------------------
@@ -105,7 +118,8 @@ set -eu
 # Run from a real one, neither the clone nor the installs below happen.
 OSR_SELF_DIR=$(cd -- "$(dirname -- "$0")" 2>/dev/null && pwd) || OSR_SELF_DIR=
 osr_detached() {
-    [ -n "$OSR_SELF_DIR" ] && [ -f "$0" ] && [ -d "$OSR_SELF_DIR/lib" ] && return 1
+    [ -n "$OSR_SELF_DIR" ] && [ -f "$0" ] && [ -d "$OSR_SELF_DIR/lib" ] &&
+        return 1
     return 0
 }
 
@@ -149,8 +163,10 @@ _bs_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
 # positional row beats a second copy of the case.
 _bs_add() {
     case "$(_bs_pkg)" in
-        apt)     _bs_root env DEBIAN_FRONTEND=noninteractive apt-get update -q &&
-                 _bs_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "$1" ;;
+        apt)     _bs_root env DEBIAN_FRONTEND=noninteractive \
+                     apt-get update -q &&
+                 _bs_root env DEBIAN_FRONTEND=noninteractive \
+                     apt-get install -y "$1" ;;
         dnf)     _bs_root dnf install -y "$2" ;;
         pacman)  _bs_root pacman -Sy --needed --noconfirm "$3" ;;
         apk)     _bs_root apk add "$4" ;;
@@ -170,7 +186,8 @@ if osr_detached; then
             echo curl
         elif command -v wget >/dev/null 2>&1; then
             echo wget
-        elif command -v busybox >/dev/null 2>&1 && busybox wget --help >/dev/null 2>&1; then
+        elif command -v busybox >/dev/null 2>&1 &&
+            busybox wget --help >/dev/null 2>&1; then
             echo busybox-wget
         else
             echo ""
@@ -215,8 +232,16 @@ fi
 # path -- re-exec nothing, just report and leave.
 if [ "${1:-}" = "--check" ]; then
     _bs_log "checkout: $OSR_SELF_DIR"
-    if command -v git >/dev/null 2>&1; then _bs_log "git: present"; else _bs_log "git: missing"; fi
-    if _bs_have_cc; then _bs_log "cc: present"; else _bs_log "cc: missing"; fi
+    if command -v git >/dev/null 2>&1; then
+        _bs_log "git: present"
+    else
+        _bs_log "git: missing"
+    fi
+    if _bs_have_cc; then
+        _bs_log "cc: present"
+    else
+        _bs_log "cc: missing"
+    fi
     exit 0
 fi
 
@@ -235,8 +260,16 @@ OSR_LIB="$OSR_ROOT/lib"
 # The configs live in config/ at the repo root, the parent of os-rice/.
 OSR_DOTFILES=$(cd -- "$OSR_ROOT/.." && pwd)/config
 case ${OSR_C_MODULE_BACKEND:-static} in
-    static)  OSR_C_MODULE_BACKEND=static; OSR_BIN="$OSR_ROOT/build/osr"; OSR_BUILD_TARGET=static ;;
-    runtime) OSR_C_MODULE_BACKEND=runtime; OSR_BIN="$OSR_ROOT/build/osr-runtime"; OSR_BUILD_TARGET=runtime ;;
+    static)
+        OSR_C_MODULE_BACKEND=static
+        OSR_BIN="$OSR_ROOT/build/osr"
+        OSR_BUILD_TARGET=static
+        ;;
+    runtime)
+        OSR_C_MODULE_BACKEND=runtime
+        OSR_BIN="$OSR_ROOT/build/osr-runtime"
+        OSR_BUILD_TARGET=runtime
+        ;;
     *)
         printf '[ERROR] osr: OSR_C_MODULE_BACKEND must be static or runtime\n' >&2
         exit 2
@@ -265,25 +298,30 @@ export OSR_ROOT OSR_LIB OSR_DOTFILES OSR_BIN OSR_C_MODULE_BACKEND
 # system, and without cc the block below dies with a link error instead of the
 # one thing that would fix it. Same package row as the detached path above --
 # the bare distro images the matrix runs on ship no compiler at all.
-if [ -z "${OSR_NO_BUILD:-}" ] && [ -f "$OSR_ROOT/nob.c" ] && [ ! -x "$OSR_ROOT/build/nob" ] && ! _bs_have_cc; then
+if [ -z "${OSR_NO_BUILD:-}" ] && [ -f "$OSR_ROOT/nob.c" ] &&
+    [ ! -x "$OSR_ROOT/build/nob" ] && ! _bs_have_cc; then
     _bs_log "no C compiler found - installing via $(_bs_pkg)"
     _bs_add build-essential gcc base-devel build-base gcc sys-devel/gcc
 fi
-if [ -z "${OSR_NO_BUILD:-}" ] && [ -f "$OSR_ROOT/nob.c" ] && [ ! -x "$OSR_ROOT/build/nob" ]; then
+if [ -z "${OSR_NO_BUILD:-}" ] && [ -f "$OSR_ROOT/nob.c" ] &&
+    [ ! -x "$OSR_ROOT/build/nob" ]; then
     # nob.c is the build system (its header comment has the one-time bootstrap
     # line); osr.ps1 does the same thing on Windows. Building here is what
     # makes a fresh checkout work before anyone has built anything.
     mkdir -p "$OSR_ROOT/build" 2>/dev/null || :
-    # shellcheck disable=SC2086  # $CC is a command line ("zig cc"), not one word
+    # $CC is a command line ("zig cc"), not one word.
+    # shellcheck disable=SC2086
     ${CC:-cc} -o "$OSR_ROOT/build/nob" "$OSR_ROOT/nob.c" || {
         printf '[ERROR] osr: cannot bootstrap nob with %s\n' "${CC:-cc}" >&2
         [ -x "$OSR_BIN" ] || exit 1
     }
 fi
-if [ -z "${OSR_NO_BUILD:-}" ] && [ -f "$OSR_ROOT/nob.c" ] && [ -x "$OSR_ROOT/build/nob" ]; then
+if [ -z "${OSR_NO_BUILD:-}" ] && [ -f "$OSR_ROOT/nob.c" ] &&
+    [ -x "$OSR_ROOT/build/nob" ]; then
     # Quiet on the way through: nob says "everything up to date" on every no-op
     # run, and this now runs before every command, `osr theme` included.
-    ( cd -- "$OSR_ROOT" && ./build/nob "$OSR_BUILD_TARGET" ) >/dev/null 2>&1 || {
+    ( cd -- "$OSR_ROOT" && ./build/nob "$OSR_BUILD_TARGET" ) \
+        >/dev/null 2>&1 || {
         printf '[ERROR] osr: nob could not build %s\n' "$OSR_BIN" >&2
         ( cd -- "$OSR_ROOT" && ./build/nob "$OSR_BUILD_TARGET" ) >&2
         [ -x "$OSR_BIN" ] || exit 1
@@ -296,7 +334,11 @@ _cmd=${1:-}
 
 case "$_cmd" in
     install) exec "$OSR_BIN" install run "$@" ;;
-    switch)  OSR_MODE=switch; export OSR_MODE; exec "$OSR_BIN" install run "$@" ;;
+    switch)
+        OSR_MODE=switch
+        export OSR_MODE
+        exec "$OSR_BIN" install run "$@"
+        ;;
     module)  exec "$OSR_BIN" install run --module "$@" ;;
     theme)
         # `osr theme` with no name is a question, not a command.
@@ -360,7 +402,7 @@ case "$_cmd" in
         "$OSR_BIN" test-run "$OSR_SELF_DIR/test"
         ;;
     -h|--help|"")
-        sed -n '2,63p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,75p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         echo "osr: unknown command '$_cmd' (try: install, switch, theme, wallpaper, module, update, benchmark, undervolt, list, themes, modules, test)" >&2

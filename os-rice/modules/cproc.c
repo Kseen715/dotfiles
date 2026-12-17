@@ -18,9 +18,7 @@
 int osrm_cproc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };
     static const OsrCcSource cproc = {
-        "cproc",
-        "https://github.com/michaelforney/cproc",
-        pkgs,
+        "cproc", "https://github.com/michaelforney/cproc", pkgs,
         /* git:// and not https://: c9x.me serves git over DUMB http,
          * where --depth fails outright ("dumb http transport does not
          * support shallow capabilities") and a full clone dies fetching

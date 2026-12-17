@@ -10,7 +10,8 @@
  * result, and so on; doing the same over the whole text is equivalent (no
  * pattern here spans a newline) and keeps the one property that matters: a
  * value containing a `{{key}}` is still rewritten by a later rule. */
-static void apply_rules(Str *out, const char *text, size_t len, const Rules *rules) {
+static void apply_rules(Str *out, const char *text, size_t len,
+                        const Rules *rules) {
     Str cur;
     Str next;
     size_t i;
@@ -27,7 +28,8 @@ static void apply_rules(Str *out, const char *text, size_t len, const Rules *rul
         str_init(&next);
         while (remaining >= flen) {
             if (memcmp(p, from, flen) == 0) {
-                str_add(&next, str_text(&rules->items[i].to), rules->items[i].to.len);
+                str_add(&next, str_text(&rules->items[i].to),
+                        rules->items[i].to.len);
                 p += flen;
                 remaining -= flen;
             } else {
@@ -47,7 +49,8 @@ static void apply_rules(Str *out, const char *text, size_t len, const Rules *rul
 /* unfilled -- the `{{key}}` names the theme did not define, exactly as the sh
  * version found them:
  *
- *     grep -v WALLPAPER_PATH <rendered> | sed -n <capture the {{name}}> | sort -u
+ *     grep -v WALLPAPER_PATH <rendered> | sed -n <capture the {{name}}> | sort
+ * -u
  *
  * Three quirks to reproduce, all from that pipeline: the WALLPAPER_PATH filter
  * drops the whole LINE (so another placeholder sharing that line is missed
@@ -78,8 +81,9 @@ static void unfilled(Str *out, const char *text, size_t len) {
         while ((p = strstr(p, "{{")) != NULL) {
             const char *name = p + 2;
             const char *q = name;
-            while ((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z') ||
-                   (*q >= '0' && *q <= '9') || *q == '_') q++;
+            while ((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z')
+                   || (*q >= '0' && *q <= '9') || *q == '_')
+                q++;
             if (q[0] == '}' && q[1] == '}' && q > name) {
                 size_t n = (size_t)(q - name);
                 /* {{WALLPAPER_PATH}} is not missing, it is DEFERRED: the
@@ -90,7 +94,7 @@ static void unfilled(Str *out, const char *text, size_t len) {
                  * role sharing that line was never reported, and the warning
                  * that exists to make such a gap obvious stayed silent. */
                 if (!(n == 14 && memcmp(name, "WALLPAPER_PATH", 14) == 0)) {
-                    last_start = name;             /* greedy `.*`: keep the last */
+                    last_start = name; /* greedy `.*`: keep the last */
                     last_len = n;
                 }
             }
@@ -111,7 +115,7 @@ static void unfilled(Str *out, const char *text, size_t len) {
         str_free(&l);
     }
 
-    if (count > 1) qsort(names, count, sizeof(char *), name_cmp);   /* sort -u */
+    if (count > 1) qsort(names, count, sizeof(char *), name_cmp); /* sort -u */
     for (i = 0; i < count; i++) {
         if (i == 0 || strcmp(names[i], names[i - 1]) != 0) {
             str_addzz(out, names[i], " ", (const char *)NULL);
@@ -175,7 +179,8 @@ int osr_render_template(const char *src, const char *dst, const char *theme) {
     return 1;
 }
 
-int osr_theme_source(Str *out, const char *app, const char *name, int *is_temp) {
+int osr_theme_source(Str *out, const char *app, const char *name,
+                     int *is_temp) {
     Str path;
     const char *theme_dir = osr_mod_theme_dir();
     const char *theme = osr_mod_theme();
@@ -184,7 +189,8 @@ int osr_theme_source(Str *out, const char *app, const char *name, int *is_temp) 
     /* The theme's own file wins: it is already this theme's version. */
     if (*theme_dir != '\0') {
         str_init(&path);
-        str_addzz(&path, theme_dir, "/config/", app, "/", name, (const char *)NULL);
+        str_addzz(&path, theme_dir, "/config/", app, "/", name,
+                  (const char *)NULL);
         if (file_exists(str_text(&path))) {
             str_add(out, str_text(&path), path.len);
             str_free(&path);
@@ -195,7 +201,8 @@ int osr_theme_source(Str *out, const char *app, const char *name, int *is_temp) 
 
     /* Otherwise the app's one template, painted with this theme's palette. */
     str_init(&path);
-    str_addzz(&path, osr_mod_dotfiles(), "/", app, "/", name, ".tmpl", (const char *)NULL);
+    str_addzz(&path, osr_mod_dotfiles(), "/", app, "/", name, ".tmpl",
+              (const char *)NULL);
     if (!file_exists(str_text(&path)) || *theme == '\0') {
         str_free(&path);
         return 0;
@@ -205,7 +212,8 @@ int osr_theme_source(Str *out, const char *app, const char *name, int *is_temp) 
         Str base;
         int ok;
         str_init(&tmp);
-        str_addzz(&tmp, osr_tmpdir(), "/osr-theme-", app, "-", (const char *)NULL);
+        str_addzz(&tmp, osr_tmpdir(), "/osr-theme-", app, "-",
+                  (const char *)NULL);
         str_addl(&tmp, osr_pid());
         str_addc(&tmp, '-');
         str_init(&base);
@@ -214,7 +222,10 @@ int osr_theme_source(Str *out, const char *app, const char *name, int *is_temp) 
         str_free(&base);
         ok = osr_render_template(str_text(&path), str_text(&tmp), theme);
         str_free(&path);
-        if (!ok) { str_free(&tmp); return 0; }
+        if (!ok) {
+            str_free(&tmp);
+            return 0;
+        }
         str_add(out, str_text(&tmp), tmp.len);
         str_free(&tmp);
         *is_temp = 1;

@@ -30,11 +30,11 @@ typedef struct OsrRar OsrRar;
  * point into the reader and are valid until the next osr_rar_next(). */
 typedef struct {
     const char *name;
-    const char *symlink;  /* NULL unless the member is a symlink */
-    long mode;            /* permission bits; the type bits are in `kind` */
-    int kind;             /* OSR_RAR_FILE / _DIR / _SYMLINK / _OTHER */
+    const char *symlink; /* NULL unless the member is a symlink */
+    long mode;           /* permission bits; the type bits are in `kind` */
+    int kind;            /* OSR_RAR_FILE / _DIR / _SYMLINK / _OTHER */
     int encrypted;
-    int64_t size;         /* -1 when the reader does not know it yet */
+    int64_t size; /* -1 when the reader does not know it yet */
 } OsrRarEntry;
 
 enum { OSR_RAR_FILE = 0, OSR_RAR_DIR, OSR_RAR_SYMLINK, OSR_RAR_OTHER };

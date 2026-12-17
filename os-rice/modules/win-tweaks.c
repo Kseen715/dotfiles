@@ -112,11 +112,11 @@ typedef enum {
  * instead of a rediscovery. `note` is what the applied line prints.
  */
 typedef struct {
-    const char *key;      /* "HKCU:Software\\..." -- see osr_wintweak_split_key */
-    const char *name;     /* value name, e.g. "HideFileExt" */
-    unsigned long value;  /* the DWORD to write */
+    const char *key;  /* "HKCU:Software\\..." -- see osr_wintweak_split_key */
+    const char *name; /* value name, e.g. "HideFileExt" */
+    unsigned long value; /* the DWORD to write */
     int enabled;
-    const char *note;     /* short human description, used as the log line */
+    const char *note; /* short human description, used as the log line */
 } osr_wintweak_reg;
 
 /* One service tweak -- the C shape of a microscripts/disable-*.ps1 file. A
@@ -126,10 +126,10 @@ typedef struct {
  * changes its start type).
  */
 typedef struct {
-    const char *service;         /* service key name, e.g. "DiagTrack" */
-    int stop;                    /* Stop-Service -Force */
-    osr_wintweak_start start;    /* Set-Service -StartupType */
-    const char *purge;           /* NULL, or a path that may use %VAR% */
+    const char *service;      /* service key name, e.g. "DiagTrack" */
+    int stop;                 /* Stop-Service -Force */
+    osr_wintweak_start start; /* Set-Service -StartupType */
+    const char *purge;        /* NULL, or a path that may use %VAR% */
     int enabled;
     const char *note;
 } osr_wintweak_service;
@@ -162,15 +162,18 @@ const char *osr_wintweak_start_name(osr_wintweak_start start);
  * setup.ps1's `Invoke-ElevatedScript` on line 3 did, only without having to
  * assume every run needs it. Pure functions of the table.
  */
-int osr_wintweak_needs_admin_reg(const osr_wintweak_reg *rows, unsigned long count);
-int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows, unsigned long count);
+int osr_wintweak_needs_admin_reg(const osr_wintweak_reg *rows,
+                                 unsigned long count);
+int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows,
+                                      unsigned long count);
 
 /* --- the three verbs (Windows only; 0 off Windows) ------------------------ */
 
 /* osr_wintweak_set_dword -- write `value` as a REG_DWORD at key_spec\name,
  * creating the key first if this machine does not have it. 1 on success.
  */
-int osr_wintweak_set_dword(const char *key_spec, const char *name, unsigned long value);
+int osr_wintweak_set_dword(const char *key_spec, const char *name,
+                           unsigned long value);
 
 /* osr_wintweak_stop_service -- Stop-Service -Force: stop the service's
  * running dependents first, then the service itself, and wait for it to
@@ -182,7 +185,8 @@ int osr_wintweak_stop_service(const char *service);
 /* osr_wintweak_set_service_start -- Set-Service -StartupType. KEEP is a
  * successful no-op. 1 on success (or when there is no such service).
  */
-int osr_wintweak_set_service_start(const char *service, osr_wintweak_start start);
+int osr_wintweak_set_service_start(const char *service,
+                                   osr_wintweak_start start);
 
 /* osr_wintweak_purge_path -- Remove-Item -Recurse -Force -ErrorAction
  * SilentlyContinue: expand %VAR% in `path_spec`, then delete it whole. A
@@ -200,7 +204,8 @@ int osr_wintweak_purge_path(const char *path_spec);
  * enabled row succeeded.
  */
 int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count);
-int osr_wintweak_apply_services(const osr_wintweak_service *rows, unsigned long count);
+int osr_wintweak_apply_services(const osr_wintweak_service *rows,
+                                unsigned long count);
 
 /* --- the verbs ---------------------------------------------------------- */
 
@@ -275,19 +280,22 @@ const char *osr_wintweak_start_name(osr_wintweak_start start) {
     return "unchanged";
 }
 
-int osr_wintweak_needs_admin_reg(const osr_wintweak_reg *rows, unsigned long count) {
+int osr_wintweak_needs_admin_reg(const osr_wintweak_reg *rows,
+                                 unsigned long count) {
     unsigned long i;
     for (i = 0; i < count; i++) {
         osr_wintweak_hive hive;
         char subkey[512];
         if (!rows[i].enabled) continue;
-        if (!osr_wintweak_split_key(rows[i].key, &hive, subkey, sizeof(subkey))) continue;
+        if (!osr_wintweak_split_key(rows[i].key, &hive, subkey, sizeof(subkey)))
+            continue;
         if (hive == OSR_WINTWEAK_HIVE_HKLM) return 1;
     }
     return 0;
 }
 
-int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows, unsigned long count) {
+int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows,
+                                      unsigned long count) {
     unsigned long i;
     for (i = 0; i < count; i++) {
         if (rows[i].enabled) return 1;
@@ -301,7 +309,7 @@ int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows, unsigned
  * report STOPPED. Stop-Service's own default wait is 30s; nothing here has
  * any reason to differ. */
 #define STOP_TIMEOUT_MS 30000
-#define STOP_POLL_MS 250
+#define STOP_POLL_MS    250
 
 /* DEPENDENT_DEPTH -- EnumDependentServices reports direct dependents, so a
  * dependent that itself has dependents needs another pass. Three levels is
@@ -324,7 +332,8 @@ static void denied_hint(DWORD err, const char *what) {
     }
 }
 
-int osr_wintweak_set_dword(const char *key_spec, const char *name, unsigned long value) {
+int osr_wintweak_set_dword(const char *key_spec, const char *name,
+                           unsigned long value) {
     osr_wintweak_hive hive;
     char subkey[512];
     HKEY root;
@@ -351,18 +360,20 @@ int osr_wintweak_set_dword(const char *key_spec, const char *name, unsigned long
                          KEY_SET_VALUE, NULL, &key, &disposition);
     if (rc != ERROR_SUCCESS) {
         osr_warnf("registry: cannot open %s\\%s (error %lu)",
-                 osr_wintweak_hive_name(hive), subkey, (unsigned long)rc);
+                  osr_wintweak_hive_name(hive), subkey, (unsigned long)rc);
         denied_hint((DWORD)rc, "registry");
         return 0;
     }
 
     dword = (DWORD)value;
-    rc = RegSetValueExA(key, name, 0, REG_DWORD, (const BYTE *)&dword, (DWORD)sizeof(dword));
+    rc = RegSetValueExA(key, name, 0, REG_DWORD, (const BYTE *)&dword,
+                        (DWORD)sizeof(dword));
     RegCloseKey(key);
 
     if (rc != ERROR_SUCCESS) {
         osr_warnf("registry: cannot write %s\\%s\\%s (error %lu)",
-                 osr_wintweak_hive_name(hive), subkey, name, (unsigned long)rc);
+                  osr_wintweak_hive_name(hive), subkey, name,
+                  (unsigned long)rc);
         denied_hint((DWORD)rc, "registry");
         return 0;
     }
@@ -374,8 +385,9 @@ static SC_HANDLE open_scm(DWORD access) {
     SC_HANDLE scm = OpenSCManagerA(NULL, NULL, access);
     if (scm == NULL) {
         DWORD err = GetLastError();
-        osr_warnf("services: cannot open the service control manager (error %lu)",
-                 (unsigned long)err);
+        osr_warnf(
+            "services: cannot open the service control manager (error %lu)",
+            (unsigned long)err);
         denied_hint(err, "services");
     }
     return scm;
@@ -408,7 +420,8 @@ static int stop_service_handle(SC_HANDLE scm, const char *service, int depth);
 /* stop_dependents -- Stop-Service's -Force, which is only about this: a
  * running service that depends on the one being stopped makes the SCM
  * refuse the stop until it is stopped too. */
-static void stop_dependents(SC_HANDLE scm, SC_HANDLE svc, const char *service, int depth) {
+static void stop_dependents(SC_HANDLE scm, SC_HANDLE svc, const char *service,
+                            int depth) {
     ENUM_SERVICE_STATUSA *deps;
     /* A union rather than a plain byte array: EnumDependentServices writes
      * an array of structs into the front of this buffer and their name
@@ -428,7 +441,7 @@ static void stop_dependents(SC_HANDLE scm, SC_HANDLE svc, const char *service, i
         deps = &buf.aligned;
         for (i = 0; i < returned; i++) {
             osr_infof("services: stopping %s first (%s depends on it)",
-                     deps[i].lpServiceName, service);
+                      deps[i].lpServiceName, service);
             stop_service_handle(scm, deps[i].lpServiceName, depth - 1);
         }
         return;
@@ -439,7 +452,8 @@ static void stop_dependents(SC_HANDLE scm, SC_HANDLE svc, const char *service, i
          * to chase it would be a heap allocation for a case that does not
          * occur; say so rather than silently stopping only some of them. */
         osr_warnf("services: %s has more dependents than can be listed at once "
-                 "-- stopping it may fail", service);
+                  "-- stopping it may fail",
+                  service);
     }
 }
 
@@ -449,20 +463,24 @@ static int stop_service_handle(SC_HANDLE scm, const char *service, int depth) {
     DWORD err;
 
     svc = OpenServiceA(scm, service,
-                       SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_ENUMERATE_DEPENDENTS);
+                       SERVICE_STOP | SERVICE_QUERY_STATUS
+                           | SERVICE_ENUMERATE_DEPENDENTS);
     if (svc == NULL) {
         err = GetLastError();
         if (service_missing(err)) {
-            osr_infof("services: %s is not present on this system -- skipped", service);
+            osr_infof("services: %s is not present on this system -- skipped",
+                      service);
             return 1;
         }
-        osr_warnf("services: cannot open %s (error %lu)", service, (unsigned long)err);
+        osr_warnf("services: cannot open %s (error %lu)", service,
+                  (unsigned long)err);
         denied_hint(err, "services");
         return 0;
     }
 
     if (!QueryServiceStatus(svc, &status)) {
-        osr_warnf("services: cannot query %s (error %lu)", service, (unsigned long)GetLastError());
+        osr_warnf("services: cannot query %s (error %lu)", service,
+                  (unsigned long)GetLastError());
         CloseServiceHandle(svc);
         return 0;
     }
@@ -479,13 +497,15 @@ static int stop_service_handle(SC_HANDLE scm, const char *service, int depth) {
         /* A service that stopped between the query and the control call is
          * a success, not a race to report. */
         if (err == ERROR_SERVICE_NOT_ACTIVE) return 1;
-        osr_warnf("services: cannot stop %s (error %lu)", service, (unsigned long)err);
+        osr_warnf("services: cannot stop %s (error %lu)", service,
+                  (unsigned long)err);
         denied_hint(err, "services");
         return 0;
     }
 
     if (!wait_for_stopped(svc)) {
-        osr_warnf("services: %s did not stop within %d seconds", service, STOP_TIMEOUT_MS / 1000);
+        osr_warnf("services: %s did not stop within %d seconds", service,
+                  STOP_TIMEOUT_MS / 1000);
         CloseServiceHandle(svc);
         return 0;
     }
@@ -504,7 +524,8 @@ int osr_wintweak_stop_service(const char *service) {
     return ok;
 }
 
-int osr_wintweak_set_service_start(const char *service, osr_wintweak_start start) {
+int osr_wintweak_set_service_start(const char *service,
+                                   osr_wintweak_start start) {
     SC_HANDLE scm;
     SC_HANDLE svc;
     DWORD start_type;
@@ -512,9 +533,12 @@ int osr_wintweak_set_service_start(const char *service, osr_wintweak_start start
     int ok;
 
     if (start == OSR_WINTWEAK_START_KEEP) return 1;
-    if (start == OSR_WINTWEAK_START_AUTOMATIC) start_type = SERVICE_AUTO_START;
-    else if (start == OSR_WINTWEAK_START_MANUAL) start_type = SERVICE_DEMAND_START;
-    else start_type = SERVICE_DISABLED;
+    if (start == OSR_WINTWEAK_START_AUTOMATIC)
+        start_type = SERVICE_AUTO_START;
+    else if (start == OSR_WINTWEAK_START_MANUAL)
+        start_type = SERVICE_DEMAND_START;
+    else
+        start_type = SERVICE_DISABLED;
 
     scm = open_scm(SC_MANAGER_CONNECT);
     if (scm == NULL) return 0;
@@ -524,21 +548,26 @@ int osr_wintweak_set_service_start(const char *service, osr_wintweak_start start
         err = GetLastError();
         CloseServiceHandle(scm);
         if (service_missing(err)) {
-            osr_infof("services: %s is not present on this system -- skipped", service);
+            osr_infof("services: %s is not present on this system -- skipped",
+                      service);
             return 1;
         }
-        osr_warnf("services: cannot open %s for config (error %lu)", service, (unsigned long)err);
+        osr_warnf("services: cannot open %s for config (error %lu)", service,
+                  (unsigned long)err);
         denied_hint(err, "services");
         return 0;
     }
 
     /* SERVICE_NO_CHANGE everywhere but the start type: this is a
      * Set-Service -StartupType, not a reconfiguration. */
-    ok = ChangeServiceConfigA(svc, SERVICE_NO_CHANGE, start_type, SERVICE_NO_CHANGE,
-                              NULL, NULL, NULL, NULL, NULL, NULL, NULL) != FALSE;
+    ok = ChangeServiceConfigA(svc, SERVICE_NO_CHANGE, start_type,
+                              SERVICE_NO_CHANGE, NULL, NULL, NULL, NULL, NULL,
+                              NULL, NULL)
+         != FALSE;
     if (!ok) {
         err = GetLastError();
-        osr_warnf("services: cannot set %s start type (error %lu)", service, (unsigned long)err);
+        osr_warnf("services: cannot set %s start type (error %lu)", service,
+                  (unsigned long)err);
         denied_hint(err, "services");
     }
     CloseServiceHandle(svc);
@@ -558,10 +587,12 @@ static int remove_tree(const char *path) {
     int ok = 1;
 
     attrs = GetFileAttributesA(path);
-    if (attrs == INVALID_FILE_ATTRIBUTES) return 1; /* not there: nothing to do */
+    if (attrs == INVALID_FILE_ATTRIBUTES)
+        return 1; /* not there: nothing to do */
 
     if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
-        if (attrs & FILE_ATTRIBUTE_READONLY) SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+        if (attrs & FILE_ATTRIBUTE_READONLY)
+            SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
         return DeleteFileA(path) != FALSE;
     }
 
@@ -572,8 +603,13 @@ static int remove_tree(const char *path) {
     h = FindFirstFileA(pattern, &find);
     if (h != INVALID_HANDLE_VALUE) {
         do {
-            if (strcmp(find.cFileName, ".") == 0 || strcmp(find.cFileName, "..") == 0) continue;
-            if (strlen(path) + 1 + strlen(find.cFileName) >= sizeof(child)) { ok = 0; continue; }
+            if (strcmp(find.cFileName, ".") == 0
+                || strcmp(find.cFileName, "..") == 0)
+                continue;
+            if (strlen(path) + 1 + strlen(find.cFileName) >= sizeof(child)) {
+                ok = 0;
+                continue;
+            }
             strcpy(child, path);
             strcat(child, "\\");
             strcat(child, find.cFileName);
@@ -596,7 +632,8 @@ static int remove_tree(const char *path) {
         FindClose(h);
     }
 
-    if (attrs & FILE_ATTRIBUTE_READONLY) SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+    if (attrs & FILE_ATTRIBUTE_READONLY)
+        SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
     if (!RemoveDirectoryA(path)) ok = 0;
     return ok;
 }
@@ -620,7 +657,8 @@ int osr_wintweak_purge_path(const char *path_spec) {
          * not worth failing the whole tweak over -- the ps1 original
          * discarded the error entirely (-ErrorAction SilentlyContinue).
          * Reporting it and carrying on is the middle ground. */
-        osr_warnf("purge: %s could not be fully removed (files still in use?)", expanded);
+        osr_warnf("purge: %s could not be fully removed (files still in use?)",
+                  expanded);
         return 0;
     }
     osr_successf("purged %s", expanded);
@@ -634,7 +672,8 @@ int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count) {
     for (i = 0; i < count; i++) {
         if (!rows[i].enabled) continue;
         if (osr_wintweak_set_dword(rows[i].key, rows[i].name, rows[i].value)) {
-            osr_successf("%s = %lu (%s)", rows[i].name, rows[i].value, rows[i].note);
+            osr_successf("%s = %lu (%s)", rows[i].name, rows[i].value,
+                         rows[i].note);
         } else {
             osr_warnf("%s: not applied", rows[i].name);
             all_ok = 0;
@@ -643,7 +682,8 @@ int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count) {
     return all_ok;
 }
 
-int osr_wintweak_apply_services(const osr_wintweak_service *rows, unsigned long count) {
+int osr_wintweak_apply_services(const osr_wintweak_service *rows,
+                                unsigned long count) {
     unsigned long i;
     int all_ok = 1;
 
@@ -660,13 +700,15 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows, unsigned long 
          * last, disable-windows-search.ps1 purged in the middle -- and one
          * consistent order is strictly better than reproducing that. */
         if (rows[i].stop && !osr_wintweak_stop_service(rows[i].service)) ok = 0;
-        if (rows[i].purge != NULL && !osr_wintweak_purge_path(rows[i].purge)) ok = 0;
-        if (!osr_wintweak_set_service_start(rows[i].service, rows[i].start)) ok = 0;
+        if (rows[i].purge != NULL && !osr_wintweak_purge_path(rows[i].purge))
+            ok = 0;
+        if (!osr_wintweak_set_service_start(rows[i].service, rows[i].start))
+            ok = 0;
 
         if (ok) {
             osr_successf("%s: %s%s", rows[i].service,
-                        rows[i].stop ? "stopped, " : "",
-                        osr_wintweak_start_name(rows[i].start));
+                         rows[i].stop ? "stopped, " : "",
+                         osr_wintweak_start_name(rows[i].start));
         } else {
             osr_warnf("%s: not fully applied", rows[i].service);
             all_ok = 0;
@@ -682,8 +724,11 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows, unsigned long 
  * service handling lives in lib/service.sh where it belongs. The stubs
  * exist so the tables and their tests still compile on a CI host. */
 
-int osr_wintweak_set_dword(const char *key_spec, const char *name, unsigned long value) {
-    (void)key_spec; (void)name; (void)value;
+int osr_wintweak_set_dword(const char *key_spec, const char *name,
+                           unsigned long value) {
+    (void)key_spec;
+    (void)name;
+    (void)value;
     return 0;
 }
 
@@ -692,8 +737,10 @@ int osr_wintweak_stop_service(const char *service) {
     return 0;
 }
 
-int osr_wintweak_set_service_start(const char *service, osr_wintweak_start start) {
-    (void)service; (void)start;
+int osr_wintweak_set_service_start(const char *service,
+                                   osr_wintweak_start start) {
+    (void)service;
+    (void)start;
     return 0;
 }
 
@@ -703,12 +750,15 @@ int osr_wintweak_purge_path(const char *path_spec) {
 }
 
 int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count) {
-    (void)rows; (void)count;
+    (void)rows;
+    (void)count;
     return 0;
 }
 
-int osr_wintweak_apply_services(const osr_wintweak_service *rows, unsigned long count) {
-    (void)rows; (void)count;
+int osr_wintweak_apply_services(const osr_wintweak_service *rows,
+                                unsigned long count) {
+    (void)rows;
+    (void)count;
     return 0;
 }
 
@@ -729,23 +779,23 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows, unsigned long 
  * enabled == 0 rows: reg-dont-pretty-path.ps1 existed but setup.ps1 never
  * called it. Kept, off, rather than dropped -- see the `enabled` field.
  */
-#define ADVANCED "HKCU:Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
+#define ADVANCED \
+    "HKCU:Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
 
 static const osr_wintweak_reg g_reg_tweaks[] = {
     /* Explorer -- all three are XP-era settings every Windows since reads. */
     { ADVANCED, "HideFileExt", 0, 1,
-      "show file extensions" },                          /* microscript default: 1 */
-    { ADVANCED, "Hidden", 1, 1,
-      "show hidden files" },
+      "show file extensions" }, /* microscript default: 1 */
+    { ADVANCED, "Hidden", 1, 1, "show hidden files" },
     { ADVANCED, "DontPrettyPath", 1, 0,
       "keep the on-disk casing of paths in the address bar" },
 
     /* Taskbar */
-    { ADVANCED, "ShowCortanaButton", 0, 1,                /* Windows 10; 11 has no */
-      "hide the Cortana button" },                       /* such button. Default: 1 */
+    { ADVANCED, "ShowCortanaButton", 0, 1, /* Windows 10; 11 has no */
+      "hide the Cortana button" },         /* such button. Default: 1 */
     { ADVANCED "\\TaskbarDeveloperSettings", "TaskbarEndTask", 1, 1,
-      "End task in the taskbar right-click menu" },      /* Windows 11 22H2+ */
-    { ADVANCED, "DisallowShaking", 1, 1,                  /* Windows 7+ */
+      "End task in the taskbar right-click menu" }, /* Windows 11 22H2+ */
+    { ADVANCED, "DisallowShaking", 1, 1,            /* Windows 7+ */
       "no aero-shake minimize (shaking a window stops hiding the rest)" },
 
     /* Multitasking / snap. Every one of these is off: Windows 11's snap
@@ -754,15 +804,15 @@ static const osr_wintweak_reg g_reg_tweaks[] = {
      * back. Each microscript's own default was 1 (Windows' own).
      * SnapAssist goes back to Windows 10; the other four are 11's own
      * snap-layouts UI and are simply unread on 10. */
-    { ADVANCED, "EnableTaskGroups", 0, 1,                 /* Windows 11 */
+    { ADVANCED, "EnableTaskGroups", 0, 1, /* Windows 11 */
       "no alt-tab task groups" },
-    { ADVANCED, "SnapAssist", 0, 1,                       /* Windows 10+ */
+    { ADVANCED, "SnapAssist", 0, 1, /* Windows 10+ */
       "no snap assist" },
-    { ADVANCED, "EnableSnapBar", 0, 1,                    /* Windows 11 */
+    { ADVANCED, "EnableSnapBar", 0, 1, /* Windows 11 */
       "no snap bar at the top of the screen" },
-    { ADVANCED, "EnableSnapAssistFlyout", 0, 1,           /* Windows 11 */
+    { ADVANCED, "EnableSnapAssistFlyout", 0, 1, /* Windows 11 */
       "no snap assist flyout" },
-    { ADVANCED, "DITest", 0, 1,                           /* Windows 11 */
+    { ADVANCED, "DITest", 0, 1, /* Windows 11 */
       "no soft-bound snapping" },
 
     /* sudo -- Windows 11 24H2 and later only, and the one machine-wide row,
@@ -771,8 +821,8 @@ static const osr_wintweak_reg g_reg_tweaks[] = {
      * current window); 0 disables it, 1 is a new window, 2 is
      * input-disabled. On an older build this just creates a key nothing
      * reads. */
-    { "HKLM:Software\\Microsoft\\Windows\\CurrentVersion\\Sudo", "Enabled", 3, 1,
-      "enable sudo, inline mode" }
+    { "HKLM:Software\\Microsoft\\Windows\\CurrentVersion\\Sudo", "Enabled", 3,
+      1, "enable sudo, inline mode" }
 };
 #define REG_COUNT (sizeof(g_reg_tweaks) / sizeof(g_reg_tweaks[0]))
 
@@ -843,8 +893,7 @@ static const osr_wintweak_service g_service_tweaks[] = {
     { "SysMain", 1, OSR_WINTWEAK_START_DISABLED, NULL, 1,
       "superfetch -- an HDD-era preloader" },
 
-    { "Fax", 1, OSR_WINTWEAK_START_DISABLED, NULL, 0,
-      "fax support" },
+    { "Fax", 1, OSR_WINTWEAK_START_DISABLED, NULL, 0, "fax support" },
 
     { "wuauserv", 0, OSR_WINTWEAK_START_MANUAL, NULL, 1,
       "Windows Update -> Manual: updates when you ask, not mid-game" }
@@ -879,13 +928,18 @@ static int apply_reg_rows(int have_admin) {
         rows[i] = g_reg_tweaks[i];
         if (!rows[i].enabled) continue;
         if (have_admin) continue;
-        if (!osr_wintweak_split_key(rows[i].key, &hive, subkey, sizeof(subkey))) continue;
-        if (hive == OSR_WINTWEAK_HIVE_HKLM) { rows[i].enabled = 0; skipped++; }
+        if (!osr_wintweak_split_key(rows[i].key, &hive, subkey, sizeof(subkey)))
+            continue;
+        if (hive == OSR_WINTWEAK_HIVE_HKLM) {
+            rows[i].enabled = 0;
+            skipped++;
+        }
     }
 
     if (skipped > 0) {
         osr_warnf("win-tweaks: %d machine-wide setting(s) skipped -- they need "
-                 "Administrator rights", skipped);
+                  "Administrator rights",
+                  skipped);
     }
     return osr_wintweak_apply_reg(rows, REG_COUNT);
 }
@@ -909,15 +963,18 @@ int osrm_win_tweaks(void) {
      * settings are most of this module and still apply. */
     if (osr_wintweak_needs_admin_reg(g_reg_tweaks, REG_COUNT)
         || osr_wintweak_needs_admin_services(g_service_tweaks, SERVICE_COUNT)) {
-        osr_elevate_now("disabling services and enabling sudo are machine-wide changes.");
+        osr_elevate_now(
+            "disabling services and enabling sudo are machine-wide changes.");
     }
     have_admin = osr_is_admin();
 
     osr_infof("win-tweaks: services");
     if (have_admin) {
-        if (!osr_wintweak_apply_services(g_service_tweaks, SERVICE_COUNT)) ok = 0;
+        if (!osr_wintweak_apply_services(g_service_tweaks, SERVICE_COUNT))
+            ok = 0;
     } else {
-        osr_warnf("win-tweaks: service changes skipped -- they need Administrator rights");
+        osr_warnf(
+            "win-tweaks: service changes skipped -- they need Administrator rights");
         ok = 0;
     }
 
@@ -929,7 +986,7 @@ int osrm_win_tweaks(void) {
      * yet"; restarting Explorer from under the user is not this module's
      * call to make. */
     osr_infof("win-tweaks: sign out (or restart explorer.exe) for the Explorer "
-             "and taskbar settings to take effect");
+              "and taskbar settings to take effect");
 
     if (ok) osr_successf("win-tweaks: applied");
     return ok;

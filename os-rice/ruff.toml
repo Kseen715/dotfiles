@@ -1,0 +1,9 @@
+line-length = 80
+# modules/src/*.py runs on the riced machine's Python, which may be old.
+target-version = "py38"
+
+[lint]
+select = ["E", "F", "I", "B"]
+# The lines over 80 sit inside patch text and generated headers, matched or
+# written byte for byte; ruff format keeps the code itself within 80.
+ignore = ["E501"]

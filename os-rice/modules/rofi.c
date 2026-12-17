@@ -1,6 +1,6 @@
 /* modules/rofi.c -- rofi launcher, the X11 replacement for wofi (i3-sugg §2).
  * Also the app switcher and the logout menu, so it replaces wleave/wlogout
- * too — a rofi-modi script, not another package.
+ * too - a rofi-modi script, not another package.
  *
  * Config split (§5): config.rasi + the launcher/powermenu layouts are
  * dotfiles-owned; colors.rasi is rice-owned and `@import`ed by both, so a rice
@@ -20,9 +20,8 @@ int osrm_rofi(void) {
      * no repo that ships rofi 2.x; emoji is rofimoji's job (modules/fcitx5.c)
      * and nothing here ever asked for calc. */
     static const char *const pkgs[] = { "rofi", NULL };
-    static const char *const files[] = {
-        "config.rasi", "launcher.rasi", "powermenu.rasi", NULL
-    };
+    static const char *const files[] = { "config.rasi", "launcher.rasi",
+                                         "powermenu.rasi", NULL };
     Str dir, src, dst;
     size_t i;
     int ok;
@@ -44,7 +43,8 @@ int osrm_rofi(void) {
         str_reset(&src);
         str_setz(&dst, str_text(&dir), "/", files[i], (const char *)NULL);
         if (osr_install_theme_layer("rofi", files[i], str_text(&dst))) continue;
-        str_addzz(&src, osr_mod_dotfiles(), "/rofi/", files[i], (const char *)NULL);
+        str_addzz(&src, osr_mod_dotfiles(), "/rofi/", files[i],
+                  (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }
@@ -78,8 +78,9 @@ int osrm_rofi(void) {
         (void)osr_gnome_unkeybind("wofi");
         (void)osr_gnome_free_binding("<Super>r");
         osr_info("rofi Super+R shortcut");
-        (void)osr_gnome_keybind("rofi", "Application Launcher", "<Super>r",
-                                "sh -c 'pkill rofi || env -u WAYLAND_DISPLAY rofi -normal-window -show drun'");
+        (void)osr_gnome_keybind(
+            "rofi", "Application Launcher", "<Super>r",
+            "sh -c 'pkill rofi || env -u WAYLAND_DISPLAY rofi -normal-window -show drun'");
     }
 
     str_freev(&dir, &src, &dst, (Str *)NULL);

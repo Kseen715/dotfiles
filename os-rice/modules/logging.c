@@ -41,8 +41,8 @@ int osrm_logging(void) {
          * over a log daemon it could not name -- and the service step below
          * already reports the consequence by name ("package ships no runit
          * service"), so the failure stays visible instead of silent. */
-        ok = osr_pkg_install_step_try("Installing socklog (persistent system log)",
-                                      socklog);
+        ok = osr_pkg_install_step_try(
+            "Installing socklog (persistent system log)", socklog);
         /* Two services, not one: socklog-unix reads /dev/log (everything that
          * calls syslog()), nanoklogd reads /dev/kmsg (the kernel ring, which is
          * where a GPU or ACPI failure is recorded). Enabling only the first
@@ -55,24 +55,34 @@ int osrm_logging(void) {
 
     if (strcmp(init, "systemd") == 0) {
         char *argv[5];
-        argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p";
-        argv[2] = (char *)"/var/log/journal"; argv[3] = NULL;
+        argv[0] = (char *)"mkdir";
+        argv[1] = (char *)"-p";
+        argv[2] = (char *)"/var/log/journal";
+        argv[3] = NULL;
         ok = osr_run_root(argv) == 0;
         argv[2] = (char *)"/etc/systemd/journald.conf.d";
         ok = (osr_run_root(argv) == 0) && ok;
-        ok = osr_write_root(JOURNALD_DROPIN,
-                            "# Managed by os-rice (modules/logging.c).\n"
-                            "# Keep the journal across reboots, so the log of a crash outlives it.\n"
-                            "[Journal]\n"
-                            "Storage=persistent\n") && ok;
-        argv[0] = (char *)"systemctl"; argv[1] = (char *)"restart";
-        argv[2] = (char *)"systemd-journald"; argv[3] = NULL;
+        ok =
+            osr_write_root(
+                JOURNALD_DROPIN,
+                "# Managed by os-rice (modules/logging.c).\n"
+                "# Keep the journal across reboots, so the log of a crash outlives it.\n"
+                "[Journal]\n"
+                "Storage=persistent\n")
+            && ok;
+        argv[0] = (char *)"systemctl";
+        argv[1] = (char *)"restart";
+        argv[2] = (char *)"systemd-journald";
+        argv[3] = NULL;
         (void)osr_run_root(argv);
-        osr_info("journal is persistent - `journalctl -b -1` reads the boot before a crash");
+        osr_info(
+            "journal is persistent - `journalctl -b -1` reads the boot before a crash");
         return ok;
     }
 
-    osr_warnf("init '%s' ships its own syslog daemon - not installing a second one; "
-              "check that /var/log survives a reboot before trusting it", init);
+    osr_warnf(
+        "init '%s' ships its own syslog daemon - not installing a second one; "
+        "check that /var/log survives a reboot before trusting it",
+        init);
     return 1;
 }

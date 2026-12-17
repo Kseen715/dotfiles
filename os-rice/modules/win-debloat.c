@@ -39,10 +39,12 @@
  * with: these tools uninstall provisioned packages and write HKLM, and a
  * non-elevated run of either just fails deeper in, after the download.
  */
-static int run_vendor_tool(const char *name, const char *url, const char *what) {
+static int run_vendor_tool(const char *name, const char *url,
+                           const char *what) {
     osr_infof("%s: %s", name, what);
     osr_infof("%s: this runs code fetched from %s -- read it there if you have "
-             "not before", name, url);
+              "not before",
+              name, url);
 
     if (!osr_elevate_now("this tool makes machine-wide changes.")) {
         osr_warnf("%s: needs Administrator rights -- skipped", name);
@@ -60,17 +62,19 @@ static int run_vendor_tool(const char *name, const char *url, const char *what) 
 int osrm_win_debloat(void) {
     if (osr_theme_only()) return osr_theme_only_skip("win-debloat");
 
-    return run_vendor_tool("win-debloat", "https://debloat.raphi.re/",
-                           "Raphire's Win11Debloat -- removes preinstalled apps and "
-                           "the bulk of Microsoft's advertising surfaces");
+    return run_vendor_tool(
+        "win-debloat", "https://debloat.raphi.re/",
+        "Raphire's Win11Debloat -- removes preinstalled apps and "
+        "the bulk of Microsoft's advertising surfaces");
 }
 
 int osrm_win_winutil(void) {
     if (osr_theme_only()) return osr_theme_only_skip("win-winutil");
 
-    return run_vendor_tool("win-winutil", "https://christitus.com/win",
-                           "Chris Titus Tech's WinUtil -- an interactive tweak/install "
-                           "GUI; it opens a window and waits for you");
+    return run_vendor_tool(
+        "win-winutil", "https://christitus.com/win",
+        "Chris Titus Tech's WinUtil -- an interactive tweak/install "
+        "GUI; it opens a window and waits for you");
 }
 
 #else /* !_WIN32 */

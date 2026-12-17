@@ -32,8 +32,10 @@ static int is_exec(const char *path) {
 /* run_sh_user -- one osr_run_step_user around `sh -c <script>`. */
 static int run_sh_user(const char *desc, const char *script) {
     char *argv[4];
-    argv[0] = (char *)"sh"; argv[1] = (char *)"-c";
-    argv[2] = (char *)script; argv[3] = NULL;
+    argv[0] = (char *)"sh";
+    argv[1] = (char *)"-c";
+    argv[2] = (char *)script;
+    argv[3] = NULL;
     return osr_run_step_user(desc, argv);
 }
 
@@ -56,17 +58,22 @@ int osr_cc_from_source(const OsrCcSource *cc) {
 
     str_initv(&prefix, &exe, &script, &desc, (Str *)NULL);
 
-    str_addzz(&prefix, osr_mod_home(), "/.local/share/", cc->name, (const char *)NULL);
+    str_addzz(&prefix, osr_mod_home(), "/.local/share/", cc->name,
+              (const char *)NULL);
     str_addzz(&exe, str_text(&prefix), "/bin/", cc->name, (const char *)NULL);
 
     /* Idempotency probe (SS2). */
     if (is_exec(str_text(&exe))) {
-        osr_infof("%s already installed at %s - skipping", cc->name, str_text(&prefix));
+        osr_infof("%s already installed at %s - skipping", cc->name,
+                  str_text(&prefix));
         goto out;
     }
 
     say(&desc, "Installing build dependencies for", cc->name);
-    if (!osr_pkg_install_step(str_text(&desc), cc->pkgs)) { ok = 0; goto out; }
+    if (!osr_pkg_install_step(str_text(&desc), cc->pkgs)) {
+        ok = 0;
+        goto out;
+    }
 
     /* Clean slate: a half-built tree from a failed run must not be reused. */
     str_reset(&script);
@@ -74,11 +81,15 @@ int osr_cc_from_source(const OsrCcSource *cc) {
     quoted(&script, str_text(&prefix));
     str_addz(&script, "; mkdir -p ");
     quoted(&script, str_text(&prefix));
-    str_addzz(&script, "/bin; git clone --depth 1 ", cc->repo, " ", (const char *)NULL);
+    str_addzz(&script, "/bin; git clone --depth 1 ", cc->repo, " ",
+              (const char *)NULL);
     quoted(&script, str_text(&prefix));
     str_addz(&script, "/src");
     say(&desc, "Fetching the source of", cc->name);
-    if (!run_sh_user(str_text(&desc), str_text(&script))) { ok = 0; goto out; }
+    if (!run_sh_user(str_text(&desc), str_text(&script))) {
+        ok = 0;
+        goto out;
+    }
 
     /* The recipe, in the checkout, with the three paths it may need.
      * MODROOT goes through `cd && pwd` because osr_mod_root is relative
@@ -89,14 +100,19 @@ int osr_cc_from_source(const OsrCcSource *cc) {
     quoted(&script, str_text(&prefix));
     str_addz(&script, "; SRC=\"$PREFIX/src\"; MODROOT=$(cd ");
     quoted(&script, osr_mod_root());
-    str_addzz(&script, " && pwd); export PREFIX SRC MODROOT; cd \"$SRC\"; ", cc->script,
-        (const char *)NULL);
+    str_addzz(&script, " && pwd); export PREFIX SRC MODROOT; cd \"$SRC\"; ",
+              cc->script, (const char *)NULL);
     say(&desc, "Building", cc->name);
-    if (!run_sh_user(str_text(&desc), str_text(&script))) { ok = 0; goto out; }
+    if (!run_sh_user(str_text(&desc), str_text(&script))) {
+        ok = 0;
+        goto out;
+    }
 
     if (!is_exec(str_text(&exe))) {
-        osr_warnf("%s built but left no driver at %s", cc->name, str_text(&exe));
-        ok = 0; goto out;
+        osr_warnf("%s built but left no driver at %s", cc->name,
+                  str_text(&exe));
+        ok = 0;
+        goto out;
     }
 
     /* A compiler that targets this box must compile AND run a hello world;
@@ -106,8 +122,10 @@ int osr_cc_from_source(const OsrCcSource *cc) {
      * one that cross-compiles is taken at its word, since its output cannot
      * be executed here. */
     if (cc->hosted) {
-        str_setz(&script, str_text(&prefix), "/src/hello.c", (const char *)NULL);
-        osr_write_user(str_text(&script),
+        str_setz(&script, str_text(&prefix), "/src/hello.c",
+                 (const char *)NULL);
+        osr_write_user(
+            str_text(&script),
             "#include <stdio.h>\nint main(void){printf(\"ok\\n\");return 0;}\n");
         str_reset(&script);
         str_addz(&script, "set -e; PATH=");
@@ -120,7 +138,8 @@ int osr_cc_from_source(const OsrCcSource *cc) {
         say(&desc, "Verifying a hello world with", cc->name);
         if (!run_sh_user(str_text(&desc), str_text(&script))) {
             osr_warnf("%s built but its hello world did not run", cc->name);
-            ok = 0; goto out;
+            ok = 0;
+            goto out;
         }
     }
 
@@ -133,9 +152,13 @@ int osr_cc_from_source(const OsrCcSource *cc) {
     quoted(&script, str_text(&prefix));
     str_addz(&script, "; B=");
     quoted(&script, osr_mod_home());
-    str_addz(&script, "/.local/bin; mkdir -p \"$B\"; ln -sf \"$P\"/bin/* \"$B\"/");
+    str_addz(&script,
+             "/.local/bin; mkdir -p \"$B\"; ln -sf \"$P\"/bin/* \"$B\"/");
     say(&desc, "Linking onto PATH:", cc->name);
-    if (!run_sh_user(str_text(&desc), str_text(&script))) { ok = 0; goto out; }
+    if (!run_sh_user(str_text(&desc), str_text(&script))) {
+        ok = 0;
+        goto out;
+    }
 
     osr_successf("%s installed at %s", cc->name, str_text(&prefix));
 

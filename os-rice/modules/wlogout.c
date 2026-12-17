@@ -1,6 +1,6 @@
 /* modules/wlogout.c -- wlogout logout menu (AUR) + rice-owned config dir. ONE
- * copy, POSIX (was .../modules/wlogout.sh). Not in the default rice.list (wleave
- * is used), kept as an available alternative module.
+ * copy, POSIX (was .../modules/wlogout.sh). Not in the default rice.list
+ * (wleave is used), kept as an available alternative module.
  *
  * Was modules/wlogout.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.

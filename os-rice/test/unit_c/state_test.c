@@ -43,12 +43,12 @@ static OsrSandbox sb;
 
 /* HEAD -- the header every write puts back, since libyaml does not report
  * comments and there is nothing to carry over from the old file. */
-#define HEAD \
-    "# os-rice state -- what is applied to this machine, and what is\n" \
-    "# installed on it. Written by `osr install`, `osr theme` and\n" \
-    "# `osr module <name>`; read by all three.\n" \
-    "#\n" \
-    "# `modules` is the set a theme apply repaints: a rice manifest says\n" \
+#define HEAD                                                                  \
+    "# os-rice state -- what is applied to this machine, and what is\n"       \
+    "# installed on it. Written by `osr install`, `osr theme` and\n"          \
+    "# `osr module <name>`; read by all three.\n"                             \
+    "#\n"                                                                     \
+    "# `modules` is the set a theme apply repaints: a rice manifest says\n"   \
     "# what a rice SHIPS, this says what is really here. Safe to hand-edit\n" \
     "# -- drop a line to stop repainting that app, add one to start.\n"
 
@@ -114,8 +114,8 @@ int main(void) {
     get_is("rice", "i3-rosemary\n", "get: a key returns its value");
     get_is("theme", "nord\n", "get: and so does the next one");
     get_is("absent", "",
-        "get: a key that is not there prints nothing -- and prints it as "
-        "nothing, not as an empty line");
+           "get: a key that is not there prints nothing -- and prints it as "
+           "nothing, not as an empty line");
 
     /* A file someone edited by hand can have the same key twice. The LAST
      * assignment wins, because that is what a file appended to means. */
@@ -125,7 +125,8 @@ int main(void) {
     /* A wallpaper path is the value most likely to contain something that
      * used to be a delimiter, back when the file was `key=value`. */
     seed("wallpaper: \"/img/a=b=c.png\"\ntheme: nord\n");
-    get_is("wallpaper", "/img/a=b=c.png\n",
+    get_is(
+        "wallpaper", "/img/a=b=c.png\n",
         "get: a value containing = is just a value -- the old flat file split "
         "on the first one, and wallpaper paths are where that showed");
 
@@ -133,37 +134,40 @@ int main(void) {
      * leaves, and none of them is what this program writes. */
     seed("# what I run\n\nrice: i3\n\ntheme: nord\n");
     get_is("theme", "nord\n",
-        "get: a comment, blank lines and bare scalars read the same as the "
-        "quoted form this program writes");
+           "get: a comment, blank lines and bare scalars read the same as the "
+           "quoted form this program writes");
 
     /* Only the ROOT mapping is state. A nested structure someone adds is
      * skipped rather than flattened into keys that were never set. */
     seed("rice: i3\nnotes:\n  theme: gruvbox\n  why: testing\ntheme: nord\n");
     get_is("theme", "nord\n",
-        "get: a key nested under another one is not a root key -- the theme "
-        "inside `notes` does not shadow the real one");
+           "get: a key nested under another one is not a root key -- the theme "
+           "inside `notes` does not shadow the real one");
     get_is("why", "",
-        "get: and nothing inside that nested mapping becomes a key at all");
+           "get: and nothing inside that nested mapping becomes a key at all");
 
     /* A file whose last line has no newline -- which is what a hand edit in a
      * careless editor leaves. */
     seed("rice: i3\ntheme: nord");
-    get_is("theme", "nord\n", "get: a final line with no trailing newline is "
-        "still a line, and the parser ends the value at end of file");
+    get_is("theme", "nord\n",
+           "get: a final line with no trailing newline is "
+           "still a line, and the parser ends the value at end of file");
 
     seed("");
     get_is("theme", "", "get: an empty file has no keys");
     seed(NULL);
-    get_is("theme", "",
+    get_is(
+        "theme", "",
         "get: a machine that has never been riced is not an error -- there is "
         "simply nothing recorded yet");
 
     /* The dot. `wallpaper.nord` is composed per theme by lib/config.c, and a
      * regex lookup would match `wallpaperXnord` -- returning the decoy. */
-    seed("wallpaperXnord: \"/img/decoy.png\"\nwallpaper.nord: \"/img/real.png\"\n");
+    seed(
+        "wallpaperXnord: \"/img/decoy.png\"\nwallpaper.nord: \"/img/real.png\"\n");
     get_is("wallpaper.nord", "/img/real.png\n",
-        "get: a key is matched LITERALLY -- the dot in wallpaper.nord is a "
-        "dot, not a regex wildcard that would match the decoy above it");
+           "get: a key is matched LITERALLY -- the dot in wallpaper.nord is a "
+           "dot, not a regex wildcard that would match the decoy above it");
 
     /* ================================================================
      * 2. Writing
@@ -171,30 +175,30 @@ int main(void) {
     seed("rice: \"i3-rosemary\"\ntheme: \"nord\"\n"
          "wallpaper: \"/img/a.png\"\napplied: \"1754\"\n");
     set("theme", "gruvbox");
-    file_is(HEAD
-        "rice: \"i3-rosemary\"\n"
-        "wallpaper: \"/img/a.png\"\n"
-        "applied: \"1754\"\n"
-        "theme: \"gruvbox\"\n",
+    file_is(
+        HEAD "rice: \"i3-rosemary\"\n"
+             "wallpaper: \"/img/a.png\"\n"
+             "applied: \"1754\"\n"
+             "theme: \"gruvbox\"\n",
         "set: an existing key is dropped and re-appended, so the file records "
         "the order things were last written in -- and there is exactly one "
         "line for the key afterwards, which is the part that matters");
 
     set("newkey", "newvalue");
-    file_is(HEAD
-        "rice: \"i3-rosemary\"\n"
-        "wallpaper: \"/img/a.png\"\n"
-        "applied: \"1754\"\n"
-        "theme: \"gruvbox\"\n"
-        "newkey: \"newvalue\"\n",
-        "set: a key that was not there is appended");
+    file_is(HEAD "rice: \"i3-rosemary\"\n"
+                 "wallpaper: \"/img/a.png\"\n"
+                 "applied: \"1754\"\n"
+                 "theme: \"gruvbox\"\n"
+                 "newkey: \"newvalue\"\n",
+            "set: a key that was not there is appended");
 
     /* Rewriting collapses a hand-duplicated key to one line, which is the
      * repair a user would want and is safe: the last one was already the
      * effective value. */
     seed("theme: nord\ntheme: gruvbox\ntheme: xin\n");
     set("theme", "catppuccin");
-    file_is(HEAD "theme: \"catppuccin\"\n",
+    file_is(
+        HEAD "theme: \"catppuccin\"\n",
         "set: a key duplicated by hand collapses to one line -- the last was "
         "already the effective value, so nothing is lost");
 
@@ -203,11 +207,11 @@ int main(void) {
      * dropped them would stop repainting everything on this box. */
     seed("theme: nord\nmodules:\n  - btop\n  - telegram\n");
     set("theme", "gruvbox");
-    file_is(HEAD
-        "theme: \"gruvbox\"\n"
-        "modules:\n"
-        "  - btop\n"
-        "  - telegram\n",
+    file_is(
+        HEAD "theme: \"gruvbox\"\n"
+             "modules:\n"
+             "  - btop\n"
+             "  - telegram\n",
         "set: the modules survive a scalar write untouched -- they are what "
         "the next apply repaints");
 
@@ -217,22 +221,24 @@ int main(void) {
     set("applied", "1754000000");
     set("wallpaper", "/img/a: b \"c\"\\d.png");
     get_is("applied", "1754000000\n",
-        "set: a digits-only value round-trips as a string, not as a number");
-    get_is("wallpaper", "/img/a: b \"c\"\\d.png\n",
+           "set: a digits-only value round-trips as a string, not as a number");
+    get_is(
+        "wallpaper", "/img/a: b \"c\"\\d.png\n",
         "set: a value with a colon, quotes and a backslash survives the round "
         "trip -- always quoting means exactly one escaping rule");
 
     seed(NULL);
     set("theme", "nord");
-    file_is(HEAD "theme: \"nord\"\n",
+    file_is(
+        HEAD "theme: \"nord\"\n",
         "set: the first write to a machine that has never been riced creates "
         "the file");
     osr_assert_tree_is(&sb, "home",
-        "home\n"
-        "home/.config\n"
-        "home/.config/osr\n"
-        "home/.config/osr/state.yaml\n",
-        "set: and the directories leading to it");
+                       "home\n"
+                       "home/.config\n"
+                       "home/.config/osr\n"
+                       "home/.config/osr/state.yaml\n",
+                       "set: and the directories leading to it");
 
     /* ================================================================
      * 3. The sequence an install actually performs
@@ -243,11 +249,11 @@ int main(void) {
     set("applied", "1754000000");
     set("theme", "gruvbox");
     set("wallpaper", "/img/b.png");
-    file_is(HEAD
-        "rice: \"i3-rosemary\"\n"
-        "applied: \"1754000000\"\n"
-        "theme: \"gruvbox\"\n"
-        "wallpaper: \"/img/b.png\"\n",
+    file_is(
+        HEAD "rice: \"i3-rosemary\"\n"
+             "applied: \"1754000000\"\n"
+             "theme: \"gruvbox\"\n"
+             "wallpaper: \"/img/b.png\"\n",
         "a whole install's writes leave exactly four lines -- theme was set "
         "twice and appears once, having moved to where it was last written");
 
@@ -263,7 +269,8 @@ int main(void) {
         osr_sb_reset(&sb);
         osr_sb_run_core(&sb, "state", "file", (const char *)NULL);
         hs_add(&expect, "ROOT/some home/.config/osr/state.yaml");
-        osr_assert_out_is(&sb, hs_text(&expect),
+        osr_assert_out_is(
+            &sb, hs_text(&expect),
             "the path is under $OSR_HOME, and a home with a space in it comes "
             "back whole rather than split into two words");
         hs_free(&home);
@@ -281,13 +288,14 @@ int main(void) {
      * ================================================================ */
     seed(NULL);
     set("theme", "nord");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester mkdir -p ROOT/home/.config/osr\n"
         "sudo -u tester tee ROOT/home/.config/osr/state.yaml\n",
         "both the mkdir and the write run as the target user, so everything "
         "under their home stays theirs (SS8)");
     file_is(HEAD "theme: \"nord\"\n",
-        "and the file the escalated write produced is the composed one");
+            "and the file the escalated write produced is the composed one");
 
     /* ================================================================
      * 6. modules -- what is actually on this machine
@@ -297,14 +305,16 @@ int main(void) {
      * later with `osr module <name>` stops being skipped by every switch.
      * ================================================================ */
     seed(NULL);
-    installed_is("",
+    installed_is(
+        "",
         "installed: a machine that has never installed anything lists nothing "
         "-- a missing file is the ordinary first case, not an error");
 
     installed_add("btop");
     installed_add("telegram");
     installed_add("btop");
-    installed_is("btop\ntelegram\n",
+    installed_is(
+        "btop\ntelegram\n",
         "installed add: each module once, in the order first recorded -- "
         "re-adding one is a no-op, because every install of an already "
         "installed module would otherwise lengthen the list forever");
@@ -312,33 +322,36 @@ int main(void) {
     /* The two halves are one file, and neither write may lose the other. */
     set("theme", "nord");
     installed_add("alacritty");
-    get_is("theme", "nord\n",
+    get_is(
+        "theme", "nord\n",
         "installed add: recording a module keeps the scalars -- one file, and "
         "a write of either half that dropped the other would lose the rice");
     installed_is("btop\ntelegram\nalacritty\n",
-        "and the modules are still all there after the scalar write");
+                 "and the modules are still all there after the scalar write");
 
     /* Flow style, a quoted scalar and a comment: none of them is what this
      * program writes, all of them are valid YAML, and the reason the read
      * side is a parser rather than a `while read` loop is that it has to
      * survive a hand edit. */
     seed("# what I actually run\nmodules: [alacritty, \"btop\", rofi]\n");
-    installed_is("alacritty\nbtop\nrofi\n",
+    installed_is(
+        "alacritty\nbtop\nrofi\n",
         "installed: a hand-edited file in flow style, with a quoted name and "
         "a comment, reads back as the same three modules");
 
     /* Anything after the sequence is not a module name. */
     seed("modules:\n  - btop\nrice: xin\n");
-    installed_is("btop\n",
+    installed_is(
+        "btop\n",
         "installed: only the `modules` sequence is read -- a key someone "
         "added after it is not mistaken for a module");
-    get_is("rice", "xin\n",
-        "and that key is still read as a key");
+    get_is("rice", "xin\n", "and that key is still read as a key");
 
     /* Same escalation as the state file: same file, in fact (SS8). */
     seed(NULL);
     installed_add("btop");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester mkdir -p ROOT/home/.config/osr\n"
         "sudo -u tester tee ROOT/home/.config/osr/state.yaml\n",
         "installed add: written as the target user, exactly as a scalar write "
@@ -354,19 +367,21 @@ int main(void) {
      * ================================================================ */
     seed_legacy("rice=i3-rosemary\ntheme=nord\nwallpaper=/img/a=b c.png\n");
     get_is("theme", "nord\n",
-        "legacy: the flat file is still read, so an old machine does not "
-        "forget its rice the moment it updates");
-    get_is("wallpaper", "/img/a=b c.png\n",
+           "legacy: the flat file is still read, so an old machine does not "
+           "forget its rice the moment it updates");
+    get_is(
+        "wallpaper", "/img/a=b c.png\n",
         "legacy: and still splits on the FIRST = only, so a path with one in "
         "it comes back whole");
 
     set("theme", "catppuccin");
-    file_is(HEAD
-        "rice: \"i3-rosemary\"\n"
-        "wallpaper: \"/img/a=b c.png\"\n"
-        "theme: \"catppuccin\"\n",
+    file_is(
+        HEAD "rice: \"i3-rosemary\"\n"
+             "wallpaper: \"/img/a=b c.png\"\n"
+             "theme: \"catppuccin\"\n",
         "legacy: the first write carries every key over into the YAML file");
-    osr_assert_tree_is(&sb, "home",
+    osr_assert_tree_is(
+        &sb, "home",
         "home\n"
         "home/.config\n"
         "home/.config/osr\n"
@@ -377,11 +392,11 @@ int main(void) {
     /* The same migration from the other half: recording a module is a write. */
     seed_legacy("rice=i3\ntheme=nord");
     installed_add("btop");
-    file_is(HEAD
-        "rice: \"i3\"\n"
-        "theme: \"nord\"\n"
-        "modules:\n"
-        "  - btop\n",
+    file_is(
+        HEAD "rice: \"i3\"\n"
+             "theme: \"nord\"\n"
+             "modules:\n"
+             "  - btop\n",
         "legacy: a module write migrates the same way, missing final newline "
         "and all");
 

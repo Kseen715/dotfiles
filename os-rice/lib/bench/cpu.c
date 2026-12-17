@@ -24,7 +24,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define POLL_NS 250000000L   /* 250 ms: fine enough to catch a boost spike,
+#define POLL_NS \
+    250000000L /* 250 ms: fine enough to catch a boost spike,
                               * coarse enough that the poller costs nothing */
 
 void bench_opts_init(BenchOpts *opts) {
@@ -58,7 +59,8 @@ void bench_opts_init(BenchOpts *opts) {
 static int temp_label_rank(const char *label) {
     if (strncmp(label, "Package id", 10) == 0) return 4;
     if (strcmp(label, "Tctl") == 0 || strcmp(label, "Tdie") == 0) return 4;
-    if (strcmp(label, "CPU") == 0 || strcmp(label, "CPU Temperature") == 0) return 3;
+    if (strcmp(label, "CPU") == 0 || strcmp(label, "CPU Temperature") == 0)
+        return 3;
     if (strncmp(label, "Core ", 5) == 0) return 1;
     return 0;
 }
@@ -89,7 +91,8 @@ static int temp_by_label(char *out, size_t cap) {
             str_addz(&leaf, "/temp");
             str_addl(&leaf, idx);
             str_addz(&leaf, "_label");
-            str_setz(&path, base, e->d_name, str_text(&leaf), (const char *)NULL);
+            str_setz(&path, base, e->d_name, str_text(&leaf),
+                     (const char *)NULL);
             str_free(&leaf);
 
             str_reset(&label);
@@ -101,7 +104,8 @@ static int temp_by_label(char *out, size_t cap) {
             str_addz(&leaf, "/temp");
             str_addl(&leaf, idx);
             str_addz(&leaf, "_input");
-            str_setz(&path, base, e->d_name, str_text(&leaf), (const char *)NULL);
+            str_setz(&path, base, e->d_name, str_text(&leaf),
+                     (const char *)NULL);
             str_free(&leaf);
             if (!osr_read_long(str_text(&path), &probe)) continue;
 
@@ -118,9 +122,9 @@ static int temp_by_label(char *out, size_t cap) {
 
 /* by_driver -- route 2: an unlabelled input under a driver we recognise. */
 static int temp_by_driver(char *out, size_t cap) {
-    static const char *const drivers[] = {
-        "k10temp", "zenpower", "coretemp", "cpu_thermal", "cpu-thermal", "cpu"
-    };
+    static const char *const drivers[] = { "k10temp",     "zenpower",
+                                           "coretemp",    "cpu_thermal",
+                                           "cpu-thermal", "cpu" };
     const char *base = env_str("OSR_HWMON", "/sys/class/hwmon/");
     DIR *d;
     struct dirent *e;
@@ -151,7 +155,8 @@ static int temp_by_driver(char *out, size_t cap) {
             str_addz(&leaf, "/temp");
             str_addl(&leaf, idx);
             str_addz(&leaf, "_input");
-            str_setz(&path, base, e->d_name, str_text(&leaf), (const char *)NULL);
+            str_setz(&path, base, e->d_name, str_text(&leaf),
+                     (const char *)NULL);
             str_free(&leaf);
             if (!osr_read_long(str_text(&path), &probe)) continue;
             bench_set_str(out, cap, str_text(&path));
@@ -167,7 +172,8 @@ static int temp_by_driver(char *out, size_t cap) {
  * through the thermal framework rather than hwmon; acpitz is the firmware's
  * own zone and is the last thing worth reading. */
 static int temp_by_thermal_zone(char *out, size_t cap) {
-    static const char *const types[] = { "x86_pkg_temp", "cpu_thermal", "cpu-thermal", "acpitz" };
+    static const char *const types[] = { "x86_pkg_temp", "cpu_thermal",
+                                         "cpu-thermal", "acpitz" };
     const char *base = env_str("OSR_THERMAL", "/sys/class/thermal/");
     Str path, type;
     size_t i;
@@ -187,8 +193,14 @@ static int temp_by_thermal_zone(char *out, size_t cap) {
             str_addl(&dir, zone);
             str_reset(&type);
             str_setz(&path, base, str_text(&dir), "/type", (const char *)NULL);
-            if (!osr_read_trim(&type, str_text(&path))) { str_free(&dir); continue; }
-            if (strcmp(str_text(&type), types[i]) != 0) { str_free(&dir); continue; }
+            if (!osr_read_trim(&type, str_text(&path))) {
+                str_free(&dir);
+                continue;
+            }
+            if (strcmp(str_text(&type), types[i]) != 0) {
+                str_free(&dir);
+                continue;
+            }
 
             str_setz(&path, base, str_text(&dir), "/temp", (const char *)NULL);
             str_free(&dir);
@@ -226,7 +238,8 @@ static int sample_freq(long *out) {
         long v;
         if (strncmp(e->d_name, "cpu", 3) != 0) continue;
         if (e->d_name[3] < '0' || e->d_name[3] > '9') continue;
-        str_setz(&path, base, e->d_name, "/cpufreq/scaling_cur_freq", (const char *)NULL);
+        str_setz(&path, base, e->d_name, "/cpufreq/scaling_cur_freq",
+                 (const char *)NULL);
         if (!osr_read_long(str_text(&path), &v)) continue;
         if (v > best) best = v;
         found = 1;
@@ -242,7 +255,7 @@ static int sample_freq(long *out) {
 typedef struct {
     PwrMeter *meter;
     BenchResult *r;
-    const char *temp_path;   /* "" when there is no sensor */
+    const char *temp_path; /* "" when there is no sensor */
 } Poller;
 
 /* note_temp -- keep the peak. Every source feeds through here so the "highest
@@ -259,7 +272,7 @@ static void poll_once(Poller *p) {
 
     pwr_sample(p->meter);
     if (p->temp_path[0] != '\0' && osr_read_long(p->temp_path, &v)) {
-        note_temp(p, (double)v / 1000.0);   /* hwmon reports millidegrees */
+        note_temp(p, (double)v / 1000.0); /* hwmon reports millidegrees */
     }
     if (sample_freq(&v)) {
         if (!p->r->have_freq || v > p->r->peak_freq_khz) {
@@ -328,7 +341,8 @@ int bench_parse_yaml_ops(const char *buf, size_t len, double *ops) {
         char *endp;
 
         while (p < end && is_space(*p)) p++;
-        if (p < end && *p == '-') { /* the list marker on an entry's first key */
+        if (p < end
+            && *p == '-') { /* the list marker on an entry's first key */
             p++;
             while (p < end && is_space(*p)) p++;
         }
@@ -352,7 +366,8 @@ int bench_parse_yaml_ops(const char *buf, size_t len, double *ops) {
 }
 
 /* run_stressng -- one phase. cpus is 0 for "all". */
-static int run_stressng(int cpus, int seconds, Poller *p, int verbose, double *ops) {
+static int run_stressng(int cpus, int seconds, Poller *p, int verbose,
+                        double *ops) {
     char yaml_path[] = "/tmp/osr-bench-XXXXXX";
     char cpus_buf[16], time_buf[16];
     char *argv[12];
@@ -460,8 +475,8 @@ void bench_result_init(BenchResult *r) {
  * front saying how long the whole thing takes -- leaves a minute of silence
  * during which the only evidence of what is happening is the fans, and no way
  * to tell a slow all-core phase from a hung one. */
-static void phase(int on, int n, int total, const char *what,
-                  int secs, const char *detail) {
+static void phase(int on, int n, int total, const char *what, int secs,
+                  const char *detail) {
     Str m;
     if (!on) return;
     str_init(&m);
@@ -478,7 +493,6 @@ static void phase(int on, int n, int total, const char *what,
 
 /* --- the diagnostic ------------------------------------------------------- */
 
-
 /* `osr benchmark sensors` -- why is there no power reading on THIS machine?
  *
  * The benchmark's one-line explanation is the conclusion; this is the working.
@@ -494,7 +508,8 @@ static void phase(int on, int n, int total, const char *what,
  * directory, or why it could not be listed. `leaf` names an attribute to read
  * from each entry instead of printing the entry's own name (hwmon's "name",
  * thermal's "type"), which is what makes the listing legible. */
-static void census(Str *out, const char *base, const char *leaf, const char *prefix) {
+static void census(Str *out, const char *base, const char *leaf,
+                   const char *prefix) {
     DIR *d;
     struct dirent *e;
     Str path, val;
@@ -513,13 +528,17 @@ static void census(Str *out, const char *base, const char *leaf, const char *pre
         /* /sys/class/thermal holds cooling devices (fans, cpufreq throttles)
          * alongside the zones. Listing sixteen of them buries the one line
          * that matters, which is whether there is a zone at all. */
-        if (plen > 0 && strncmp(e->d_name, prefix, plen) != 0) { skipped++; continue; }
+        if (plen > 0 && strncmp(e->d_name, prefix, plen) != 0) {
+            skipped++;
+            continue;
+        }
         if (n > 0) str_addz(out, ", ");
         if (leaf != NULL) {
             str_reset(&val);
             str_setz(&path, base, e->d_name, leaf, (const char *)NULL);
             if (osr_read_trim(&val, str_text(&path)) && val.len > 0) {
-                str_addzz(out, e->d_name, "=", str_text(&val), (const char *)NULL);
+                str_addzz(out, e->d_name, "=", str_text(&val),
+                          (const char *)NULL);
             } else {
                 str_addz(out, e->d_name);
             }
@@ -559,7 +578,8 @@ void bench_sensors_report(Str *out) {
     temp_path[0] = '\0';
 
     str_addc(out, '\n');
-    bench_row(out, "power source", have_power ? pwr_source_name(m.source) : "none");
+    bench_row(out, "power source",
+              have_power ? pwr_source_name(m.source) : "none");
     if (have_power) bench_row(out, "reading from", m.path);
 
     /* Every source, not just the one that won: on a machine with no power at
@@ -571,23 +591,31 @@ void bench_sensors_report(Str *out) {
     if (find_cpu_temp(temp_path, sizeof(temp_path))) {
         bench_row(out, "temperature", temp_path);
     } else {
-        bench_row(out, "temperature", "none found (no labelled hwmon input, no CPU driver, no thermal zone)");
+        bench_row(
+            out, "temperature",
+            "none found (no labelled hwmon input, no CPU driver, no thermal zone)");
     }
     /* The CVE note is only worth printing when it is a possible cause: on a
      * machine that is already reporting power it is trivia. */
     if (geteuid() == 0) {
         bench_row(out, "privileges", "root");
     } else {
-        bench_row(out, "privileges", have_power ? "not root"
+        bench_row(
+            out, "privileges",
+            have_power
+                ? "not root"
                 : "not root - RAPL counters are 0400 since CVE-2020-8694");
     }
 
     str_addc(out, '\n');
     /* The leaf carries its own separator, the way every other bench_join3
      * caller passes it. */
-    census_row(out, "powercap", env_str("OSR_POWERCAP", "/sys/class/powercap/"), "/name", NULL);
-    census_row(out, "hwmon", env_str("OSR_HWMON", "/sys/class/hwmon/"), "/name", NULL);
-    census_row(out, "thermal", env_str("OSR_THERMAL", "/sys/class/thermal/"), "/type", "thermal_zone");
+    census_row(out, "powercap", env_str("OSR_POWERCAP", "/sys/class/powercap/"),
+               "/name", NULL);
+    census_row(out, "hwmon", env_str("OSR_HWMON", "/sys/class/hwmon/"), "/name",
+               NULL);
+    census_row(out, "thermal", env_str("OSR_THERMAL", "/sys/class/thermal/"),
+               "/type", "thermal_zone");
 
     /* The actionable half. Each line is the fix for one of the causes above,
      * printed only when that cause is the one in play -- a list of everything
@@ -599,22 +627,33 @@ void bench_sensors_report(Str *out) {
              * here: the powercap tree is empty for a reason no modprobe can
              * fix, and sending someone to load intel_rapl_msr on a Hyper-V
              * guest costs them an afternoon. */
-            bench_row(out, "next", "WSL guest: no power or temperature sensor is reachable.");
-            bench_row(out, "", "Hyper-V does not pass the RAPL MSRs through. Throughput still works.");
+            bench_row(
+                out, "next",
+                "WSL guest: no power or temperature sensor is reachable.");
+            bench_row(
+                out, "",
+                "Hyper-V does not pass the RAPL MSRs through. Throughput still works.");
         } else if (strstr(m.detail, "not loaded") != NULL) {
             bench_row(out, "next", "load the powercap RAPL driver:");
-            bench_row(out, "", "sudo modprobe intel_rapl_msr  (or: osr module benchmark)");
+            bench_row(
+                out, "",
+                "sudo modprobe intel_rapl_msr  (or: osr module benchmark)");
         } else if (strstr(m.detail, "root-only") != NULL) {
             bench_row(out, "next", "sudo osr benchmark cpu");
         } else if (strstr(m.detail, "unplug AC") != NULL) {
             /* No RAPL, no hwmon rail, and a battery sitting on the charger:
              * the discharge rate is the only power figure this machine can
              * produce, and it costs nothing to go and get it. */
-            bench_row(out, "next", "unplug the charger and re-run - the battery's discharge");
-            bench_row(out, "", "rate is the only power reading this machine can give");
+            bench_row(
+                out, "next",
+                "unplug the charger and re-run - the battery's discharge");
+            bench_row(out, "",
+                      "rate is the only power reading this machine can give");
             bench_row(out, "", "(whole system, not just the CPU).");
         } else {
-            bench_row(out, "next", "no readable sensor on this machine - throughput still works");
+            bench_row(
+                out, "next",
+                "no readable sensor on this machine - throughput still works");
         }
     } else {
         bench_row(out, "next", "nothing - power measurement is working");
@@ -668,10 +707,11 @@ int bench_cpu(const BenchOpts *opts, BenchResult *r) {
 
     /* Single core: what one thread can do, which is the number that moves when
      * boost behaviour changes. */
-    phase(opts->announce, ++phase_n, nphase, "single-core throughput", opts->seconds,
-          "stress-ng matrixprod on 1 thread");
+    phase(opts->announce, ++phase_n, nphase, "single-core throughput",
+          opts->seconds, "stress-ng matrixprod on 1 thread");
     pwr_begin(&meter);
-    if (run_stressng(1, opts->seconds, &p, opts->verbose, &r->single_ops)) r->have_single = 1;
+    if (run_stressng(1, opts->seconds, &p, opts->verbose, &r->single_ops))
+        r->have_single = 1;
 
     /* All cores: the sustained figure, and the one the power reading belongs
      * to -- peak temperature and clock are captured across both phases. */
@@ -679,11 +719,12 @@ int bench_cpu(const BenchOpts *opts, BenchResult *r) {
     str_addz(&detail, "stress-ng matrixprod on ");
     str_addl(&detail, r->ncpu);
     str_addz(&detail, r->ncpu == 1 ? " thread" : " threads");
-    phase(opts->announce, ++phase_n, nphase, "all-core throughput", opts->seconds,
-          str_text(&detail));
+    phase(opts->announce, ++phase_n, nphase, "all-core throughput",
+          opts->seconds, str_text(&detail));
     str_free(&detail);
     pwr_begin(&meter);
-    if (run_stressng(0, opts->seconds, &p, opts->verbose, &r->all_ops)) r->have_all = 1;
+    if (run_stressng(0, opts->seconds, &p, opts->verbose, &r->all_ops))
+        r->have_all = 1;
     if (r->have_power) {
         double w;
         if (pwr_end(&meter, &w)) r->load_w = w;
@@ -700,14 +741,20 @@ static void fmt1(Str *out, double v, const char *unit) {
     char buf[64];
     sprintf(buf, "%.1f", v);
     str_addz(out, buf);
-    if (unit != NULL) { str_addc(out, ' '); str_addz(out, unit); }
+    if (unit != NULL) {
+        str_addc(out, ' ');
+        str_addz(out, unit);
+    }
 }
 
 static void fmt0(Str *out, double v, const char *unit) {
     char buf[64];
     sprintf(buf, "%.0f", v);
     str_addz(out, buf);
-    if (unit != NULL) { str_addc(out, ' '); str_addz(out, unit); }
+    if (unit != NULL) {
+        str_addc(out, ' ');
+        str_addz(out, unit);
+    }
 }
 
 void bench_report(const BenchResult *r, Str *out) {
@@ -771,15 +818,21 @@ void bench_report(const BenchResult *r, Str *out) {
 static void json_str(Str *out, const char *s) {
     str_addc(out, '"');
     for (; *s; s++) {
-        if (*s == '"' || *s == '\\') { str_addc(out, '\\'); str_addc(out, *s); }
-        else if (*s == '\n') str_addz(out, "\\n");
-        else if ((unsigned char)*s < 0x20) str_addc(out, ' ');
-        else str_addc(out, *s);
+        if (*s == '"' || *s == '\\') {
+            str_addc(out, '\\');
+            str_addc(out, *s);
+        } else if (*s == '\n')
+            str_addz(out, "\\n");
+        else if ((unsigned char)*s < 0x20)
+            str_addc(out, ' ');
+        else
+            str_addc(out, *s);
     }
     str_addc(out, '"');
 }
 
-static void json_num(Str *out, const char *key, double v, int decimals, int *first) {
+static void json_num(Str *out, const char *key, double v, int decimals,
+                     int *first) {
     char buf[64];
     if (!*first) str_addz(out, ",\n");
     *first = 0;
@@ -801,14 +854,16 @@ void bench_json(const BenchResult *r, Str *out) {
 
     json_num(out, "threads", (double)r->ncpu, 0, &first);
     if (r->have_single) json_num(out, "single_ops", r->single_ops, 2, &first);
-    if (r->have_all)    json_num(out, "all_ops", r->all_ops, 2, &first);
+    if (r->have_all) json_num(out, "all_ops", r->all_ops, 2, &first);
     if (r->have_power && r->load_w > 0.0) {
         json_num(out, "load_watts", r->load_w, 2, &first);
         json_num(out, "idle_watts", r->idle_w, 2, &first);
-        if (r->have_all) json_num(out, "ops_per_watt", r->all_ops / r->load_w, 2, &first);
+        if (r->have_all)
+            json_num(out, "ops_per_watt", r->all_ops / r->load_w, 2, &first);
     }
     if (r->have_temp) json_num(out, "peak_temp_c", r->peak_temp_c, 1, &first);
-    if (r->have_freq) json_num(out, "peak_freq_khz", (double)r->peak_freq_khz, 0, &first);
+    if (r->have_freq)
+        json_num(out, "peak_freq_khz", (double)r->peak_freq_khz, 0, &first);
     json_num(out, "seconds", r->seconds, 1, &first);
 
     str_addz(out, ",\n  ");

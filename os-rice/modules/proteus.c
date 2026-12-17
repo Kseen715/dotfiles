@@ -13,8 +13,8 @@
  * already have on PATH.
  *
  * Config split (§5): proteus.toml is dotfiles-owned (geometry, behaviour), and
- * it deliberately carries no colors - Proteus reads the palette out of whichever
- * theme is under the cursor, so there is no rice-owned layer to swap.
+ * it deliberately carries no colors - Proteus reads the palette out of
+ * whichever theme is under the cursor, so there is no rice-owned layer to swap.
  *
  * No package is listed for libxkbcommon or libwayland even though Proteus uses
  * both: they are dlopen'd, not linked, and the only session that needs them
@@ -40,7 +40,8 @@ int osrm_proteus(void) {
     str_addzz(&dir, osr_mod_home(), "/.config/proteus", (const char *)NULL);
     ok = osr_mkdir_p(str_text(&dir)) && ok;
     /* The crate sits at the repo root, beside config/, not inside it. */
-    str_addzz(&src, osr_mod_dotfiles(), "/../proteus/proteus.toml", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/../proteus/proteus.toml",
+              (const char *)NULL);
     str_addzz(&dst, str_text(&dir), "/proteus.toml", (const char *)NULL);
     if (file_exists(str_text(&src)))
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;

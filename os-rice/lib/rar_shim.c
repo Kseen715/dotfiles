@@ -50,7 +50,7 @@ struct archive_entry {
     int64_t uid, gid;
     time_t mtime, atime, ctime;
     long mtime_ns, atime_ns, ctime_ns;
-    mode_t mode;            /* permission bits and type bits together */
+    mode_t mode; /* permission bits and type bits together */
     int symlink_type;
     char data_encrypted;
     char metadata_encrypted;
@@ -60,7 +60,7 @@ static void set_str(char **slot, const char *s, size_t len) {
     char *n = NULL;
     if (s != NULL) {
         n = (char *)malloc(len + 1);
-        if (n == NULL) return;   /* out of memory: keep the old value */
+        if (n == NULL) return; /* out of memory: keep the old value */
         memcpy(n, s, len);
         n[len] = '\0';
     }
@@ -78,8 +78,11 @@ struct archive_entry *archive_entry_new(void) {
 
 struct archive_entry *archive_entry_clear(struct archive_entry *e) {
     if (e == NULL) return NULL;
-    free(e->pathname); free(e->symlink); free(e->hardlink);
-    free(e->uname); free(e->gname);
+    free(e->pathname);
+    free(e->symlink);
+    free(e->hardlink);
+    free(e->uname);
+    free(e->gname);
     memset(e, 0, sizeof(*e));
     return e;
 }
@@ -90,16 +93,34 @@ void archive_entry_free(struct archive_entry *e) {
     free(e);
 }
 
-void archive_entry_set_size(struct archive_entry *e, la_int64_t v) { e->size = v; }
-void archive_entry_set_uid(struct archive_entry *e, la_int64_t v) { e->uid = v; }
-void archive_entry_set_gid(struct archive_entry *e, la_int64_t v) { e->gid = v; }
-void archive_entry_set_uname(struct archive_entry *e, const char *s) { set_cstr(&e->uname, s); }
-void archive_entry_set_gname(struct archive_entry *e, const char *s) { set_cstr(&e->gname, s); }
-void archive_entry_set_symlink_type(struct archive_entry *e, int t) { e->symlink_type = t; }
-void archive_entry_set_is_data_encrypted(struct archive_entry *e, char c) { e->data_encrypted = c; }
-void archive_entry_set_is_metadata_encrypted(struct archive_entry *e, char c) { e->metadata_encrypted = c; }
+void archive_entry_set_size(struct archive_entry *e, la_int64_t v) {
+    e->size = v;
+}
+void archive_entry_set_uid(struct archive_entry *e, la_int64_t v) {
+    e->uid = v;
+}
+void archive_entry_set_gid(struct archive_entry *e, la_int64_t v) {
+    e->gid = v;
+}
+void archive_entry_set_uname(struct archive_entry *e, const char *s) {
+    set_cstr(&e->uname, s);
+}
+void archive_entry_set_gname(struct archive_entry *e, const char *s) {
+    set_cstr(&e->gname, s);
+}
+void archive_entry_set_symlink_type(struct archive_entry *e, int t) {
+    e->symlink_type = t;
+}
+void archive_entry_set_is_data_encrypted(struct archive_entry *e, char c) {
+    e->data_encrypted = c;
+}
+void archive_entry_set_is_metadata_encrypted(struct archive_entry *e, char c) {
+    e->metadata_encrypted = c;
+}
 
-void archive_entry_set_mode(struct archive_entry *e, __LA_MODE_T m) { e->mode = m; }
+void archive_entry_set_mode(struct archive_entry *e, __LA_MODE_T m) {
+    e->mode = m;
+}
 
 /* set_filetype replaces only the type bits, as upstream's does. */
 void archive_entry_set_filetype(struct archive_entry *e, unsigned int t) {
@@ -107,16 +128,21 @@ void archive_entry_set_filetype(struct archive_entry *e, unsigned int t) {
 }
 
 void archive_entry_set_mtime(struct archive_entry *e, __LA_TIME_T t, long ns) {
-    e->mtime = (time_t)t; e->mtime_ns = ns;
+    e->mtime = (time_t)t;
+    e->mtime_ns = ns;
 }
 void archive_entry_set_atime(struct archive_entry *e, __LA_TIME_T t, long ns) {
-    e->atime = (time_t)t; e->atime_ns = ns;
+    e->atime = (time_t)t;
+    e->atime_ns = ns;
 }
 void archive_entry_set_ctime(struct archive_entry *e, __LA_TIME_T t, long ns) {
-    e->ctime = (time_t)t; e->ctime_ns = ns;
+    e->ctime = (time_t)t;
+    e->ctime_ns = ns;
 }
 
-const char *archive_entry_pathname_utf8(struct archive_entry *e) { return e->pathname; }
+const char *archive_entry_pathname_utf8(struct archive_entry *e) {
+    return e->pathname;
+}
 
 int archive_entry_update_pathname_utf8(struct archive_entry *e, const char *s) {
     set_cstr(&e->pathname, s);
@@ -134,8 +160,10 @@ int archive_entry_update_hardlink_utf8(struct archive_entry *e, const char *s) {
 /* BSD file flags. RAR carries none that matter to an extract, and honouring
  * them would mean chflags/FILE_ATTRIBUTE juggling this tree does not do.
  * Returning NULL is upstream's "parsed it all" answer. */
-const char *archive_entry_copy_fflags_text(struct archive_entry *e, const char *s) {
-    (void)e; (void)s;
+const char *archive_entry_copy_fflags_text(struct archive_entry *e,
+                                           const char *s) {
+    (void)e;
+    (void)s;
     return NULL;
 }
 
@@ -159,9 +187,12 @@ static struct archive_string_conv sconv_utf8 = { "UTF-8", 0 };
 static struct archive_string_conv sconv_utf16be = { "UTF-16BE", 1 };
 
 struct archive_string_conv *
-archive_string_conversion_from_charset(struct archive *a, const char *charset, int best_effort) {
-    (void)a; (void)best_effort;
-    if (charset != NULL && strcmp(charset, "UTF-16BE") == 0) return &sconv_utf16be;
+archive_string_conversion_from_charset(struct archive *a, const char *charset,
+                                       int best_effort) {
+    (void)a;
+    (void)best_effort;
+    if (charset != NULL && strcmp(charset, "UTF-16BE") == 0)
+        return &sconv_utf16be;
     return &sconv_utf8;
 }
 
@@ -169,29 +200,32 @@ archive_string_conversion_from_charset(struct archive *a, const char *charset, i
  * conversion needed"; the readers then pass NULL along and the name is
  * copied as bytes. Same answer everywhere is the honest one for a tree with
  * no locale layer. */
-struct archive_string_conv *archive_string_default_conversion_for_read(struct archive *a) {
+struct archive_string_conv *
+archive_string_default_conversion_for_read(struct archive *a) {
     (void)a;
     return NULL;
 }
 
-const char *archive_string_conversion_charset_name(struct archive_string_conv *sc) {
+const char *
+archive_string_conversion_charset_name(struct archive_string_conv *sc) {
     return sc == NULL ? "current locale" : sc->name;
 }
 
 /* UTF-16BE to UTF-8. Returns 0, or -1 on a malformed sequence -- which the
  * caller reports as a name it could not convert, not as a fatal error. */
-static int utf16be_to_utf8(struct archive_string *as, const unsigned char *p, size_t len) {
+static int utf16be_to_utf8(struct archive_string *as, const unsigned char *p,
+                           size_t len) {
     size_t i;
     for (i = 0; i + 1 < len; i += 2) {
         unsigned long c = ((unsigned long)p[i] << 8) | p[i + 1];
-        if (c >= 0xD800 && c < 0xDC00) {          /* high surrogate */
+        if (c >= 0xD800 && c < 0xDC00) { /* high surrogate */
             unsigned long lo;
             if (i + 3 >= len) return -1;
             lo = ((unsigned long)p[i + 2] << 8) | p[i + 3];
             if (lo < 0xDC00 || lo >= 0xE000) return -1;
             c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00);
             i += 2;
-        } else if (c >= 0xDC00 && c < 0xE000) {   /* stray low surrogate */
+        } else if (c >= 0xDC00 && c < 0xE000) { /* stray low surrogate */
             return -1;
         }
         if (c < 0x80) {
@@ -213,7 +247,8 @@ static int utf16be_to_utf8(struct archive_string *as, const unsigned char *p, si
     return 0;
 }
 
-static int copy_l(char **slot, const void *src, size_t len, struct archive_string_conv *sc) {
+static int copy_l(char **slot, const void *src, size_t len,
+                  struct archive_string_conv *sc) {
     if (sc != NULL && sc->utf16be) {
         struct archive_string as;
         int r;
@@ -227,13 +262,13 @@ static int copy_l(char **slot, const void *src, size_t len, struct archive_strin
     return 0;
 }
 
-int _archive_entry_copy_pathname_l(struct archive_entry *e, const char *s, size_t len,
-                                   struct archive_string_conv *sc) {
+int _archive_entry_copy_pathname_l(struct archive_entry *e, const char *s,
+                                   size_t len, struct archive_string_conv *sc) {
     return copy_l(&e->pathname, s, len, sc);
 }
 
-int _archive_entry_copy_symlink_l(struct archive_entry *e, const char *s, size_t len,
-                                  struct archive_string_conv *sc) {
+int _archive_entry_copy_symlink_l(struct archive_entry *e, const char *s,
+                                  size_t len, struct archive_string_conv *sc) {
     return copy_l(&e->symlink, s, len, sc);
 }
 
@@ -241,7 +276,8 @@ int _archive_entry_copy_symlink_l(struct archive_entry *e, const char *s, size_t
  * struct archive_string
  * ------------------------------------------------------------------ */
 
-struct archive_string *archive_string_ensure(struct archive_string *as, size_t want) {
+struct archive_string *archive_string_ensure(struct archive_string *as,
+                                             size_t want) {
     char *p;
     size_t n;
     if (as->s != NULL && as->buffer_length >= want) return as;
@@ -254,7 +290,8 @@ struct archive_string *archive_string_ensure(struct archive_string *as, size_t w
     return as;
 }
 
-struct archive_string *archive_array_append(struct archive_string *as, const char *p, size_t len) {
+struct archive_string *archive_array_append(struct archive_string *as,
+                                            const char *p, size_t len) {
     if (archive_string_ensure(as, as->length + len + 1) == NULL) return NULL;
     memcpy(as->s + as->length, p, len);
     as->length += len;
@@ -262,19 +299,22 @@ struct archive_string *archive_array_append(struct archive_string *as, const cha
     return as;
 }
 
-struct archive_string *archive_strappend_char(struct archive_string *as, char c) {
+struct archive_string *archive_strappend_char(struct archive_string *as,
+                                              char c) {
     return archive_array_append(as, &c, 1);
 }
 
-struct archive_string *archive_strncat(struct archive_string *as, const void *p, size_t len) {
+struct archive_string *archive_strncat(struct archive_string *as, const void *p,
+                                       size_t len) {
     const char *s = (const char *)p;
     size_t n = 0;
     if (s == NULL) return as;
-    while (n < len && s[n] != '\0') n++;   /* upstream stops at a NUL too */
+    while (n < len && s[n] != '\0') n++; /* upstream stops at a NUL too */
     return archive_array_append(as, s, n);
 }
 
-struct archive_string *archive_strcat(struct archive_string *as, const void *p) {
+struct archive_string *archive_strcat(struct archive_string *as,
+                                      const void *p) {
     if (p == NULL) return as;
     return archive_array_append(as, (const char *)p, strlen((const char *)p));
 }
@@ -289,7 +329,8 @@ void archive_string_free(struct archive_string *as) {
 /* Upstream's own note on its version applies here too: this implements only
  * the sliver of printf its callers use. RAR5 uses exactly one directive,
  * ";%zu" for the version suffix on a versioned member name. */
-void archive_string_vsprintf(struct archive_string *as, const char *fmt, va_list ap) {
+void archive_string_vsprintf(struct archive_string *as, const char *fmt,
+                             va_list ap) {
     char buf[64];
     for (; *fmt != '\0'; fmt++) {
         if (*fmt != '%') {
@@ -297,7 +338,7 @@ void archive_string_vsprintf(struct archive_string *as, const char *fmt, va_list
             continue;
         }
         fmt++;
-        while (*fmt == 'z' || *fmt == 'l') fmt++;   /* size modifiers */
+        while (*fmt == 'z' || *fmt == 'l') fmt++; /* size modifiers */
         switch (*fmt) {
         case 'u':
             sprintf(buf, "%lu", (unsigned long)va_arg(ap, size_t));
@@ -312,11 +353,8 @@ void archive_string_vsprintf(struct archive_string *as, const char *fmt, va_list
             archive_strcat(as, s == NULL ? "(null)" : s);
             break;
         }
-        case '\0':
-            return;
-        default:
-            archive_strappend_char(as, *fmt);
-            break;
+        case '\0': return;
+        default: archive_strappend_char(as, *fmt); break;
         }
     }
 }
@@ -340,16 +378,17 @@ void archive_string_sprintf(struct archive_string *as, const char *fmt, ...) {
  * anything here. What is ours is the buffer under it. */
 struct OsrRar {
     struct archive_read a;
-    struct archive_read_filter filter;   /* the readers read a->filter->position */
+    struct archive_read_filter
+        filter; /* the readers read a->filter->position */
     struct archive_entry *entry;
 
     FILE *f;
     char *buf;
-    size_t cap;        /* bytes allocated in buf */
-    size_t start;      /* offset in buf where the live bytes begin */
-    size_t avail;      /* live bytes, from buf[start] */
-    int64_t pos;       /* file offset of buf[start] */
-    int64_t fsize;     /* the file's size, so a header cannot ask for more */
+    size_t cap;    /* bytes allocated in buf */
+    size_t start;  /* offset in buf where the live bytes begin */
+    size_t avail;  /* live bytes, from buf[start] */
+    int64_t pos;   /* file offset of buf[start] */
+    int64_t fsize; /* the file's size, so a header cannot ask for more */
     int eof;
 
     char err[512];
@@ -361,7 +400,7 @@ static struct OsrRar *self(struct archive_read *a) {
 }
 
 void archive_set_error(struct archive *a, int number, const char *fmt, ...) {
-    struct OsrRar *r = (struct OsrRar *)a;   /* struct archive is first in both */
+    struct OsrRar *r = (struct OsrRar *)a; /* struct archive is first in both */
     va_list ap;
     a->archive_error_number = number;
     va_start(ap, fmt);
@@ -370,10 +409,13 @@ void archive_set_error(struct archive *a, int number, const char *fmt, ...) {
     a->error = r->err;
 }
 
-int __archive_check_magic(struct archive *a, unsigned int magic, unsigned int state,
-                          const char *func) {
-    (void)a; (void)magic; (void)state; (void)func;
-    return ARCHIVE_OK;   /* one caller, one call order, checked by the compiler */
+int __archive_check_magic(struct archive *a, unsigned int magic,
+                          unsigned int state, const char *func) {
+    (void)a;
+    (void)magic;
+    (void)state;
+    (void)func;
+    return ARCHIVE_OK; /* one caller, one call order, checked by the compiler */
 }
 
 void __archive_reset_read_data(struct archive *a) {
@@ -383,17 +425,17 @@ void __archive_reset_read_data(struct archive *a) {
     a->read_data_remaining = 0;
 }
 
-int __archive_read_register_format(struct archive_read *a, void *format_data,
-        const char *name,
-        int (*bid)(struct archive_read *, int),
-        int (*options)(struct archive_read *, const char *, const char *),
-        int (*read_header)(struct archive_read *, struct archive_entry *),
-        int (*read_data)(struct archive_read *, const void **, size_t *, int64_t *),
-        int (*read_data_skip)(struct archive_read *),
-        int64_t (*seek_data)(struct archive_read *, int64_t, int),
-        int (*cleanup)(struct archive_read *),
-        int (*format_capabilities)(struct archive_read *),
-        int (*has_encrypted_entries)(struct archive_read *)) {
+int __archive_read_register_format(
+    struct archive_read *a, void *format_data, const char *name,
+    int (*bid)(struct archive_read *, int),
+    int (*options)(struct archive_read *, const char *, const char *),
+    int (*read_header)(struct archive_read *, struct archive_entry *),
+    int (*read_data)(struct archive_read *, const void **, size_t *, int64_t *),
+    int (*read_data_skip)(struct archive_read *),
+    int64_t (*seek_data)(struct archive_read *, int64_t, int),
+    int (*cleanup)(struct archive_read *),
+    int (*format_capabilities)(struct archive_read *),
+    int (*has_encrypted_entries)(struct archive_read *)) {
     size_t i;
     for (i = 0; i < sizeof(a->formats) / sizeof(a->formats[0]); i++) {
         if (a->formats[i].name != NULL) continue;
@@ -447,7 +489,8 @@ static int fill_to(struct OsrRar *r, size_t want) {
     return 0;
 }
 
-const void *__archive_read_ahead(struct archive_read *a, size_t min, ssize_t *avail) {
+const void *__archive_read_ahead(struct archive_read *a, size_t min,
+                                 ssize_t *avail) {
     struct OsrRar *r = self(a);
     /* `min` comes from lengths the archive declares about itself, so a
      * corrupt header can ask for 2^63 bytes. Anything past the end of the
@@ -495,7 +538,8 @@ int64_t __archive_read_consume(struct archive_read *a, int64_t request) {
     return done;
 }
 
-int64_t __archive_read_seek(struct archive_read *a, int64_t offset, int whence) {
+int64_t __archive_read_seek(struct archive_read *a, int64_t offset,
+                            int whence) {
     struct OsrRar *r = self(a);
     int64_t target;
     switch (whence) {
@@ -536,10 +580,15 @@ OsrRar *osr_rar_open(const char *path) {
 
     if (r == NULL) return NULL;
     r->f = fopen(path, "rb");
-    if (r->f == NULL) { free(r); return NULL; }
-    if (fseek(r->f, 0, SEEK_END) != 0 || (r->fsize = (int64_t)ftell(r->f)) < 0 ||
-        fseek(r->f, 0, SEEK_SET) != 0) {
-        fclose(r->f); free(r); return NULL;
+    if (r->f == NULL) {
+        free(r);
+        return NULL;
+    }
+    if (fseek(r->f, 0, SEEK_END) != 0 || (r->fsize = (int64_t)ftell(r->f)) < 0
+        || fseek(r->f, 0, SEEK_SET) != 0) {
+        fclose(r->f);
+        free(r);
+        return NULL;
     }
 
     r->a.archive.magic = ARCHIVE_READ_MAGIC;
@@ -547,25 +596,35 @@ OsrRar *osr_rar_open(const char *path) {
     r->a.filter = &r->filter;
     r->filter.archive = &r->a;
     r->entry = archive_entry_new();
-    if (r->entry == NULL) { osr_rar_close((OsrRar *)r); return NULL; }
-
-    /* Both readers register themselves, then bid on the stream; the higher
-     * bid wins, which is what libarchive's own format detection does. */
-    if (archive_read_support_format_rar(&r->a.archive) != ARCHIVE_OK ||
-        archive_read_support_format_rar5(&r->a.archive) != ARCHIVE_OK) {
+    if (r->entry == NULL) {
         osr_rar_close((OsrRar *)r);
         return NULL;
     }
-    for (i = 0; i < (int)(sizeof(r->a.formats) / sizeof(r->a.formats[0])); i++) {
+
+    /* Both readers register themselves, then bid on the stream; the higher
+     * bid wins, which is what libarchive's own format detection does. */
+    if (archive_read_support_format_rar(&r->a.archive) != ARCHIVE_OK
+        || archive_read_support_format_rar5(&r->a.archive) != ARCHIVE_OK) {
+        osr_rar_close((OsrRar *)r);
+        return NULL;
+    }
+    for (i = 0; i < (int)(sizeof(r->a.formats) / sizeof(r->a.formats[0]));
+         i++) {
         int bid;
         if (!r->a.formats[i].bid) continue;
-        r->a.format = &r->a.formats[i];        /* the bidder reads format->data */
+        r->a.format = &r->a.formats[i]; /* the bidder reads format->data */
         bid = r->a.format->bid(&r->a, best);
         __archive_read_seek(&r->a, 0, SEEK_SET);
-        if (bid > best) { best = bid; winner = &r->a.formats[i]; }
+        if (bid > best) {
+            best = bid;
+            winner = &r->a.formats[i];
+        }
     }
     r->a.format = winner;
-    if (winner == NULL) { osr_rar_close((OsrRar *)r); return NULL; }
+    if (winner == NULL) {
+        osr_rar_close((OsrRar *)r);
+        return NULL;
+    }
     return (OsrRar *)r;
 }
 
@@ -593,7 +652,8 @@ int osr_rar_next(OsrRar *r, OsrRarEntry *e) {
     case AE_IFDIR: e->kind = OSR_RAR_DIR; break;
     case AE_IFLNK: e->kind = OSR_RAR_SYMLINK; break;
     case AE_IFREG: e->kind = OSR_RAR_FILE; break;
-    default:       e->kind = r->entry->symlink != NULL ? OSR_RAR_SYMLINK : OSR_RAR_OTHER;
+    default:
+        e->kind = r->entry->symlink != NULL ? OSR_RAR_SYMLINK : OSR_RAR_OTHER;
     }
     if (e->name == NULL) {
         strcpy(r->err, "RAR member has no name");

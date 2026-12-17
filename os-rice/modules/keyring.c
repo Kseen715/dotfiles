@@ -2,11 +2,11 @@
  * the git credential helper, Nextcloud and Element all expect one; without it
  * they either nag on every start or silently store nothing.
  *
- * gnome-keyring provides the daemon, libsecret the client API, gcr the prompt UI,
- * seahorse the GUI. The PAM lines are what make the keyring unlock with your
- * login password instead of asking again — they are appended to the DM's and the
- * console's PAM stacks only if absent (idempotent, §2).
- * PAM wiring. `optional` on purpose: a broken keyring must never lock you out.
+ * gnome-keyring provides the daemon, libsecret the client API, gcr the prompt
+ * UI, seahorse the GUI. The PAM lines are what make the keyring unlock with
+ * your login password instead of asking again - they are appended to the DM's
+ * and the console's PAM stacks only if absent (idempotent, §2). PAM wiring.
+ * `optional` on purpose: a broken keyring must never lock you out.
  *
  * Was modules/keyring.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.
@@ -18,12 +18,11 @@
 #include <string.h>
 
 int osrm_keyring(void) {
-    static const char *const pkgs[] = {
-        "gnome-keyring", "libsecret", "gcr", "seahorse", NULL
-    };
-    static const char *const stacks[] = {
-        "/etc/pam.d/lightdm", "/etc/pam.d/login", "/etc/pam.d/sddm", NULL
-    };
+    static const char *const pkgs[] = { "gnome-keyring", "libsecret", "gcr",
+                                        "seahorse", NULL };
+    static const char *const stacks[] = { "/etc/pam.d/lightdm",
+                                          "/etc/pam.d/login", "/etc/pam.d/sddm",
+                                          NULL };
     static const char lines[] =
         "auth       optional  pam_gnome_keyring.so\n"
         "session    optional  pam_gnome_keyring.so auto_start\n";
@@ -44,7 +43,8 @@ int osrm_keyring(void) {
         wired = strstr(buf, "pam_gnome_keyring") != NULL;
         free(buf);
         if (wired) {
-            osr_infof("%s already wires pam_gnome_keyring - skipping", stacks[i]);
+            osr_infof("%s already wires pam_gnome_keyring - skipping",
+                      stacks[i]);
             continue;
         }
         osr_infof("adding pam_gnome_keyring to %s", stacks[i]);

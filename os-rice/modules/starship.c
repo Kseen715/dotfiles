@@ -50,7 +50,9 @@ int osrm_osrvv(void);
 
 #include <stddef.h>
 
-static int nerd_font(void *ctx) { return osr_install_nerd_font((const char *)ctx); }
+static int nerd_font(void *ctx) {
+    return osr_install_nerd_font((const char *)ctx);
+}
 
 int osrm_starship(void) {
     /* unzip and fontconfig are the Nerd Font install's own dependencies on
@@ -60,7 +62,8 @@ int osrm_starship(void) {
      * matrix job catches. On Windows the font goes through a package manager
      * that brings its own, and the map has no row for either. */
 #ifndef _WIN32
-    static const char *const pkgs[] = { "starship", "unzip", "fontconfig", NULL };
+    static const char *const pkgs[] = { "starship", "unzip", "fontconfig",
+                                        NULL };
 #else
     static const char *const pkgs[] = { "starship", NULL };
 #endif
@@ -70,19 +73,24 @@ int osrm_starship(void) {
 
     ok = osr_pkg_install_step("Installing Starship prompt", pkgs);
     ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono") && ok;
+                  (void *)"JetBrainsMono")
+         && ok;
     ok = osrm_osrvv() && ok;
 
     str_initv(&base, &dst, &pal, (Str *)NULL);
-    str_addzz(&base, osr_mod_dotfiles(), "/starship/starship.toml", (const char *)NULL);
-    str_addzz(&dst, osr_mod_home(), "/.config/starship.toml", (const char *)NULL);
+    str_addzz(&base, osr_mod_dotfiles(), "/starship/starship.toml",
+              (const char *)NULL);
+    str_addzz(&dst, osr_mod_home(), "/.config/starship.toml",
+              (const char *)NULL);
     if (file_exists(str_text(&base))) {
-        if (osr_theme_source(&pal, "starship", "starship.palette.toml", &is_temp)) {
+        if (osr_theme_source(&pal, "starship", "starship.palette.toml",
+                             &is_temp)) {
             /* One file, two owners: the prompt layout is the dotfiles' and the
              * [palettes] table is the theme's, so they are composed rather
              * than either one installed over the other. */
             ok = osr_compose_starship_config(str_text(&base), str_text(&pal),
-                                             str_text(&dst)) && ok;
+                                             str_text(&dst))
+                 && ok;
             if (is_temp) remove(str_text(&pal));
         } else {
             /* No theme palette -> install the base as-is (its default one). */

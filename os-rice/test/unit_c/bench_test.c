@@ -34,17 +34,17 @@
  * `bogo-ops-per-second-usr-sys-time` sits right next to the one we want and
  * shares a 19-character prefix with it. */
 static const char *const YAML_ONE =
-"---\n"
-"system-info:\n"
-"      stress-ng-version: 0.15.06\n"
-"      run-by: root\n"
-"metrics:\n"
-"      - stressor: cpu\n"
-"        bogo-ops: 24680\n"
-"        bogo-ops-per-second-usr-sys-time: 154.321000\n"
-"        bogo-ops-per-second-real-time: 1234.560000\n"
-"        wall-clock-time: 20.000000\n"
-"...\n";
+    "---\n"
+    "system-info:\n"
+    "      stress-ng-version: 0.15.06\n"
+    "      run-by: root\n"
+    "metrics:\n"
+    "      - stressor: cpu\n"
+    "        bogo-ops: 24680\n"
+    "        bogo-ops-per-second-usr-sys-time: 154.321000\n"
+    "        bogo-ops-per-second-real-time: 1234.560000\n"
+    "        wall-clock-time: 20.000000\n"
+    "...\n";
 
 static void test_yaml_single_stressor(void) {
     double ops = -1.0;
@@ -63,7 +63,8 @@ static void test_yaml_sums_stressors(void) {
         "      - stressor: cpu\n"
         "        bogo-ops-per-second-real-time: 500.500000\n";
     double ops = -1.0;
-    osr_t_true("multi-stressor yaml parses", bench_parse_yaml_ops(yaml, strlen(yaml), &ops));
+    osr_t_true("multi-stressor yaml parses",
+               bench_parse_yaml_ops(yaml, strlen(yaml), &ops));
     osr_t_eq_int("throughput is summed", (long)(ops * 10), 15005L);
 }
 
@@ -79,13 +80,15 @@ static void test_yaml_ignores_usr_sys_key(void) {
 
 static void test_yaml_rejects_junk(void) {
     double ops = -1.0;
-    osr_t_true("empty input yields nothing", !bench_parse_yaml_ops("", 0, &ops));
+    osr_t_true("empty input yields nothing",
+               !bench_parse_yaml_ops("", 0, &ops));
     osr_t_true("unrelated text yields nothing",
                !bench_parse_yaml_ops("hello\nworld\n", 12, &ops));
 
     /* stress-ng killed mid-write leaves the key with no value. */
     {
-        static const char *const torn = "        bogo-ops-per-second-real-time:";
+        static const char *const torn =
+            "        bogo-ops-per-second-real-time:";
         osr_t_true("a valueless key yields nothing",
                    !bench_parse_yaml_ops(torn, strlen(torn), &ops));
     }
@@ -114,8 +117,8 @@ static void test_yaml_bad_row_does_not_pollute_total(void) {
 static void test_energy_delta(void) {
     osr_t_eq_int("ordinary forward delta",
                  (long)pwr_energy_delta(1000UL, 5000UL, 100000UL), 4000L);
-    osr_t_eq_int("zero delta",
-                 (long)pwr_energy_delta(5000UL, 5000UL, 100000UL), 0L);
+    osr_t_eq_int("zero delta", (long)pwr_energy_delta(5000UL, 5000UL, 100000UL),
+                 0L);
 
     /* Wrapped, with the range the kernel gave us: 100000 -> 10 means it went
      * 100000..99999 then 0..10. */
@@ -135,12 +138,18 @@ static BenchResult sample_result(void) {
     bench_result_init(&r);
     strcpy(r.cpu_model, "AMD Ryzen 7 9800X3D 8-Core Processor");
     r.ncpu = 16;
-    r.have_single = 1; r.single_ops = 4812.0;
-    r.have_all = 1;    r.all_ops = 31240.0;
-    r.have_power = 1;  r.load_w = 88.4; r.idle_w = 21.3;
+    r.have_single = 1;
+    r.single_ops = 4812.0;
+    r.have_all = 1;
+    r.all_ops = 31240.0;
+    r.have_power = 1;
+    r.load_w = 88.4;
+    r.idle_w = 21.3;
     strcpy(r.power_detail, "RAPL package energy counter");
-    r.have_temp = 1;   r.peak_temp_c = 78.0;
-    r.have_freq = 1;   r.peak_freq_khz = 5240000L;
+    r.have_temp = 1;
+    r.peak_temp_c = 78.0;
+    r.have_freq = 1;
+    r.peak_freq_khz = 5240000L;
     r.seconds = 62.0;
     return r;
 }
@@ -151,16 +160,21 @@ static void test_report_has_the_numbers(void) {
     str_init(&out);
     bench_report(&r, &out);
 
-    osr_t_true("reports single-core", strstr(str_text(&out), "single-core") != NULL);
-    osr_t_true("reports the single-core figure", strstr(str_text(&out), "4812") != NULL);
+    osr_t_true("reports single-core",
+               strstr(str_text(&out), "single-core") != NULL);
+    osr_t_true("reports the single-core figure",
+               strstr(str_text(&out), "4812") != NULL);
     osr_t_true("reports all-core", strstr(str_text(&out), "31240") != NULL);
     osr_t_true("reports load and idle power together",
-               strstr(str_text(&out), "88.4 W under load, 21.3 W idle") != NULL);
+               strstr(str_text(&out), "88.4 W under load, 21.3 W idle")
+                   != NULL);
     /* 31240 / 88.4 = 353.4 -> 353. The number the whole exercise is about. */
     osr_t_true("reports efficiency in ops per watt",
                strstr(str_text(&out), "353 ops/s per watt") != NULL);
-    osr_t_true("reports peak temperature", strstr(str_text(&out), "78 C") != NULL);
-    osr_t_true("reports peak clock in MHz", strstr(str_text(&out), "5240 MHz") != NULL);
+    osr_t_true("reports peak temperature",
+               strstr(str_text(&out), "78 C") != NULL);
+    osr_t_true("reports peak clock in MHz",
+               strstr(str_text(&out), "5240 MHz") != NULL);
 
     str_free(&out);
 }
@@ -172,15 +186,19 @@ static void test_report_without_power_explains(void) {
     Str out;
     r.have_power = 0;
     r.load_w = 0.0;
-    strcpy(r.power_detail, "no power sensor: no RAPL, no hwmon power input, no battery");
+    strcpy(r.power_detail,
+           "no power sensor: no RAPL, no hwmon power input, no battery");
     str_init(&out);
     bench_report(&r, &out);
 
     osr_t_true("says why power is missing",
                strstr(str_text(&out), "no power sensor") != NULL);
-    osr_t_true("and prints no watt figure", strstr(str_text(&out), " W under load") == NULL);
-    osr_t_true("and no efficiency figure", strstr(str_text(&out), "per watt") == NULL);
-    osr_t_true("but still reports throughput", strstr(str_text(&out), "31240") != NULL);
+    osr_t_true("and prints no watt figure",
+               strstr(str_text(&out), " W under load") == NULL);
+    osr_t_true("and no efficiency figure",
+               strstr(str_text(&out), "per watt") == NULL);
+    osr_t_true("but still reports throughput",
+               strstr(str_text(&out), "31240") != NULL);
     str_free(&out);
 }
 
@@ -195,10 +213,14 @@ static void test_json_shape(void) {
     osr_t_true("opens an object", str_text(&out)[0] == '{');
     osr_t_true("closes it", strstr(str_text(&out), "\n}") != NULL);
     osr_t_true("carries the cpu name",
-               strstr(str_text(&out), "\"cpu\": \"AMD Ryzen 7 9800X3D") != NULL);
-    osr_t_true("carries all_ops", strstr(str_text(&out), "\"all_ops\"") != NULL);
-    osr_t_true("carries ops_per_watt", strstr(str_text(&out), "\"ops_per_watt\"") != NULL);
-    osr_t_true("names the power source", strstr(str_text(&out), "\"power_source\"") != NULL);
+               strstr(str_text(&out), "\"cpu\": \"AMD Ryzen 7 9800X3D")
+                   != NULL);
+    osr_t_true("carries all_ops",
+               strstr(str_text(&out), "\"all_ops\"") != NULL);
+    osr_t_true("carries ops_per_watt",
+               strstr(str_text(&out), "\"ops_per_watt\"") != NULL);
+    osr_t_true("names the power source",
+               strstr(str_text(&out), "\"power_source\"") != NULL);
     /* No trailing comma before the close, or it is not JSON at all. */
     osr_t_true("no dangling comma", strstr(str_text(&out), ",\n}") == NULL);
 
@@ -246,7 +268,8 @@ static void test_pwr_detect_always_explains(void) {
     if (!found) {
         osr_t_eq_int("no source means PWR_NONE", m.source, PWR_NONE);
     } else {
-        osr_t_true("a found source names a file it can read", m.path[0] != '\0');
+        osr_t_true("a found source names a file it can read",
+                   m.path[0] != '\0');
     }
     osr_t_eq_str("source names are stable", pwr_source_name(PWR_RAPL), "rapl");
     osr_t_eq_str("...for every source", pwr_source_name(PWR_NONE), "none");
@@ -292,7 +315,8 @@ static void test_cpu_name_squeeze(void) {
     osr_t_eq_str("a name with no runs is untouched",
                  squeezed(&t, "AMD Ryzen 7 5800X 8-Core Processor"),
                  "AMD Ryzen 7 5800X 8-Core Processor");
-    osr_t_eq_str("all-whitespace squeezes to nothing", squeezed(&t, " \t  "), "");
+    osr_t_eq_str("all-whitespace squeezes to nothing", squeezed(&t, " \t  "),
+                 "");
     osr_t_eq_str("so does empty", squeezed(&t, ""), "");
 
     str_free(&t);
@@ -333,8 +357,10 @@ static void fx_write(const char *rel, const char *value, int mode) {
 
 static void fx_reset(void) {
     char cmd[700];
-    sprintf(cmd, "rm -rf %s && mkdir -p %s/powercap %s/hwmon %s/thermal %s/module %s/ps",
-            fx_root, fx_root, fx_root, fx_root, fx_root, fx_root);
+    sprintf(
+        cmd,
+        "rm -rf %s && mkdir -p %s/powercap %s/hwmon %s/thermal %s/module %s/ps",
+        fx_root, fx_root, fx_root, fx_root, fx_root, fx_root);
     if (system(cmd) != 0) return;
 }
 
@@ -357,16 +383,22 @@ static int fx_battery(PwrMeter *m) {
 
 static void fx_use(void) {
     char p[640];
-    sprintf(p, "%s/powercap/", fx_root); setenv("OSR_POWERCAP", p, 1);
-    sprintf(p, "%s/hwmon/", fx_root);    setenv("OSR_HWMON", p, 1);
-    sprintf(p, "%s/thermal/", fx_root);  setenv("OSR_THERMAL", p, 1);
+    sprintf(p, "%s/powercap/", fx_root);
+    setenv("OSR_POWERCAP", p, 1);
+    sprintf(p, "%s/hwmon/", fx_root);
+    setenv("OSR_HWMON", p, 1);
+    sprintf(p, "%s/thermal/", fx_root);
+    setenv("OSR_THERMAL", p, 1);
     /* Bare metal unless a case says otherwise. The suite itself may well be
      * running under WSL, which would otherwise change what the detector says
      * about a fixture that has nothing to do with WSL. */
-    sprintf(p, "%s/osrelease", fx_root); setenv("OSR_OSRELEASE", p, 1);
+    sprintf(p, "%s/osrelease", fx_root);
+    setenv("OSR_OSRELEASE", p, 1);
     fx_write("osrelease", "6.12.0-generic", 0644);
-    sprintf(p, "%s/module/", fx_root); setenv("OSR_SYSMODULE", p, 1);
-    sprintf(p, "%s/ps/", fx_root);     setenv("OSR_POWER_SUPPLY", p, 1);
+    sprintf(p, "%s/module/", fx_root);
+    setenv("OSR_SYSMODULE", p, 1);
+    sprintf(p, "%s/ps/", fx_root);
+    setenv("OSR_POWER_SUPPLY", p, 1);
 }
 
 /* fx_be_wsl -- the same fixture, on a Hyper-V guest. */
@@ -425,7 +457,8 @@ static void test_loaded_driver_and_empty_tree_means_no_rapl(void) {
     fx_use();
     fx_mkdir("module/intel_rapl_msr");
 
-    osr_t_true("an empty tree with the driver loaded finds no source", !fx_rapl(&m));
+    osr_t_true("an empty tree with the driver loaded finds no source",
+               !fx_rapl(&m));
     osr_t_true("...and does not repeat the modprobe advice",
                strstr(m.detail, "not loaded") == NULL);
     osr_t_true("...saying the CPU has no RAPL instead",
@@ -459,13 +492,14 @@ static void test_battery_current_times_voltage(void) {
     fx_use();
     fx_mkdir("ps/BAT0");
     fx_write("ps/BAT0/status", "Discharging", 0644);
-    fx_write("ps/BAT0/current_now", "1850000", 0644);   /* 1.85 A */
-    fx_write("ps/BAT0/voltage_now", "11100000", 0644);  /* 11.1 V */
+    fx_write("ps/BAT0/current_now", "1850000", 0644);  /* 1.85 A */
+    fx_write("ps/BAT0/voltage_now", "11100000", 0644); /* 11.1 V */
 
     osr_t_true("a discharging battery with no power_now is still a source",
                fx_battery(&m));
     osr_t_eq_int("...as battery", (long)m.source, (long)PWR_BATTERY);
-    osr_t_true("...flagged as whole-system", strstr(m.detail, "whole system") != NULL);
+    osr_t_true("...flagged as whole-system",
+               strstr(m.detail, "whole system") != NULL);
 
     pwr_begin(&m);
     pwr_sample(&m);
@@ -485,7 +519,7 @@ static void test_battery_prefers_power_now(void) {
     fx_use();
     fx_mkdir("ps/BAT0");
     fx_write("ps/BAT0/status", "Discharging", 0644);
-    fx_write("ps/BAT0/power_now", "15000000", 0644);    /* 15 W */
+    fx_write("ps/BAT0/power_now", "15000000", 0644); /* 15 W */
     fx_write("ps/BAT0/current_now", "1850000", 0644);
     fx_write("ps/BAT0/voltage_now", "11100000", 0644);
 
@@ -514,7 +548,8 @@ static void test_package_beats_its_children(void) {
     osr_t_eq_int("...as RAPL", (long)m.source, (long)PWR_RAPL);
     osr_t_true("...reading the package, not the core child",
                strstr(m.path, "intel-rapl:0/energy_uj") != NULL);
-    osr_t_eq_int("...with the wrap point read", (long)(m.max_range_uj / 1000000UL), 262143L);
+    osr_t_eq_int("...with the wrap point read",
+                 (long)(m.max_range_uj / 1000000UL), 262143L);
 }
 
 /* Intel laptops since Skylake often publish psys and no package domain. Wider
@@ -546,7 +581,8 @@ static void test_package_wins_over_psys(void) {
     fx_write("powercap/intel-rapl:0/energy_uj", "123456789", 0644);
 
     osr_t_true("both present, one is chosen", pwr_detect(&m));
-    osr_t_true("...and it is the package", strstr(m.path, "intel-rapl:0/") != NULL);
+    osr_t_true("...and it is the package",
+               strstr(m.path, "intel-rapl:0/") != NULL);
 }
 
 /* 0400 since CVE-2020-8694. The fix is `sudo`, and the message has to say it.
@@ -582,12 +618,14 @@ static void test_hwmon_average_is_accepted(void) {
 
     osr_t_true("power1_average counts as a sensor", pwr_detect(&m));
     osr_t_eq_int("...as hwmon", (long)m.source, (long)PWR_HWMON);
-    osr_t_true("...and the driver is named", strstr(m.detail, "nct6687") != NULL);
+    osr_t_true("...and the driver is named",
+               strstr(m.detail, "nct6687") != NULL);
 }
 
 /* On a big Intel part temp1..tempN are the cores and the package is somewhere
  * further along. Picking temp1 reports one core, which runs cooler than the
- * package under a single-threaded load -- the exact phase this benchmark has. */
+ * package under a single-threaded load -- the exact phase this benchmark has.
+ */
 static void test_temp_prefers_the_labelled_package(void) {
     char out[BENCH_PATH_MAX];
     fx_reset();
@@ -600,7 +638,8 @@ static void test_temp_prefers_the_labelled_package(void) {
     fx_write("hwmon/hwmon2/temp5_input", "67000", 0644);
 
     out[0] = '\0';
-    osr_t_true("a labelled hwmon temperature is found", find_cpu_temp(out, sizeof(out)));
+    osr_t_true("a labelled hwmon temperature is found",
+               find_cpu_temp(out, sizeof(out)));
     osr_t_true("...and it is the package, not core 0",
                strstr(out, "temp5_input") != NULL);
 }
@@ -627,7 +666,8 @@ static void test_temp_falls_back_to_thermal_zones(void) {
 
 static void run_detection_tests(void) {
     const char *tmp = getenv("TMPDIR");
-    sprintf(fx_root, "%s/osr-bench-fx-%ld", tmp != NULL ? tmp : "/tmp", (long)getpid());
+    sprintf(fx_root, "%s/osr-bench-fx-%ld", tmp != NULL ? tmp : "/tmp",
+            (long)getpid());
 
     test_empty_powercap_names_the_driver();
     test_empty_powercap_under_wsl_does_not();
@@ -661,7 +701,6 @@ int main(void) {
     OSR_T_INIT();
 
     run_detection_tests();
-
 
     test_cpu_name_squeeze();
 

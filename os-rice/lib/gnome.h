@@ -9,7 +9,8 @@
  * gsettings. Two steps, always in this order:
  *
  *   1. osr_gnome_free_binding("<Super>r")
- *   2. osr_gnome_keybind("wofi", "Application Launcher", "<Super>r", "sh -c '...'")
+ *   2. osr_gnome_keybind("wofi", "Application Launcher", "<Super>r", "sh -c
+ * '...'")
  *
  * Everything here is idempotent and safe to re-run.
  *

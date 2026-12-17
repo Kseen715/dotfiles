@@ -26,7 +26,8 @@
 static OsrSandbox sb;
 
 #define MK "org.gnome.settings-daemon.plugins.media-keys"
-#define MK_PATH "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
+#define MK_PATH \
+    "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 #define MK_CHILD MK ".custom-keybinding:"
 
 /* gs -- the settings database as it stands, one `schema key value` per line. */
@@ -35,7 +36,10 @@ static const char *gs(void) {
     static int ready = 0;
     HStr path;
     char *raw;
-    if (!ready) { hs_init(&held); ready = 1; }
+    if (!ready) {
+        hs_init(&held);
+        ready = 1;
+    }
     hs_init(&path);
     hs_path(&path, hs_text(&sb.root), "gsettings.db");
     raw = h_slurp(hs_text(&path));
@@ -119,7 +123,8 @@ int main(void) {
      * that schema+key, so the database behaves like a real one: writing the
      * same key twice leaves one value, and the line count is a real answer to
      * "did the rerun add anything". */
-    osr_sb_stub_body(&sb, "gsettings",
+    osr_sb_stub_body(
+        &sb, "gsettings",
         "case \"$1\" in\n"
         "  get) sed -n \"s|^$2 $3 ||p\" \"$GSDB\" ;;\n"
         "  set) grep -v \"^$2 $3 \" \"$GSDB\" >\"$GSDB.tmp\" 2>/dev/null || true\n"
@@ -134,16 +139,18 @@ int main(void) {
     /* Package tooling: apt-get logs, dpkg says nothing is installed so the
      * install path is exercised rather than skipped. */
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
-    osr_sb_stub_body(&sb, "dnf", "printf 'dnf %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "dnf",
+                     "printf 'dnf %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     /* go is present, so the cliphist module neither installs a toolchain nor
      * takes its self-heal path: what is under test here is the GNOME wiring,
      * not the Go build. There is deliberately no curl or wget in the sandbox
      * PATH either, so the /usr/local/bin shim fetch degrades to a warning
      * rather than reaching the network. */
-    osr_sb_stub_body(&sb, "go", "printf 'go %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "go",
+                     "printf 'go %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
 
     /* ================================================================
      * 1. gnome-overview -- the Super key itself
@@ -155,13 +162,15 @@ int main(void) {
     fresh();
     on_desktop("i3", "i3");
     run_module("gnome-overview");
-    db_empty("gnome-overview: nothing is written on a session that is not GNOME");
+    db_empty(
+        "gnome-overview: nothing is written on a session that is not GNOME");
 
     fresh();
     on_desktop("ubuntu:GNOME", "gnome");
-    preset("org.gnome.mutter overlay-key Super_L");   /* the stock value */
+    preset("org.gnome.mutter overlay-key Super_L"); /* the stock value */
     run_module("gnome-overview");
-    db_holds("org.gnome.mutter overlay-key \n",
+    db_holds(
+        "org.gnome.mutter overlay-key \n",
         "gnome-overview: overlay-key is set to the EMPTY string, so a bare "
         "Super tap watches nothing and the chords below are reachable");
 
@@ -169,7 +178,7 @@ int main(void) {
         int before = db_lines();
         run_module("gnome-overview");
         osr_assert_true(db_lines() == before,
-            "gnome-overview: a rerun writes no second value (SS2)");
+                        "gnome-overview: a rerun writes no second value (SS2)");
     }
 
     /* ================================================================
@@ -183,30 +192,33 @@ int main(void) {
 
     fresh();
     on_desktop("ubuntu:GNOME", "gnome");
-    preset(XKB "@as []");                                /* the stock value */
+    preset(XKB "@as []"); /* the stock value */
     run_module("gnome-layout");
-    db_holds(XKB "['grp:alt_shift_toggle']\n",
+    db_holds(
+        XKB "['grp:alt_shift_toggle']\n",
         "gnome-layout: an empty option list gets the Alt+Shift toggle alone, "
         "not appended after the '@as []' spelling");
     {
         int before = db_lines();
         run_module("gnome-layout");
         db_holds(XKB "['grp:alt_shift_toggle']\n",
-            "gnome-layout: a rerun leaves the value as it is");
+                 "gnome-layout: a rerun leaves the value as it is");
         osr_assert_true(db_lines() == before,
-            "gnome-layout: a rerun writes no second value (SS2)");
+                        "gnome-layout: a rerun writes no second value (SS2)");
     }
 
     fresh();
     preset(XKB "['compose:ralt']");
     run_module("gnome-layout");
-    db_holds(XKB "['compose:ralt', 'grp:alt_shift_toggle']\n",
+    db_holds(
+        XKB "['compose:ralt', 'grp:alt_shift_toggle']\n",
         "gnome-layout: an option the user set is kept, the toggle appended");
 
     fresh();
     preset(XKB "['grp:caps_toggle']");
     run_module("gnome-layout");
-    db_holds(XKB "['grp:caps_toggle']\n",
+    db_holds(
+        XKB "['grp:caps_toggle']\n",
         "gnome-layout: a layout toggle the user already chose is left alone");
 #undef XKB
 
@@ -218,11 +230,13 @@ int main(void) {
     osr_sb_env(&sb, "OSR_THEME", "");
     osr_sb_env(&sb, "OSR_THEME_DIR", "");
     run_module("wofi");
-    osr_assert_log(&sb, "apt-get install",
+    osr_assert_log(
+        &sb, "apt-get install",
         "wofi: the package is installed regardless of session -- it is a "
         "launcher, not a GNOME extension");
     db_empty("wofi: no shortcut is registered off GNOME");
-    osr_assert_absent(&sb, "home/.config/wofi/style.css",
+    osr_assert_absent(
+        &sb, "home/.config/wofi/style.css",
         "wofi: no theme layer is applied when no theme is resolved");
 
     fresh();
@@ -232,22 +246,24 @@ int main(void) {
     osr_sb_env(&sb, "OSR_THEME_DIR", hs_text(&p));
     run_module("wofi");
     db_holds(MK " custom-keybindings ['" MK_PATH "wofi/']",
-        "wofi: the shortcut path is registered in the shared list");
-    db_holds(MK_CHILD MK_PATH "wofi/ name Application Launcher",
+             "wofi: the shortcut path is registered in the shared list");
+    db_holds(
+        MK_CHILD MK_PATH "wofi/ name Application Launcher",
         "wofi: the shortcut is named, so it is identifiable in GNOME Settings");
     db_holds(MK_CHILD MK_PATH "wofi/ binding <Super>r",
-        "wofi: the chord is Super+R -- the Windows Run key");
+             "wofi: the chord is Super+R -- the Windows Run key");
     db_holds(MK_CHILD MK_PATH "wofi/ command",
-        "wofi: a command is registered for it");
+             "wofi: a command is registered for it");
     osr_assert_true(strstr(gs(), "home/.config/wofi/style.css") == NULL,
-        "wofi: the stylesheet is a file, not a setting");
+                    "wofi: the stylesheet is a file, not a setting");
     {
         char *css;
         HStr cssp;
         hs_init(&cssp);
         hs_path(&cssp, hs_text(&sb.root), "home/.config/wofi/style.css");
         css = h_slurp(hs_text(&cssp));
-        osr_assert_true(css[0] != '\0',
+        osr_assert_true(
+            css[0] != '\0',
             "wofi: the theme-owned stylesheet is applied when a theme resolves");
         free(css);
         hs_free(&cssp);
@@ -257,7 +273,7 @@ int main(void) {
         int before = db_lines();
         run_module("wofi");
         osr_assert_true(db_lines() == before,
-            "wofi: a rerun registers nothing a second time (SS2)");
+                        "wofi: a rerun registers nothing a second time (SS2)");
     }
 
     /* Somebody else's shortcut is already in the list. This is the assertion
@@ -268,10 +284,11 @@ int main(void) {
     preset(MK " custom-keybindings ['" MK_PATH "cliphist/']");
     preset(MK_CHILD MK_PATH "cliphist/ binding <Super>v");
     run_module("wofi");
-    db_holds(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH "wofi/']",
+    db_holds(
+        MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH "wofi/']",
         "wofi: its path is APPENDED and the cliphist entry survives (SS5)");
     db_holds(MK_CHILD MK_PATH "cliphist/ binding <Super>v",
-        "wofi: the other shortcut's own binding is not disturbed");
+             "wofi: the other shortcut's own binding is not disturbed");
 
     /* The collision. GNOME Shell binds Super+R to the screen recorder, and a
      * custom shortcut on a taken chord simply never fires -- so the built-in
@@ -282,11 +299,14 @@ int main(void) {
     preset("org.gnome.shell.keybindings show-screen-recording-ui ['<Super>r']");
     preset("org.gnome.desktop.wm.keybindings begin-resize ['<Shift><Super>r']");
     run_module("wofi");
-    db_holds("org.gnome.shell.keybindings show-screen-recording-ui []",
+    db_holds(
+        "org.gnome.shell.keybindings show-screen-recording-ui []",
         "wofi: Super+R is taken away from the Shell built-in that held it");
-    db_holds("org.gnome.desktop.wm.keybindings begin-resize ['<Shift><Super>r']",
+    db_holds(
+        "org.gnome.desktop.wm.keybindings begin-resize ['<Shift><Super>r']",
         "wofi: Shift+Super+R is a different chord and stays bound");
-    db_holds(MK_CHILD MK_PATH "wofi/ binding <Super>r",
+    db_holds(
+        MK_CHILD MK_PATH "wofi/ binding <Super>r",
         "wofi: and the shortcut is registered after the unbind, not before");
 
     /* ================================================================
@@ -304,9 +324,10 @@ int main(void) {
     osr_sb_env(&sb, "OSR_THEME_DIR", "");
     run_module("fuzzel");
     osr_assert_log(&sb, "apt-get install",
-        "fuzzel: the package is installed regardless of session");
+                   "fuzzel: the package is installed regardless of session");
     db_empty("fuzzel: no shortcut is registered off GNOME");
-    osr_assert_absent(&sb, "home/.config/fuzzel/fuzzel.ini",
+    osr_assert_absent(
+        &sb, "home/.config/fuzzel/fuzzel.ini",
         "fuzzel: no theme layer is applied when no theme is resolved");
 
     fresh();
@@ -316,10 +337,12 @@ int main(void) {
     osr_sb_env(&sb, "OSR_THEME_DIR", hs_text(&p));
     preset("org.gnome.shell.keybindings show-screen-recording-ui ['<Super>r']");
     run_module("fuzzel");
-    osr_assert_true(strstr(gs(), "custom-keybindings") == NULL,
+    osr_assert_true(
+        strstr(gs(), "custom-keybindings") == NULL,
         "fuzzel: it registers NO custom shortcut under GNOME - Super+R "
         "stays wofi's, because fuzzel cannot open on mutter");
-    db_holds("org.gnome.shell.keybindings show-screen-recording-ui ['<Super>r']",
+    db_holds(
+        "org.gnome.shell.keybindings show-screen-recording-ui ['<Super>r']",
         "fuzzel: and it does not free the chord either, having no use for it");
     {
         char *ini;
@@ -327,10 +350,12 @@ int main(void) {
         hs_init(&inip);
         hs_path(&inip, hs_text(&sb.root), "home/.config/fuzzel/fuzzel.ini");
         ini = h_slurp(hs_text(&inip));
-        osr_assert_true(strstr(ini, "background=181818ff") != NULL,
+        osr_assert_true(
+            strstr(ini, "background=181818ff") != NULL,
             "fuzzel: the config carries the theme palette as fuzzel's RGBA, "
             "hash stripped by the _rgb placeholder");
-        osr_assert_true(strstr(ini, "{{") == NULL,
+        osr_assert_true(
+            strstr(ini, "{{") == NULL,
             "fuzzel: and every placeholder in it is one this theme defines");
         free(ini);
         hs_free(&inip);
@@ -351,7 +376,7 @@ int main(void) {
     osr_sb_env(&sb, "OSR_THEME_DIR", "");
     run_module("rofi");
     osr_assert_log(&sb, "apt-get install",
-        "rofi: the package is installed regardless of session");
+                   "rofi: the package is installed regardless of session");
     db_empty("rofi: no shortcut is registered off GNOME");
 
     /* The handoff. wofi holds Super+R and an unrelated shortcut holds its own
@@ -360,20 +385,25 @@ int main(void) {
      * next module to register that id. */
     fresh();
     on_desktop("ubuntu:GNOME", "gnome");
-    preset(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH "wofi/']");
+    preset(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH
+              "wofi/']");
     preset(MK_CHILD MK_PATH "wofi/ binding <Super>r");
-    preset(MK_CHILD MK_PATH "wofi/ command sh -c 'pkill wofi || wofi --show drun'");
+    preset(MK_CHILD MK_PATH
+           "wofi/ command sh -c 'pkill wofi || wofi --show drun'");
     preset(MK_CHILD MK_PATH "cliphist/ binding <Super>v");
     run_module("rofi");
-    db_holds(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH "rofi/']",
-        "rofi: wofi's path is dropped from the list and rofi's appended");
-    osr_assert_true(strstr(gs(), MK_PATH "wofi/ ") == NULL,
+    db_holds(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH
+                "rofi/']",
+             "rofi: wofi's path is dropped from the list and rofi's appended");
+    osr_assert_true(
+        strstr(gs(), MK_PATH "wofi/ ") == NULL,
         "rofi: and wofi's child keys are reset, leaving no orphan behind");
     db_holds(MK_CHILD MK_PATH "cliphist/ binding <Super>v",
-        "rofi: the unrelated shortcut is untouched");
+             "rofi: the unrelated shortcut is untouched");
     db_holds(MK_CHILD MK_PATH "rofi/ binding <Super>r",
-        "rofi: rofi now holds Super+R");
-    db_holds("env -u WAYLAND_DISPLAY rofi -normal-window -show drun",
+             "rofi: rofi now holds Super+R");
+    db_holds(
+        "env -u WAYLAND_DISPLAY rofi -normal-window -show drun",
         "rofi: the command unsets WAYLAND_DISPLAY - rofi's Wayland backend "
         "needs wlr-layer-shell, which mutter does not implement, so the "
         "chord has to take the XWayland path - and -normal-window, because "
@@ -383,16 +413,18 @@ int main(void) {
     /* And back. Installing wofi afterwards reclaims the chord the same way,
      * so the rule is symmetric rather than rofi winning permanently. */
     run_module("wofi");
-    db_holds(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH "wofi/']",
-        "wofi: reinstalling it takes Super+R back off rofi");
+    db_holds(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH
+                "wofi/']",
+             "wofi: reinstalling it takes Super+R back off rofi");
     osr_assert_true(strstr(gs(), MK_PATH "rofi/ ") == NULL,
-        "wofi: and rofi's entry is removed, never left to collide");
+                    "wofi: and rofi's entry is removed, never left to collide");
 
     /* A rerun of the winner is a no-op: nothing to remove, nothing to add. */
     {
         int before = db_lines();
         run_module("wofi");
-        osr_assert_true(db_lines() == before,
+        osr_assert_true(
+            db_lines() == before,
             "wofi: a second run adds no line - already-owned is not re-added");
     }
 
@@ -403,11 +435,12 @@ int main(void) {
     osr_sb_env(&sb, "OSR_DISTRO", "fedora");
     osr_sb_env(&sb, "OSR_ID_LIKE", "");
     osr_sb_stub_body(&sb, "rpm",
-        "printf 'rpm %s\n' \"$*\" >>\"$LOG\"\nexit 1\n");
+                     "printf 'rpm %s\n' \"$*\" >>\"$LOG\"\nexit 1\n");
     fresh();
     on_desktop("i3", "i3");
     run_module("cliphist");
-    osr_assert_log(&sb, "dnf install",
+    osr_assert_log(
+        &sb, "dnf install",
         "cliphist: the packages are installed regardless of session");
     db_empty("cliphist: no shortcut is registered off GNOME");
     osr_assert_true(
@@ -427,27 +460,31 @@ int main(void) {
         /* GNOME has no `exec-once`, so the watcher that feeds the history has
          * to be an autostart entry -- without it every shortcut below opens an
          * empty list. */
-        osr_assert_true(strstr(desk, "Cliphist Store") != NULL,
+        osr_assert_true(
+            strstr(desk, "Cliphist Store") != NULL,
             "cliphist: a GNOME autostart entry is written for the store watcher");
-        osr_assert_true(strstr(desk, "cliphist store") != NULL,
+        osr_assert_true(
+            strstr(desk, "cliphist store") != NULL,
             "cliphist: and it runs the watcher that actually fills the history");
-        osr_assert_true(strstr(desk, "NoDisplay=true") != NULL,
+        osr_assert_true(
+            strstr(desk, "NoDisplay=true") != NULL,
             "cliphist: the entry is hidden -- it is a daemon, not something the "
             "user should find in their applications list");
         free(desk);
         hs_free(&dp);
     }
-    db_holds(MK_PATH "cliphist/",
-        "cliphist: the shortcut path is registered");
+    db_holds(MK_PATH "cliphist/", "cliphist: the shortcut path is registered");
     db_holds(MK_CHILD MK_PATH "cliphist/ name Clipboard History",
-        "cliphist: the shortcut is named");
-    db_holds(MK_CHILD MK_PATH "cliphist/ binding <Super>v",
+             "cliphist: the shortcut is named");
+    db_holds(
+        MK_CHILD MK_PATH "cliphist/ binding <Super>v",
         "cliphist: the chord is Super+V -- the Windows clipboard-history key");
 
     {
         int before = db_lines();
         run_module("cliphist");
-        osr_assert_true(db_lines() == before,
+        osr_assert_true(
+            db_lines() == before,
             "cliphist: a rerun registers nothing a second time (SS2)");
     }
 
@@ -457,15 +494,17 @@ int main(void) {
     preset("org.gnome.shell.keybindings toggle-message-tray ['<Super>v']");
     run_module("cliphist");
     db_holds("org.gnome.shell.keybindings toggle-message-tray []",
-        "cliphist: Super+V is taken away from the message tray first");
+             "cliphist: Super+V is taken away from the message tray first");
     db_holds(MK_CHILD MK_PATH "cliphist/ binding <Super>v",
-        "cliphist: and the clipboard shortcut takes the freed chord");
+             "cliphist: and the clipboard shortcut takes the freed chord");
 
     fresh();
     on_desktop("ubuntu:GNOME", "gnome");
     preset(MK " custom-keybindings ['" MK_PATH "custom0/']");
     run_module("cliphist");
-    db_holds(MK " custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH "cliphist/']",
+    db_holds(
+        MK " custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH
+           "cliphist/']",
         "cliphist: a shortcut somebody else registered is preserved (SS5)");
 
     /* ================================================================
@@ -483,21 +522,24 @@ int main(void) {
     on_desktop("i3", "i3");
     run_module("gnome-panel");
     db_empty("gnome-panel: no interface key is written off GNOME");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "Astra Monitor") == NULL,
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "Astra Monitor") == NULL,
         "gnome-panel: no extension is even attempted off GNOME -- there is no "
         "Shell there to load one");
 
     fresh();
     on_desktop("ubuntu:GNOME", "gnome");
     run_module("gnome-panel");
-    db_holds("org.gnome.desktop.interface clock-show-seconds true",
+    db_holds(
+        "org.gnome.desktop.interface clock-show-seconds true",
         "gnome-panel: the clock shows seconds -- the reason to watch a bar "
         "clock rather than ask the system");
     db_holds("org.gnome.desktop.interface clock-show-weekday true",
-        "gnome-panel: and the weekday");
+             "gnome-panel: and the weekday");
     db_holds("org.gnome.desktop.interface clock-show-date true",
-        "gnome-panel: and the date");
-    osr_assert_log(&sb, "apt-get install",
+             "gnome-panel: and the date");
+    osr_assert_log(
+        &sb, "apt-get install",
         "gnome-panel: lm_sensors/libgtop are installed -- without them the "
         "temperature and per-process modules have nothing to read");
     osr_assert_true(
@@ -509,7 +551,7 @@ int main(void) {
         int before = db_lines();
         run_module("gnome-panel");
         osr_assert_true(db_lines() == before,
-            "gnome-panel: a rerun writes no second value (SS2)");
+                        "gnome-panel: a rerun writes no second value (SS2)");
     }
 
     hs_free(&p);

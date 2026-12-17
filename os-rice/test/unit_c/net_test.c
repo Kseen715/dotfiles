@@ -62,8 +62,11 @@ static void curl_stub(const char *extra) {
 static int longest_line(const char *text) {
     int best = 0, cur = 0;
     for (; *text != '\0'; text++) {
-        if (*text == '\n') { if (cur > best) best = cur; cur = 0; }
-        else cur++;
+        if (*text == '\n') {
+            if (cur > best) best = cur;
+            cur = 0;
+        } else
+            cur++;
     }
     if (cur > best) best = cur;
     return best;
@@ -107,13 +110,15 @@ int main(void) {
 
     osr_sb_rm(&sb, "bin/wget");
     osr_sb_stub_body(&sb, "busybox",
-        "printf 'busybox %s\\n' \"$*\" >>\"$LOG\"\n"
-        "[ \"$1\" = wget ] || exit 1\nexit 0\n");
-    backend_is("busybox-wget\n", "a busybox carrying the wget applet is the last resort");
+                     "printf 'busybox %s\\n' \"$*\" >>\"$LOG\"\n"
+                     "[ \"$1\" = wget ] || exit 1\nexit 0\n");
+    backend_is("busybox-wget\n",
+               "a busybox carrying the wget applet is the last resort");
 
     /* A busybox is not a downloader just by being present -- the build may
      * have been compiled without the applet, and finding that out at fetch
-     * time rather than at probe time is a failure in the middle of an install. */
+     * time rather than at probe time is a failure in the middle of an install.
+     */
     osr_sb_stub_body(&sb, "busybox", "exit 1\n");
     backend_is("\n", "a busybox WITHOUT the wget applet is not a downloader");
     osr_sb_rm(&sb, "bin/busybox");
@@ -123,29 +128,31 @@ int main(void) {
      * ================================================================ */
     curl_stub("printf 'PAYLOAD\\n'\n");
     net1("fetch", "https://example.invalid/x");
-    osr_assert_log_is(&sb,
-        "curl -fsSL https://example.invalid/x\n",
+    osr_assert_log_is(
+        &sb, "curl -fsSL https://example.invalid/x\n",
         "fetch: -f fails on a 404 instead of saving the error page, -L follows "
         "the redirect, -sS stays quiet but still reports a real error");
-    osr_assert_out_is(&sb, "PAYLOAD\n", "fetch: the body reaches stdout unaltered");
+    osr_assert_out_is(&sb, "PAYLOAD\n",
+                      "fetch: the body reaches stdout unaltered");
 
     /* A download below the progress threshold takes the silent path: one
      * curl -o and not a word. */
     osr_sb_env(&sb, "OSR_PROGRESS_MIN_BYTES", "1048576");
-    curl_stub(
-        "_next=; _dest=\n"
-        "for a in \"$@\"; do\n"
-        "  [ \"$_next\" = dest ] && { _dest=$a; _next=; }\n"
-        "  [ \"$a\" = \"-o\" ] && _next=dest\n"
-        "done\n"
-        "[ -n \"$_dest\" ] && printf 'PAYLOAD\\n' >\"$_dest\"\n"
-        "exit 0\n");
+    curl_stub("_next=; _dest=\n"
+              "for a in \"$@\"; do\n"
+              "  [ \"$_next\" = dest ] && { _dest=$a; _next=; }\n"
+              "  [ \"$a\" = \"-o\" ] && _next=dest\n"
+              "done\n"
+              "[ -n \"$_dest\" ] && printf 'PAYLOAD\\n' >\"$_dest\"\n"
+              "exit 0\n");
     hs_path(&dest, hs_text(&sb.root), "small.tar");
-    net2("download", "https://example.invalid/small.tar", hs_text(&dest), "1024");
-    osr_assert_log_is(&sb,
-        "curl -fsSL -o ROOT/small.tar https://example.invalid/small.tar\n",
+    net2("download", "https://example.invalid/small.tar", hs_text(&dest),
+         "1024");
+    osr_assert_log_is(
+        &sb, "curl -fsSL -o ROOT/small.tar https://example.invalid/small.tar\n",
         "download: one curl -o, and no HEAD probe when the caller gave a size");
-    osr_assert_silent(&sb, "download: a file under the threshold prints nothing");
+    osr_assert_silent(&sb,
+                      "download: a file under the threshold prints nothing");
 
     /* ================================================================
      * 3. The progress readout
@@ -170,27 +177,34 @@ int main(void) {
     net2("download", "https://example.invalid/big-release-archive.tar.gz",
          hs_text(&dest), "4194304");
     osr_assert_out(&sb, "big-release-archive.tar.gz",
-        "progress: every line names the file being fetched");
-    osr_assert_out(&sb, "MiB / 4 MiB",
+                   "progress: every line names the file being fetched");
+    osr_assert_out(
+        &sb, "MiB / 4 MiB",
         "progress: the readout gives the current size AND the total");
-    osr_assert_out(&sb, "MiB (100%)",
+    osr_assert_out(
+        &sb, "MiB (100%)",
         "progress: the finished size is reported, so a done download says so");
-    osr_assert_true(strchr(osr_sb_capture(&sb), '\r') == NULL,
+    osr_assert_true(
+        strchr(osr_sb_capture(&sb), '\r') == NULL,
         "progress: the lines are newline-terminated, never \\r-redrawn -- a "
         "module's stdout is a log file, not a terminal");
     osr_assert_true(count_lines(osr_sb_capture(&sb)) >= 1,
-        "progress: the readout arrives as whole lines");
+                    "progress: the readout arrives as whole lines");
 
     /* On a narrow terminal something has to give, and it is the NAME: the
      * numbers are the reason the line exists. */
     osr_sb_env(&sb, "COLUMNS", "40");
     hs_path(&dest, hs_text(&sb.root), "long.tar");
-    net2("download",
-         "https://example.invalid/a-very-long-release-asset-name-that-will-not-fit.tar.gz",
-         hs_text(&dest), "4194304");
-    osr_assert_out(&sb, "...", "progress: an over-long name is cropped with a marker");
-    osr_assert_out(&sb, "MiB / 4 MiB", "progress: the byte counts survive the crop");
-    osr_assert_true(longest_line(osr_sb_capture(&sb)) <= 40,
+    net2(
+        "download",
+        "https://example.invalid/a-very-long-release-asset-name-that-will-not-fit.tar.gz",
+        hs_text(&dest), "4194304");
+    osr_assert_out(&sb, "...",
+                   "progress: an over-long name is cropped with a marker");
+    osr_assert_out(&sb, "MiB / 4 MiB",
+                   "progress: the byte counts survive the crop");
+    osr_assert_true(
+        longest_line(osr_sb_capture(&sb)) <= 40,
         "progress: no line overflows the terminal it was measured against");
     osr_sb_env(&sb, "COLUMNS", "80");
 
@@ -198,9 +212,10 @@ int main(void) {
      * or a builder unpacks a file that was never written. */
     curl_stub("exit 22\n");
     hs_path(&dest, hs_text(&sb.root), "gone.tar");
-    osr_assert_rc(net2("download", "https://example.invalid/gone.tar",
-                       hs_text(&dest), "4194304"), 1,
-        "download: the fetch's failure survives the progress wrapper");
+    osr_assert_rc(
+        net2("download", "https://example.invalid/gone.tar", hs_text(&dest),
+             "4194304"),
+        1, "download: the fetch's failure survives the progress wrapper");
 
     /* No size from the caller: a Content-Length probe supplies one, so a
      * builder that does not know how big its asset is still gets a meter. */
@@ -216,10 +231,13 @@ int main(void) {
         "[ -n \"$_dest\" ] && dd if=/dev/zero of=\"$_dest\" bs=1024 count=4096 2>/dev/null\n"
         "exit 0\n");
     hs_path(&dest, hs_text(&sb.root), "probed.tar");
-    net2("download", "https://example.invalid/probed.tar", hs_text(&dest), NULL);
-    osr_assert_out(&sb, "MiB / 4 MiB",
+    net2("download", "https://example.invalid/probed.tar", hs_text(&dest),
+         NULL);
+    osr_assert_out(
+        &sb, "MiB / 4 MiB",
         "download: a call with no size takes its total from a Content-Length probe");
-    osr_assert_log(&sb, "curl -fsSLI --max-time 20 https://example.invalid/probed.tar",
+    osr_assert_log(
+        &sb, "curl -fsSLI --max-time 20 https://example.invalid/probed.tar",
         "download: the probe is a HEAD with a timeout, not a second full fetch");
 
     /* A response that will not say how big it is (chunked) falls back to the
@@ -237,9 +255,10 @@ int main(void) {
         "exit 0\n");
     hs_path(&dest, hs_text(&sb.root), "chunked.tar");
     osr_assert_rc(net2("download", "https://example.invalid/chunked.tar",
-                       hs_text(&dest), NULL), 0,
-        "download: an unknown size is not an error");
-    osr_assert_silent(&sb,
+                       hs_text(&dest), NULL),
+                  0, "download: an unknown size is not an error");
+    osr_assert_silent(
+        &sb,
         "download: an unknown size falls back to the silent fetch, not a meter "
         "counting against nothing");
 
@@ -257,10 +276,12 @@ int main(void) {
         "  printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 4194304\\r\\n\\r\\n' ;;\n"
         "esac\n");
     net1("size", "https://example.invalid/x");
-    osr_assert_out_is(&sb, "4194304\n",
+    osr_assert_out_is(
+        &sb, "4194304\n",
         "size: the LAST Content-Length wins -- a redirect hop reports its own");
     net1("final-url", "https://example.invalid/x");
-    osr_assert_out_is(&sb, "https://cdn.example.invalid/final/tsetup.7.0.9.tar.xz\n",
+    osr_assert_out_is(
+        &sb, "https://cdn.example.invalid/final/tsetup.7.0.9.tar.xz\n",
         "final-url: the LAST Location wins, which is the file rather than a hop");
 
     /* ================================================================
@@ -285,7 +306,8 @@ int main(void) {
         "  *) printf '{\"tag_name\": \"v2.63.0-api\"}\\n' ;;\n"
         "esac\n");
     net1("github-latest", "cli/cli");
-    osr_assert_out_is(&sb, "v3.0.0-redirect",
+    osr_assert_out_is(
+        &sb, "v3.0.0-redirect",
         "github-latest: the tag github.com redirects to answers, leaving the "
         "rate-limited API for repos that publish no release");
 
@@ -296,7 +318,8 @@ int main(void) {
         "  */tags*) printf '[{\"name\":\"v9.9.9-tag-fallback\"}]\\n' ;;\n"
         "esac\n");
     net1("github-latest", "cli/cli");
-    osr_assert_out_is(&sb, "v2.63.0",
+    osr_assert_out_is(
+        &sb, "v2.63.0",
         "github-latest: tag_name is the answer, not the release's display name");
 
     curl_stub(
@@ -305,7 +328,8 @@ int main(void) {
         "  */tags*) printf '[{\"name\":\"v9.9.9-tag-fallback\"}]\\n' ;;\n"
         "esac\n");
     net1("github-latest", "cli/cli");
-    osr_assert_out_is(&sb, "v9.9.9-tag-fallback",
+    osr_assert_out_is(
+        &sb, "v9.9.9-tag-fallback",
         "github-latest: a repo with no published release falls back to its "
         "first tag rather than failing");
 

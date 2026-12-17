@@ -31,7 +31,10 @@
 #include "../../lib/elevate.c"
 
 int osr_theme_only(void) { return 0; }
-int osr_theme_only_skip(const char *verb) { (void)verb; return 1; }
+int osr_theme_only_skip(const char *verb) {
+    (void)verb;
+    return 1;
+}
 
 #include "../../modules/win-tweaks.c"
 
@@ -44,52 +47,65 @@ static void test_split_key(void) {
     char subkey[256];
 
     osr_t_true("split: the ps1 spelling HKCU:Software\\X parses",
-        osr_wintweak_split_key("HKCU:Software\\Microsoft", &hive, subkey, sizeof(subkey)));
+               osr_wintweak_split_key("HKCU:Software\\Microsoft", &hive, subkey,
+                                      sizeof(subkey)));
     osr_t_eq_int("split: ...into HKCU", hive, OSR_WINTWEAK_HIVE_HKCU);
-    osr_t_eq_str("split: ...with the colon and separators stripped",
-        subkey, "Software\\Microsoft");
+    osr_t_eq_str("split: ...with the colon and separators stripped", subkey,
+                 "Software\\Microsoft");
 
     osr_t_true("split: PowerShell's own HKLM:\\ form parses",
-        osr_wintweak_split_key("HKLM:\\Software\\Sudo", &hive, subkey, sizeof(subkey)));
+               osr_wintweak_split_key("HKLM:\\Software\\Sudo", &hive, subkey,
+                                      sizeof(subkey)));
     osr_t_eq_int("split: ...into HKLM", hive, OSR_WINTWEAK_HIVE_HKLM);
-    osr_t_eq_str("split: ...with both separators stripped", subkey, "Software\\Sudo");
+    osr_t_eq_str("split: ...with both separators stripped", subkey,
+                 "Software\\Sudo");
 
     osr_t_true("split: the long form parses too",
-        osr_wintweak_split_key("HKEY_CURRENT_USER\\Console", &hive, subkey, sizeof(subkey)));
+               osr_wintweak_split_key("HKEY_CURRENT_USER\\Console", &hive,
+                                      subkey, sizeof(subkey)));
     osr_t_eq_int("split: ...into HKCU", hive, OSR_WINTWEAK_HIVE_HKCU);
     osr_t_eq_str("split: ...leaving the subkey", subkey, "Console");
 
-    osr_t_true("split: case does not matter",
+    osr_t_true(
+        "split: case does not matter",
         osr_wintweak_split_key("hkcu:software", &hive, subkey, sizeof(subkey)));
 
-    osr_t_true("split: an unsupported hive is rejected, not guessed",
+    osr_t_true(
+        "split: an unsupported hive is rejected, not guessed",
         !osr_wintweak_split_key("HKCR:.txt", &hive, subkey, sizeof(subkey)));
     osr_t_eq_int("split: ...and reports no hive", hive, OSR_WINTWEAK_HIVE_NONE);
 
     osr_t_true("split: a hive with no subkey is rejected",
-        !osr_wintweak_split_key("HKCU:", &hive, subkey, sizeof(subkey)));
+               !osr_wintweak_split_key("HKCU:", &hive, subkey, sizeof(subkey)));
 
     /* A prefix match alone is not enough: this must not resolve to
      * HKCU\STOM\Foo, which is a real key that would take the write. */
-    osr_t_true("split: a longer name that merely starts with a hive is rejected",
-        !osr_wintweak_split_key("HKCUSTOM\\Foo", &hive, subkey, sizeof(subkey)));
+    osr_t_true(
+        "split: a longer name that merely starts with a hive is rejected",
+        !osr_wintweak_split_key("HKCUSTOM\\Foo", &hive, subkey,
+                                sizeof(subkey)));
 
     /* A truncated registry path is the one failure mode that would write to
      * the wrong key rather than fail, so it must be refused outright. */
-    osr_t_true("split: a subkey too long for the buffer is refused, not truncated",
-        !osr_wintweak_split_key("HKCU:Software\\Microsoft\\Windows", &hive, subkey, 8));
+    osr_t_true(
+        "split: a subkey too long for the buffer is refused, not truncated",
+        !osr_wintweak_split_key("HKCU:Software\\Microsoft\\Windows", &hive,
+                                subkey, 8));
     osr_t_eq_str("split: ...leaving the output empty", subkey, "");
 }
 
 static void test_names(void) {
-    osr_t_eq_str("hive_name: HKCU", osr_wintweak_hive_name(OSR_WINTWEAK_HIVE_HKCU), "HKCU");
-    osr_t_eq_str("hive_name: HKLM", osr_wintweak_hive_name(OSR_WINTWEAK_HIVE_HKLM), "HKLM");
+    osr_t_eq_str("hive_name: HKCU",
+                 osr_wintweak_hive_name(OSR_WINTWEAK_HIVE_HKCU), "HKCU");
+    osr_t_eq_str("hive_name: HKLM",
+                 osr_wintweak_hive_name(OSR_WINTWEAK_HIVE_HKLM), "HKLM");
     osr_t_eq_str("start_name: Manual",
-        osr_wintweak_start_name(OSR_WINTWEAK_START_MANUAL), "Manual");
+                 osr_wintweak_start_name(OSR_WINTWEAK_START_MANUAL), "Manual");
     osr_t_eq_str("start_name: Disabled",
-        osr_wintweak_start_name(OSR_WINTWEAK_START_DISABLED), "Disabled");
+                 osr_wintweak_start_name(OSR_WINTWEAK_START_DISABLED),
+                 "Disabled");
     osr_t_eq_str("start_name: KEEP reads as unchanged",
-        osr_wintweak_start_name(OSR_WINTWEAK_START_KEEP), "unchanged");
+                 osr_wintweak_start_name(OSR_WINTWEAK_START_KEEP), "unchanged");
 }
 
 /* --- the registry table --------------------------------------------------- */
@@ -152,9 +168,10 @@ static void test_reg_table(void) {
     check_reg("Enabled", 3, 1);
     sudo_row = find_reg("Enabled");
     if (sudo_row != NULL) {
-        osr_t_true("reg: the sudo row lives in HKLM",
+        osr_t_true(
+            "reg: the sudo row lives in HKLM",
             osr_wintweak_split_key(sudo_row->key, &hive, subkey, sizeof(subkey))
-            && hive == OSR_WINTWEAK_HIVE_HKLM);
+                && hive == OSR_WINTWEAK_HIVE_HKLM);
     }
 
     /* Carried but not applied: reg-dont-pretty-path.ps1 existed, setup.ps1
@@ -164,9 +181,11 @@ static void test_reg_table(void) {
 
     /* Every row must name a hive this code can actually write. */
     for (i = 0; i < count; i++) {
-        if (!osr_wintweak_split_key(rows[i].key, &hive, subkey, sizeof(subkey))) {
+        if (!osr_wintweak_split_key(rows[i].key, &hive, subkey,
+                                    sizeof(subkey))) {
             char label[200];
-            sprintf(label, "reg: row '%s' has an unusable key path", rows[i].name);
+            sprintf(label, "reg: row '%s' has an unusable key path",
+                    rows[i].name);
             osr_t_fail_msg(label, rows[i].key);
             return;
         }
@@ -174,7 +193,7 @@ static void test_reg_table(void) {
     osr_t_ok("reg: every row's key path parses");
 
     osr_t_true("reg: the table needs admin (it has an enabled HKLM row)",
-        osr_wintweak_needs_admin_reg(rows, count));
+               osr_wintweak_needs_admin_reg(rows, count));
 }
 
 /* --- the service table ---------------------------------------------------- */
@@ -189,7 +208,8 @@ static const osr_wintweak_service *find_service(const char *service) {
     return NULL;
 }
 
-static void check_service(const char *service, int stop, osr_wintweak_start start, int enabled) {
+static void check_service(const char *service, int stop,
+                          osr_wintweak_start start, int enabled) {
     const osr_wintweak_service *row = find_service(service);
     char label[160];
 
@@ -233,15 +253,17 @@ static void test_service_table(void) {
     row = find_service("DiagTrack");
     if (row != NULL) {
         osr_t_true("svc: DiagTrack still purges its ETL logs",
-            row->purge != NULL && strstr(row->purge, "Diagnosis") != NULL);
+                   row->purge != NULL
+                       && strstr(row->purge, "Diagnosis") != NULL);
     }
     row = find_service("WSearch");
     if (row != NULL) {
         osr_t_true("svc: WSearch still purges its index",
-            row->purge != NULL && strstr(row->purge, "Search") != NULL);
+                   row->purge != NULL && strstr(row->purge, "Search") != NULL);
     }
 
-    osr_t_true("svc: the table needs admin", osr_wintweak_needs_admin_services(rows, count));
+    osr_t_true("svc: the table needs admin",
+               osr_wintweak_needs_admin_services(rows, count));
 }
 
 int main(void) {

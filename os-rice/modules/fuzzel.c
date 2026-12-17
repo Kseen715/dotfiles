@@ -70,7 +70,8 @@ int osrm_fuzzel(void) {
     }
 
     str_init(&dst);
-    str_addzz(&dst, osr_mod_home(), "/.config/fuzzel/fuzzel.ini", (const char *)NULL);
+    str_addzz(&dst, osr_mod_home(), "/.config/fuzzel/fuzzel.ini",
+              (const char *)NULL);
     (void)osr_install_theme_layer("fuzzel", "fuzzel.ini", str_text(&dst));
     str_free(&dst);
     return ok;

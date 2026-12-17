@@ -24,8 +24,8 @@
 
 #include <sys/types.h>
 
-/* osr_ui_live -- does the live window apply? `[ -t 1 ] && [ -z "$OSR_VERBOSE" ]`
- * (section 3 auto-degrade). */
+/* osr_ui_live -- does the live window apply? `[ -t 1 ] && [ -z "$OSR_VERBOSE"
+ * ]` (section 3 auto-degrade). */
 int osr_ui_live(void);
 
 /* osr_ui_spin_pid -- repaint the block until pid exits, tailing log_path.
@@ -42,7 +42,8 @@ int osr_ui_spin_pid(pid_t pid, const char *desc, const char *log_path);
 /* osr_ui_spin_child -- the same window around a child of THIS process: reaps
  * it as part of the loop (waitpid(WNOHANG)) instead of asking whether the pid
  * still exists, and reports its exit status. */
-int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path, int *exit_status);
+int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path,
+                      int *exit_status);
 
 /* osr_ui_result -- erase those rows and leave one `[ok]`/`[!!] <desc>` line. */
 void osr_ui_result(int painted, int ok, const char *desc);

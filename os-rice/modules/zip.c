@@ -1,4 +1,5 @@
-/* modules/zip.c -- zip + unzip archivers. ONE copy, POSIX (was .../modules/zip.sh).
+/* modules/zip.c -- zip + unzip archivers. ONE copy, POSIX (was
+ * .../modules/zip.sh).
  *
  * Was modules/zip.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.

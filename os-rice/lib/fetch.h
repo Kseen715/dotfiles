@@ -28,8 +28,8 @@
 /* --- the raw transport, and the parsers over it -------------------------- */
 
 #define OSR_NET_OK          0
-#define OSR_NET_ERR       (-1)
-#define OSR_NET_UNSUPPORTED (-2)  /* platform has no fetch backend yet */
+#define OSR_NET_ERR         (-1)
+#define OSR_NET_UNSUPPORTED (-2) /* platform has no fetch backend yet */
 
 /* --- pure parsers: no I/O, portable, unit-testable everywhere ------------ */
 
@@ -48,7 +48,8 @@ long osr_parse_content_length(const char *header_block);
 /* osr_parse_location -- last Location: value in a raw header block, or ""
  * when none is present. Port of osr_final_url's sed pattern in lib/net.sh.
  */
-void osr_parse_location(const char *header_block, char *out, unsigned long out_sz);
+void osr_parse_location(const char *header_block, char *out,
+                        unsigned long out_sz);
 
 /* --- network I/O: implemented per platform ------------------------------- */
 
@@ -61,7 +62,8 @@ int osr_download(const char *url, const char *dest_path);
 /* osr_fetch_to_buffer -- fetch url into a malloc'd buffer (caller frees).
  * *out_buf is NULL and *out_len is 0 on failure.
  */
-int osr_fetch_to_buffer(const char *url, char **out_buf, unsigned long *out_len);
+int osr_fetch_to_buffer(const char *url, char **out_buf,
+                        unsigned long *out_len);
 
 /* osr_remote_size -- Content-Length of url via HEAD, or -1 if unknown. */
 long osr_remote_size(const char *url);
@@ -69,7 +71,8 @@ long osr_remote_size(const char *url);
 /* osr_final_url -- where url resolves after redirects. Returns OSR_NET_*. */
 int osr_final_url(const char *url, char *out, unsigned long out_sz);
 
-/* osr_fetch_backend -- "curl", "wget", "busybox-wget", or "" (osr_downloader). */
+/* osr_fetch_backend -- "curl", "wget", "busybox-wget", or "" (osr_downloader).
+ */
 const char *osr_fetch_backend(void);
 
 /* osr_fetch_ensure -- the same, installing curl first when the box has none,
@@ -97,8 +100,8 @@ int osr_fetch_stdout(const char *url);
 int osr_fetch_buffer(Str *out, const char *url);
 
 /* osr_fetch_pipe_user / osr_fetch_pipe_root -- `<fetch url> | <argv>` with the
- * command run as the riced account or as root: an upstream installer script that
- * is piped into an interpreter rather than saved first. Returns 1 when the
+ * command run as the riced account or as root: an upstream installer script
+ * that is piped into an interpreter rather than saved first. Returns 1 when the
  * command exited 0 -- the pipeline's `$?`, which is the right-hand side's. */
 int osr_fetch_pipe_user(const char *url, char *const argv[]);
 int osr_fetch_pipe_root(const char *url, char *const argv[]);
@@ -124,8 +127,8 @@ int osr_github_latest(Str *out, const char *repo);
 int osr_github_latest_quiet(Str *out, const char *repo);
 
 /* osr_json_string_field -- the first `"<key>": "<value>"` in a JSON blob. The
- * whole of the JSON "parsing" the shell tier ever did, and enough for the vendor
- * release feeds the builders read. */
+ * whole of the JSON "parsing" the shell tier ever did, and enough for the
+ * vendor release feeds the builders read. */
 int osr_json_string_field(Str *out, const char *json, const char *key);
 
 #endif /* OSR_FETCH_H */

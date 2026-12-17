@@ -11,6 +11,7 @@
 #include <stddef.h>
 
 int osrm_flameshot(void) {
-    static const char *const pkgs[] = { "flameshot", "maim", "slop", "xclip", NULL };
+    static const char *const pkgs[] = { "flameshot", "maim", "slop", "xclip",
+                                        NULL };
     return osr_pkg_install_step("Installing screenshot tools", pkgs);
 }

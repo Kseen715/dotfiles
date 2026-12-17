@@ -4,8 +4,8 @@
  * should be opted into, not inherited.
  *
  * The service is installed and enabled, but NetworkManager is deliberately left
- * pointing at whatever it already uses. Wiring it up is one line, and it belongs
- * to the machine, not to a rice:
+ * pointing at whatever it already uses. Wiring it up is one line, and it
+ * belongs to the machine, not to a rice:
  *
  * /etc/NetworkManager/conf.d/00-dnscrypt.conf
  * [main]

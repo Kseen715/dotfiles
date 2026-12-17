@@ -69,15 +69,18 @@ const char *osr_step_prefix(char *buf, size_t buf_sz) {
  * forked module's own lines line up with the runner's. */
 void osr_log_step(const char *msg) {
     char prefix[32];
-    emit(stdout, "OSR_CYAN", "[INFO]", step_prefix(prefix, sizeof(prefix)), msg);
+    emit(stdout, "OSR_CYAN", "[INFO]", step_prefix(prefix, sizeof(prefix)),
+         msg);
 }
 
 static int usage(void) {
     fputs("usage: osr log <level> <message>\n\n", stderr);
     fputs("  info | success        stdout\n", stderr);
     fputs("  warn | error          stderr (error exits 1)\n", stderr);
-    fputs("  debug                 stderr, only when $OSR_DEBUG is set\n", stderr);
-    fputs("  step                  info, with the \"[03/12] \" step counter\n", stderr);
+    fputs("  debug                 stderr, only when $OSR_DEBUG is set\n",
+          stderr);
+    fputs("  step                  info, with the \"[03/12] \" step counter\n",
+          stderr);
     return 2;
 }
 
@@ -101,7 +104,8 @@ int osr_log_main(int argc, char **argv) {
         /* off unless OSR_DEBUG is set: a theme apply skips dozens of steps
          * by design, and printing each one would bury the handful of lines
          * that say what actually changed. */
-        if (env_is_set("OSR_DEBUG")) emit(stderr, "OSR_DIM", "[DEBUG]", NULL, msg);
+        if (env_is_set("OSR_DEBUG"))
+            emit(stderr, "OSR_DIM", "[DEBUG]", NULL, msg);
         return 0;
     }
     if (strcmp(level, "warn") == 0) {

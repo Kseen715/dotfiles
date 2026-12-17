@@ -1,8 +1,8 @@
-# termux.map — logical name -> real Termux package(s).
+# termux.map - logical name -> real Termux package(s).
 # Termux is Debian-shaped (apt, dpkg, apt-mark) but it is not Debian: it is an
 # Android app whose tree lives under $PREFIX, and its repository is its own, so
 # it gets its own map rather than falling back on apt.map. Only rows where the
-# name actually differs from the logical name (§1) — zsh, git, curl, unzip,
+# name actually differs from the logical name (§1) - zsh, git, curl, unzip,
 # fontconfig, fd, lsd, fzf, chafa, starship, gh, tcc, rust, vim, tar, wget,
 # openssh, ttf-dejavu, atool, lzip, p7zip and unrar are all spelled identically
 # in termux-main, so they need no row.
@@ -11,7 +11,7 @@
 # here:
 #
 #   no root      Termux runs as one unprivileged Android app uid. There is no
-#                sudo and no system to configure — so anything whose whole
+#                sudo and no system to configure - so anything whose whole
 #                point is /etc, a kernel, a device or a display server (the
 #                nvidia/mesa/xf86/lightdm/pipewire/lm_sensors families) has no
 #                row and cannot get one. Those names pass through (§1) and the
@@ -19,7 +19,7 @@
 #                answer: they do not exist on a phone.
 #   bionic       Android's libc is neither glibc nor musl, so a `source:` row
 #                that downloads a prebuilt GNU/Linux binary installs something
-#                that cannot start — the same trap apk.map documents for
+#                that cannot start - the same trap apk.map documents for
 #                thunderbird on musl. Where any.map names such a builder and
 #                Termux packages the program natively, this map overrides it
 #                back to the native package.
@@ -53,12 +53,12 @@ lm_sensors =
 # A phone has no fan header either (modules/fans.c finds no pwm and stops).
 fancontrol =
 
-# Fonts are not a package on Termux — the terminal reads exactly one file,
+# Fonts are not a package on Termux - the terminal reads exactly one file,
 # ~/.termux/font.ttf, and ignores fontconfig. A font row would install
 # something nothing looks at.
 nerd-fonts-symbols =
 
-# btop is not packaged for Termux at all — it is absent from termux-main and
+# btop is not packaged for Termux at all - it is absent from termux-main and
 # termux-x11 (checked 2026-09, binary-aarch64), and apt.map's
 # source:provide_btop_tarball is not a fallback here: that builder installs into
 # /usr/local/bin through osr_run_root, neither of which exists on a phone. So

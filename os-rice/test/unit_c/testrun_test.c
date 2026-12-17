@@ -42,10 +42,9 @@ static void make_tree(const char *kind, int lint_rc) {
     }
 
     hs_init(&lint);
-    hs_add(&lint,
-        "printf 'stub lint: checking\\n'\n"
-        "printf 'stub lint: a warning\\n' >&2\n"
-        "exit ");
+    hs_add(&lint, "printf 'stub lint: checking\\n'\n"
+                  "printf 'stub lint: a warning\\n' >&2\n"
+                  "exit ");
     hs_addn(&lint, (long)lint_rc);
     hs_addc(&lint, '\n');
     osr_sb_write(&sb, "tree/test/lint.sh", hs_text(&lint), 0644);
@@ -103,12 +102,14 @@ int main(void) {
      * ================================================================ */
     make_tree("pass", 0);
     osr_assert_rc(run(), 0, "a tree where everything passes exits 0");
-    printed("stub lint: checking", "lint runs, and its output reaches the user");
+    printed("stub lint: checking",
+            "lint runs, and its output reaches the user");
     printed("aaa_first", "each unit test is announced by name");
     printed("bbb_color", "including the second");
     printed("ccc_last", "and the third");
     printed("ok   stub one", "and each test's own output is passed through");
-    printed("ALL GREEN",
+    printed(
+        "ALL GREEN",
         "a fully passing run ends with a single unambiguous line -- the thing "
         "a person actually reads");
 
@@ -120,7 +121,8 @@ int main(void) {
         const char *a = strstr(out, "aaa_first");
         const char *b = strstr(out, "bbb_color");
         const char *c = strstr(out, "ccc_last");
-        osr_assert_true(a != NULL && b != NULL && c != NULL && a < b && b < c,
+        osr_assert_true(
+            a != NULL && b != NULL && c != NULL && a < b && b < c,
             "the tests run in sorted order, so a run is reproducible rather "
             "than at the mercy of directory order");
     }
@@ -129,7 +131,8 @@ int main(void) {
      * The decision is made once, here, against the real terminal -- a test
      * process whose stdout is a pipe would otherwise decide "no colour" while
      * the runner around it was colouring. */
-    printed("color=[]",
+    printed(
+        "color=[]",
         "the colour decision is exported to every test: piped output makes it "
         "empty, and every test agrees rather than deciding for itself");
 
@@ -139,7 +142,8 @@ int main(void) {
      * The one that matters.
      * ================================================================ */
     make_tree("withfail", 0);
-    osr_assert_true(run() != 0,
+    osr_assert_true(
+        run() != 0,
         "a tree with a failing test exits non-zero -- the whole point");
     printed("FAIL stub two", "the failing test's own output is shown");
     printed("bbb_broken", "and the file it came from is named");
@@ -147,11 +151,12 @@ int main(void) {
     /* The run does not stop at the first failure: a suite that aborts on the
      * first red gives you one failure per run, and finding the other four
      * takes four more runs. */
-    printed("ccc_last",
+    printed(
+        "ccc_last",
         "the tests after the failing one still run -- a suite that stopped at "
         "the first failure would report them one run at a time");
     osr_assert_true(strstr(osr_sb_capture_both(&sb), "ALL GREEN") == NULL,
-        "and the run does NOT end with ALL GREEN");
+                    "and the run does NOT end with ALL GREEN");
 
     /* ================================================================
      * 3. A tree whose lint fails
@@ -166,7 +171,7 @@ int main(void) {
         const char *lint = strstr(out, "stub lint: checking");
         const char *first = strstr(out, "aaa_first");
         osr_assert_true(lint != NULL && (first == NULL || lint < first),
-            "lint runs before the unit tests, not after them");
+                        "lint runs before the unit tests, not after them");
     }
 
     /* ================================================================
@@ -178,9 +183,9 @@ int main(void) {
     make_tree("empty", 0);
     run();
     osr_assert_true(strstr(osr_sb_capture_both(&sb), "aaa_first") == NULL,
-        "an empty tree runs no tests");
+                    "an empty tree runs no tests");
     printed("stub lint: checking",
-        "but it still lints -- there is nothing to discover for that");
+            "but it still lints -- there is nothing to discover for that");
 
     osr_sb_free(&sb);
     return osr_finish();

@@ -24,7 +24,8 @@
 
 /* argv_git -- `git -C <dir> <rest...>`, the shape every probe below wants.
  * rest is NULL-terminated and short; the vector is a caller-owned array. */
-static void argv_git(char *v[], size_t cap, const char *dir, const char *const rest[]) {
+static void argv_git(char *v[], size_t cap, const char *dir,
+                     const char *const rest[]) {
     size_t n = 0;
     size_t i;
     v[n++] = (char *)"git";
@@ -45,11 +46,13 @@ static int remote_matches(const char *remote, const char *url) {
 
     if (strcmp(remote, url) == 0) return 1;
     /* "$_gr_url.git" */
-    if (rem_len == url_len + 4 && strncmp(remote, url, url_len) == 0 &&
-        strcmp(remote + url_len, ".git") == 0) return 1;
+    if (rem_len == url_len + 4 && strncmp(remote, url, url_len) == 0
+        && strcmp(remote + url_len, ".git") == 0)
+        return 1;
     /* "${_gr_url%.git}" -- the suffix removed only when it is there. */
-    if (url_len > 4 && strcmp(url + url_len - 4, ".git") == 0 &&
-        rem_len == url_len - 4 && strncmp(remote, url, rem_len) == 0) return 1;
+    if (url_len > 4 && strcmp(url + url_len - 4, ".git") == 0
+        && rem_len == url_len - 4 && strncmp(remote, url, rem_len) == 0)
+        return 1;
     return 0;
 }
 
@@ -60,8 +63,13 @@ static int repo_dirty(const char *dir) {
     const char *worktree[3];
     const char *cached[4];
 
-    worktree[0] = "diff"; worktree[1] = "--quiet"; worktree[2] = NULL;
-    cached[0] = "diff"; cached[1] = "--cached"; cached[2] = "--quiet"; cached[3] = NULL;
+    worktree[0] = "diff";
+    worktree[1] = "--quiet";
+    worktree[2] = NULL;
+    cached[0] = "diff";
+    cached[1] = "--cached";
+    cached[2] = "--quiet";
+    cached[3] = NULL;
 
     /* sh: `! as_user git ... diff --quiet` -- any non-zero, including the 127
      * of a missing git, counted as dirty. */
@@ -82,7 +90,8 @@ int osr_dotfiles_dest(char *out, unsigned long out_sz) {
         return out[0] != '\0';
     }
     home = osr_mod_home();
-    if (*home == '\0' || !osr_path_join(share, sizeof(share), home, ".local/share"))
+    if (*home == '\0'
+        || !osr_path_join(share, sizeof(share), home, ".local/share"))
         osr_copy_bounded(share, sizeof(share), osr_tmpdir());
     return osr_path_join(out, (size_t)out_sz, share, "os-rice-dotfiles");
 }
@@ -99,7 +108,8 @@ static void clone_into(const char *name, const char *url, const char *dir,
     v[n++] = (char *)"git";
     v[n++] = (char *)"clone";
     if (clone_args != NULL)
-        for (i = 0; clone_args[i] != NULL && n + 3 < sizeof v / sizeof v[0]; i++)
+        for (i = 0; clone_args[i] != NULL && n + 3 < sizeof v / sizeof v[0];
+             i++)
             v[n++] = clone_args[i];
     v[n++] = (char *)url;
     v[n++] = (char *)dir;
@@ -123,7 +133,8 @@ int osr_git_repo(const char *name, const char *url, const char *dir,
         char *chown_v[5];
         Str owner;
         str_init(&owner);
-        str_addzz(&owner, osr_mod_user(), ":", osr_mod_user(), (const char *)NULL);
+        str_addzz(&owner, osr_mod_user(), ":", osr_mod_user(),
+                  (const char *)NULL);
         chown_v[0] = (char *)"chown";
         chown_v[1] = (char *)"-R";
         chown_v[2] = (char *)str_text(&owner);
@@ -147,7 +158,10 @@ int osr_git_repo(const char *name, const char *url, const char *dir,
     {
         char *v[8];
         const char *rest[4];
-        rest[0] = "remote"; rest[1] = "get-url"; rest[2] = "origin"; rest[3] = NULL;
+        rest[0] = "remote";
+        rest[1] = "get-url";
+        rest[2] = "origin";
+        rest[3] = NULL;
         argv_git(v, sizeof v / sizeof v[0], dir, rest);
         /* sh took `|| echo ""`, so a failure is simply an empty remote. */
         if (!osr_run_user_capture(v, &remote)) str_reset(&remote);
@@ -161,20 +175,27 @@ int osr_git_repo(const char *name, const char *url, const char *dir,
             osr_infof("%s has local changes - resetting to clean state", name);
             {
                 const char *reset[4];
-                reset[0] = "reset"; reset[1] = "--hard"; reset[2] = "HEAD"; reset[3] = NULL;
+                reset[0] = "reset";
+                reset[1] = "--hard";
+                reset[2] = "HEAD";
+                reset[3] = NULL;
                 argv_git(v, sizeof v / sizeof v[0], dir, reset);
                 (void)osr_run_user_quiet(v);
             }
             {
                 const char *clean[3];
-                clean[0] = "clean"; clean[1] = "-fd"; clean[2] = NULL;
+                clean[0] = "clean";
+                clean[1] = "-fd";
+                clean[2] = NULL;
                 argv_git(v, sizeof v / sizeof v[0], dir, clean);
                 (void)osr_run_user_quiet(v);
             }
         }
         {
             const char *pull[3];
-            pull[0] = "pull"; pull[1] = "--ff-only"; pull[2] = NULL;
+            pull[0] = "pull";
+            pull[1] = "--ff-only";
+            pull[2] = NULL;
             argv_git(v, sizeof v / sizeof v[0], dir, pull);
             rc = osr_run_user(v);
         }
@@ -201,7 +222,8 @@ int osr_zsh_plugin(const char *name, const char *url) {
     if (osr_theme_only()) return osr_theme_only_skip("zsh_plugin");
 
     str_init(&dir);
-    str_addzz(&dir, osr_mod_home(), "/.oh-my-zsh/custom/plugins/", name, (const char *)NULL);
+    str_addzz(&dir, osr_mod_home(), "/.oh-my-zsh/custom/plugins/", name,
+              (const char *)NULL);
 
     args[0] = (char *)"--depth";
     args[1] = (char *)"1";
@@ -212,8 +234,9 @@ int osr_zsh_plugin(const char *name, const char *url) {
     return ok;
 }
 
-#define OMZ_URL     "https://github.com/ohmyzsh/ohmyzsh.git"
-#define OMZ_INSTALL "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
+#define OMZ_URL "https://github.com/ohmyzsh/ohmyzsh.git"
+#define OMZ_INSTALL \
+    "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
 
 /* omz_path -- $OSR_HOME/.oh-my-zsh<suffix>. */
 static void omz_path(Str *out, const char *suffix) {
@@ -224,13 +247,19 @@ static void omz_path(Str *out, const char *suffix) {
  * because the result must belong to the riced account. */
 static int user_rm_rf(const char *path) {
     char *v[4];
-    v[0] = (char *)"rm"; v[1] = (char *)"-rf"; v[2] = (char *)path; v[3] = NULL;
+    v[0] = (char *)"rm";
+    v[1] = (char *)"-rf";
+    v[2] = (char *)path;
+    v[3] = NULL;
     return osr_run_user(v) == 0;
 }
 
 static int user_mv(const char *src, const char *dst) {
     char *v[4];
-    v[0] = (char *)"mv"; v[1] = (char *)src; v[2] = (char *)dst; v[3] = NULL;
+    v[0] = (char *)"mv";
+    v[1] = (char *)src;
+    v[2] = (char *)dst;
+    v[3] = NULL;
     return osr_run_user(v) == 0;
 }
 
@@ -319,14 +348,16 @@ int osr_install_omz(void) {
         clone_v[5] = (char *)str_text(&fresh);
         clone_v[6] = NULL;
         clone_rc = osr_run_user(clone_v);
-        if (clone_rc != 0) osr_die("failed to clone oh-my-zsh (exit %d)", clone_rc);
+        if (clone_rc != 0)
+            osr_die("failed to clone oh-my-zsh (exit %d)", clone_rc);
 
         str_init(&custom);
         omz_path(&custom, "/custom");
         if (dir_exists(str_text(&custom))) {
             Str fresh_custom;
             str_init(&fresh_custom);
-            str_addzz(&fresh_custom, str_text(&fresh), "/custom", (const char *)NULL);
+            str_addzz(&fresh_custom, str_text(&fresh), "/custom",
+                      (const char *)NULL);
             (void)user_rm_rf(str_text(&fresh_custom));
             (void)user_mv(str_text(&custom), str_text(&fresh_custom));
             str_free(&fresh_custom);
@@ -379,9 +410,13 @@ int osr_install_omz(void) {
 
 static int git_usage(void) {
     fputs("usage: osr git <subcommand> [args]\n\n", stderr);
-    fputs("  repo <name> <url> <dir> [clone-args...]   clone or update\n", stderr);
-    fputs("  plugin <name> <url>                       an oh-my-zsh custom plugin\n", stderr);
-    fputs("  omz                                       install oh-my-zsh\n", stderr);
+    fputs("  repo <name> <url> <dir> [clone-args...]   clone or update\n",
+          stderr);
+    fputs(
+        "  plugin <name> <url>                       an oh-my-zsh custom plugin\n",
+        stderr);
+    fputs("  omz                                       install oh-my-zsh\n",
+          stderr);
     return 2;
 }
 

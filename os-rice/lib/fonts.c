@@ -56,7 +56,10 @@ static int ci_substr(const char *haystack, const char *needle) {
     for (i = 0; i + n_len <= h_len; i++) {
         int match = 1;
         for (j = 0; j < n_len; j++) {
-            if (!ci_char_eq(haystack[i + j], needle[j])) { match = 0; break; }
+            if (!ci_char_eq(haystack[i + j], needle[j])) {
+                match = 0;
+                break;
+            }
         }
         if (match) return 1;
     }
@@ -87,19 +90,26 @@ static int registry_has_font_substring(HKEY root, const char *name) {
     DWORD index;
     int found;
 
-    if (RegOpenKeyExA(root, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
-                       0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+    if (RegOpenKeyExA(root,
+                      "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
+                      0, KEY_READ, &hKey)
+        != ERROR_SUCCESS) {
         return 0;
     }
 
     found = 0;
-    for (index = 0; ; index++) {
+    for (index = 0;; index++) {
         char value_name[256];
         DWORD value_name_len = sizeof(value_name);
-        if (RegEnumValueA(hKey, index, value_name, &value_name_len, NULL, NULL, NULL, NULL) != ERROR_SUCCESS) {
+        if (RegEnumValueA(hKey, index, value_name, &value_name_len, NULL, NULL,
+                          NULL, NULL)
+            != ERROR_SUCCESS) {
             break;
         }
-        if (ci_substr(value_name, name)) { found = 1; break; }
+        if (ci_substr(value_name, name)) {
+            found = 1;
+            break;
+        }
     }
 
     RegCloseKey(hKey);
@@ -108,7 +118,7 @@ static int registry_has_font_substring(HKEY root, const char *name) {
 
 int osr_font_installed(const char *name) {
     return registry_has_font_substring(HKEY_LOCAL_MACHINE, name)
-        || registry_has_font_substring(HKEY_CURRENT_USER, name);
+           || registry_has_font_substring(HKEY_CURRENT_USER, name);
 }
 
 int osr_install_nerd_font(const char *name) {
@@ -144,8 +154,10 @@ int osr_fonts_main(int argc, char **argv) {
         return osr_font_installed(argv[2]) ? 0 : 1;
     }
     fputs("usage: osr fonts <subcommand> [name]\n\n", stderr);
-    fputs("  install [name]     install a Nerd Font (default: JetBrainsMono)\n", stderr);
-    fputs("  installed <name>   exit 0 when a matching family is registered\n", stderr);
+    fputs("  install [name]     install a Nerd Font (default: JetBrainsMono)\n",
+          stderr);
+    fputs("  installed <name>   exit 0 when a matching family is registered\n",
+          stderr);
     return 2;
 }
 
@@ -166,7 +178,8 @@ int osr_fonts_main(int argc, char **argv) {
 #include <string.h>
 #include <unistd.h>
 
-#define NERD_FONT_RELEASES "https://github.com/ryanoasis/nerd-fonts/releases/download/"
+#define NERD_FONT_RELEASES \
+    "https://github.com/ryanoasis/nerd-fonts/releases/download/"
 
 /* ci_find -- strstr, case-insensitively, over exactly n bytes of haystack. */
 static const char *ci_find(const char *hay, size_t n, const char *needle) {
@@ -279,10 +292,12 @@ static void termux_font(const char *name, const char *dir) {
         }
     }
     if (pick.len == 0) {
-        osr_warnf("no %s Nerd Font .ttf in %s for ~/.termux/font.ttf - skipping",
-                  name, dir);
+        osr_warnf(
+            "no %s Nerd Font .ttf in %s for ~/.termux/font.ttf - skipping",
+            name, dir);
     } else {
-        str_addzz(&dst, osr_mod_home(), "/.termux/font.ttf", (const char *)NULL);
+        str_addzz(&dst, osr_mod_home(), "/.termux/font.ttf",
+                  (const char *)NULL);
         /* An identical file is a skip, so a rerun does not reload the terminal
          * (which redraws and clears the scrollback) for nothing. */
         if (!osr_files_equal(str_text(&pick), str_text(&dst))) {
@@ -320,18 +335,21 @@ int osr_install_nerd_font(const char *name) {
         return 1;
     }
     str_init(&url);
-    str_addzz(&url, NERD_FONT_RELEASES, env_str("OSR_NERD_FONT_VERSION", "v3.4.0"), "/", name,
-        ".zip", (const char *)NULL);
+    str_addzz(&url, NERD_FONT_RELEASES,
+              env_str("OSR_NERD_FONT_VERSION", "v3.4.0"), "/", name, ".zip",
+              (const char *)NULL);
 
     str_init(&zip);
-    str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", name, "-", (const char *)NULL);
+    str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", name, "-",
+              (const char *)NULL);
     str_addl(&zip, (long)getpid());
     str_addz(&zip, ".zip");
 
     (void)osr_mkdir_p(str_text(&dir));
 
     if (!osr_fetch_download(str_text(&url), str_text(&zip), 0)) {
-        osr_warnf("failed to download %s Nerd Font (%s) - skipping", name, str_text(&url));
+        osr_warnf("failed to download %s Nerd Font (%s) - skipping", name,
+                  str_text(&url));
         remove(str_text(&zip));
     } else {
         OsrExtract ex;
@@ -349,8 +367,10 @@ int osr_install_nerd_font(const char *name) {
              * scratch file across it. */
             remove(str_text(&zip));
             if (osr_have_cmd("fc-cache")) {
-                argv[0] = (char *)"fc-cache"; argv[1] = (char *)"-f";
-                argv[2] = (char *)str_text(&dir); argv[3] = NULL;
+                argv[0] = (char *)"fc-cache";
+                argv[1] = (char *)"-f";
+                argv[2] = (char *)str_text(&dir);
+                argv[3] = NULL;
                 (void)osr_run_user_quiet(argv);
             }
         }

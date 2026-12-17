@@ -15,8 +15,8 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #endif
-#define _DEFAULT_SOURCE 1
-#define _BSD_SOURCE 1
+#define _DEFAULT_SOURCE  1
+#define _BSD_SOURCE      1
 #define _DARWIN_C_SOURCE 1
 #endif
 
@@ -59,7 +59,7 @@
 #include <unistd.h>
 #endif
 
-#define OSR_COLS_FLOOR 20      /* below this, ui.sh falls back to 80 */
+#define OSR_COLS_FLOOR    20 /* below this, ui.sh falls back to 80 */
 #define OSR_COLS_FALLBACK 80
 
 /* --- Str ------------------------------------------------------------- */
@@ -108,7 +108,10 @@ void str_initv(Str *first, ...) {
     va_list ap;
     Str *s = first;
     va_start(ap, first);
-    while (s != NULL) { str_init(s); s = va_arg(ap, Str *); }
+    while (s != NULL) {
+        str_init(s);
+        s = va_arg(ap, Str *);
+    }
     va_end(ap);
 }
 
@@ -116,7 +119,10 @@ void str_freev(Str *first, ...) {
     va_list ap;
     Str *s = first;
     va_start(ap, first);
-    while (s != NULL) { str_free(s); s = va_arg(ap, Str *); }
+    while (s != NULL) {
+        str_free(s);
+        s = va_arg(ap, Str *);
+    }
     va_end(ap);
 }
 
@@ -161,14 +167,20 @@ void str_trim_trailing(Str *s, char c) {
 
 void str_add_squeezed(Str *s, const char *p, size_t len) {
     size_t i = 0;
-    int pending = 0;   /* whitespace seen but not yet emitted */
+    int pending = 0; /* whitespace seen but not yet emitted */
 
     while (i < len && is_space(p[i])) i++;
     for (; i < len; i++) {
-        if (is_space(p[i])) { pending = 1; continue; }
+        if (is_space(p[i])) {
+            pending = 1;
+            continue;
+        }
         /* Emitted lazily, so a trailing run adds nothing: `pending` only
          * becomes a space once another non-space byte follows it. */
-        if (pending) { str_addc(s, ' '); pending = 0; }
+        if (pending) {
+            str_addc(s, ' ');
+            pending = 0;
+        }
         str_addc(s, p[i]);
     }
 }
@@ -187,8 +199,10 @@ void sh_quote(Str *out, const char *value) {
     const char *p;
     str_addc(out, '\'');
     for (p = value; *p != '\0'; p++) {
-        if (*p == '\'') str_addz(out, "'\\''");
-        else str_addc(out, *p);
+        if (*p == '\'')
+            str_addz(out, "'\\''");
+        else
+            str_addc(out, *p);
     }
     str_addc(out, '\'');
 }
@@ -214,31 +228,31 @@ int expand_b(Str *out, const char *s) {
         }
         p++;
         switch (*p) {
-            case '\0': str_addc(out, '\\'); return 0; /* trailing lone backslash */
-            case 'a':  str_addc(out, '\a'); break;
-            case 'b':  str_addc(out, '\b'); break;
-            case 'c':  return 1;
-            case 'f':  str_addc(out, '\f'); break;
-            case 'n':  str_addc(out, '\n'); break;
-            case 'r':  str_addc(out, '\r'); break;
-            case 't':  str_addc(out, '\t'); break;
-            case 'v':  str_addc(out, '\v'); break;
-            case '\\': str_addc(out, '\\'); break;
-            case '0': {
-                int val = 0;
-                int n = 0;
-                while (n < 3 && p[1] >= '0' && p[1] <= '7') {
-                    val = val * 8 + (p[1] - '0');
-                    p++;
-                    n++;
-                }
-                str_addc(out, (char)val);
-                break;
+        case '\0': str_addc(out, '\\'); return 0; /* trailing lone backslash */
+        case 'a': str_addc(out, '\a'); break;
+        case 'b': str_addc(out, '\b'); break;
+        case 'c': return 1;
+        case 'f': str_addc(out, '\f'); break;
+        case 'n': str_addc(out, '\n'); break;
+        case 'r': str_addc(out, '\r'); break;
+        case 't': str_addc(out, '\t'); break;
+        case 'v': str_addc(out, '\v'); break;
+        case '\\': str_addc(out, '\\'); break;
+        case '0': {
+            int val = 0;
+            int n = 0;
+            while (n < 3 && p[1] >= '0' && p[1] <= '7') {
+                val = val * 8 + (p[1] - '0');
+                p++;
+                n++;
             }
-            default:
-                str_addc(out, '\\');
-                str_addc(out, *p);
-                break;
+            str_addc(out, (char)val);
+            break;
+        }
+        default:
+            str_addc(out, '\\');
+            str_addc(out, *p);
+            break;
         }
     }
     return 0;
@@ -271,9 +285,12 @@ const char *const osr_palette_names[OSR_PALETTE_COUNT] = {
 
 const char *const *osr_palette_values(int fd) {
     static const char *const on[OSR_PALETTE_COUNT] = {
-        "\\033[0;31m", "\\033[0;32m", "\\033[0;33m", "\\033[0;36m", "\\033[2m", "\\033[0m"
+        "\\033[0;31m", "\\033[0;32m", "\\033[0;33m",
+        "\\033[0;36m", "\\033[2m",    "\\033[0m"
     };
-    static const char *const off[OSR_PALETTE_COUNT] = { "", "", "", "", "", "" };
+    static const char *const off[OSR_PALETTE_COUNT] = {
+        "", "", "", "", "", ""
+    };
     return (osr_color_mode(fd) == OSR_COLOR_ANSI) ? on : off;
 }
 
@@ -327,7 +344,8 @@ void log_line(Str *out, const char *color_env, const char *tag,
  * lib/ui.sh arranged it; CLASSIC has to interleave a system call with the
  * write, so it is the one branch that cannot compose the line first.
  */
-static void log_now(FILE *stream, const char *color_env, const char *tag, const char *msg) {
+static void log_now(FILE *stream, const char *color_env, const char *tag,
+                    const char *msg) {
     Str out;
 
     if (osr_color_mode(stream == stdout ? 1 : 2) == OSR_COLOR_CLASSIC) {
@@ -336,8 +354,10 @@ static void log_now(FILE *stream, const char *color_env, const char *tag, const 
     }
     str_init(&out);
     log_line(&out, color_env, tag, NULL, msg);
-    if (stream == stdout) out_flush(&out);
-    else err_flush(&out);
+    if (stream == stdout)
+        out_flush(&out);
+    else
+        err_flush(&out);
     str_free(&out);
 }
 
@@ -409,8 +429,10 @@ void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...) {
     vsprintf(msg, fmt, ap);
     va_end(ap);
 
-    if (total > 0) sprintf(prefix, "[%02lu/%02lu] ", n, total);
-    else           prefix[0] = '\0';
+    if (total > 0)
+        sprintf(prefix, "[%02lu/%02lu] ", n, total);
+    else
+        prefix[0] = '\0';
 
     if (osr_color_mode(1) == OSR_COLOR_CLASSIC) {
         osr_paint_tagged(stdout, "OSR_CYAN", "[INFO]", prefix, msg);
@@ -423,7 +445,9 @@ void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...) {
 }
 
 void osr_info(const char *msg) { log_now(stdout, "OSR_CYAN", "[INFO]", msg); }
-void osr_success_line(const char *msg) { log_now(stdout, "OSR_GREEN", "[DONE]", msg); }
+void osr_success_line(const char *msg) {
+    log_now(stdout, "OSR_GREEN", "[DONE]", msg);
+}
 void osr_warn(const char *msg) { log_now(stderr, "OSR_YELLOW", "[WARN]", msg); }
 /* osr_debug_line -- off unless OSR_DEBUG is set: a theme apply skips dozens of
  * steps by design, and printing each one would bury the handful of lines that
@@ -432,7 +456,9 @@ void osr_debug_line(const char *msg) {
     if (env_is_set("OSR_DEBUG")) log_now(stderr, "OSR_DIM", "[DEBUG]", msg);
 }
 
-void osr_error_line(const char *msg) { log_now(stderr, "OSR_RED", "[ERROR]", msg); }
+void osr_error_line(const char *msg) {
+    log_now(stderr, "OSR_RED", "[ERROR]", msg);
+}
 
 /* --- small file helpers ---------------------------------------------- */
 
@@ -454,7 +480,11 @@ char *slurp(const char *path, size_t *len) {
             char *bigger;
             cap = cap == 0 ? 8192 : cap * 2;
             bigger = (char *)realloc(buf, cap);
-            if (bigger == NULL) { free(buf); fclose(fp); osr_die_oom(); }
+            if (bigger == NULL) {
+                free(buf);
+                fclose(fp);
+                osr_die_oom();
+            }
             buf = bigger;
         }
         got = fread(buf + used, 1, 4096, fp);
@@ -497,7 +527,10 @@ int osr_on_termux(void) {
 
     if (answer >= 0) return answer;
     answer = 0;
-    if (*env_str("TERMUX_VERSION", "") != '\0') { answer = 1; return answer; }
+    if (*env_str("TERMUX_VERSION", "") != '\0') {
+        answer = 1;
+        return answer;
+    }
     prefix = env_str("PREFIX", "");
     if (*prefix != '\0') {
         Str p;
@@ -515,8 +548,7 @@ int next_line(const char *buf, size_t buf_len, size_t *pos, Line *out) {
     size_t i;
     if (*pos >= buf_len) return 0;
     out->start = buf + *pos;
-    for (i = *pos; i < buf_len && buf[i] != '\n'; i++) {
-        /* scan */
+    for (i = *pos; i < buf_len && buf[i] != '\n'; i++) { /* scan */
     }
     out->len = i - *pos;
     out->had_newline = (i < buf_len);
@@ -546,7 +578,10 @@ int osr_read_long(const char *path, long *out) {
     str_init(&s);
     if (osr_read_trim(&s, path) && s.len > 0) {
         v = strtol(str_text(&s), &endp, 10);
-        if (*endp == '\0') { *out = v; ok = 1; }
+        if (*endp == '\0') {
+            *out = v;
+            ok = 1;
+        }
     }
     str_free(&s);
     return ok;
@@ -560,14 +595,18 @@ int osr_read_ulong(const char *path, unsigned long *out) {
     str_init(&s);
     if (osr_read_trim(&s, path) && s.len > 0) {
         v = strtoul(str_text(&s), &endp, 10);
-        if (*endp == '\0') { *out = v; ok = 1; }
+        if (*endp == '\0') {
+            *out = v;
+            ok = 1;
+        }
     }
     str_free(&s);
     return ok;
 }
 
 int is_space(char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+    return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f'
+           || c == '\r';
 }
 
 int osr_files_equal(const char *a, const char *b) {
@@ -580,7 +619,10 @@ int osr_files_equal(const char *a, const char *b) {
     ba = slurp(a, &la);
     if (ba == NULL) return 0;
     bb = slurp(b, &lb);
-    if (bb == NULL) { free(ba); return 0; }
+    if (bb == NULL) {
+        free(ba);
+        return 0;
+    }
     same = (la == lb) && (la == 0 || memcmp(ba, bb, la) == 0);
     free(ba);
     free(bb);
@@ -618,8 +660,10 @@ void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
     Str out;
     str_init(&out);
     log_line(&out, color_env, tag, prefix, msg);
-    if (stream == stdout) out_flush(&out);
-    else err_flush(&out);
+    if (stream == stdout)
+        out_flush(&out);
+    else
+        err_flush(&out);
     str_free(&out);
 }
 
@@ -633,7 +677,8 @@ long osr_term_cols_raw(void) {
     fds[2] = 2;
     for (i = 0; i < 3; i++) {
         if (!isatty(fds[i])) continue;
-        if (ioctl(fds[i], TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) return (long)ws.ws_col;
+        if (ioctl(fds[i], TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+            return (long)ws.ws_col;
     }
     return 0;
 }
@@ -654,8 +699,10 @@ int osr_path_lookup(const char *name, Str *out) {
         const char *colon = strchr(p, ':');
         size_t len = (colon != NULL) ? (size_t)(colon - p) : strlen(p);
         str_reset(&candidate);
-        if (len == 0) str_addc(&candidate, '.');
-        else str_add(&candidate, p, len);
+        if (len == 0)
+            str_addc(&candidate, '.');
+        else
+            str_add(&candidate, p, len);
         str_addc(&candidate, '/');
         str_addz(&candidate, name);
         if (access(str_text(&candidate), X_OK) == 0) {
@@ -738,7 +785,8 @@ int osr_color_mode(int fd) {
     h = std_handle(slot);
     if (h == INVALID_HANDLE_VALUE) {
         cached[slot] = OSR_COLOR_NONE;
-    } else if (GetConsoleMode(h, &mode) && SetConsoleMode(h, mode | OSR_ENABLE_VT)) {
+    } else if (GetConsoleMode(h, &mode)
+               && SetConsoleMode(h, mode | OSR_ENABLE_VT)) {
         cached[slot] = OSR_COLOR_ANSI;
     } else {
         cached[slot] = OSR_COLOR_CLASSIC;
@@ -750,11 +798,15 @@ int osr_color_mode(int fd) {
  * Keyed by the palette variable rather than by the tag, so the mapping stays
  * the one lib/ui.sh already published and a new tag needs no entry here. */
 static WORD classic_attr(const char *color_env) {
-    if (strcmp(color_env, "OSR_RED") == 0)    return FOREGROUND_RED | FOREGROUND_INTENSITY;
-    if (strcmp(color_env, "OSR_GREEN") == 0)  return FOREGROUND_GREEN | FOREGROUND_INTENSITY;
-    if (strcmp(color_env, "OSR_YELLOW") == 0) return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY;
-    if (strcmp(color_env, "OSR_CYAN") == 0)   return FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY;
-    if (strcmp(color_env, "OSR_DIM") == 0)    return FOREGROUND_INTENSITY;
+    if (strcmp(color_env, "OSR_RED") == 0)
+        return FOREGROUND_RED | FOREGROUND_INTENSITY;
+    if (strcmp(color_env, "OSR_GREEN") == 0)
+        return FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    if (strcmp(color_env, "OSR_YELLOW") == 0)
+        return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    if (strcmp(color_env, "OSR_CYAN") == 0)
+        return FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY;
+    if (strcmp(color_env, "OSR_DIM") == 0) return FOREGROUND_INTENSITY;
     return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
 }
 
@@ -766,7 +818,8 @@ void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
                       const char *prefix, const char *msg) {
     HANDLE h = std_handle(stream == stdout ? 1 : 2);
     CONSOLE_SCREEN_BUFFER_INFO csbi;
-    int restore = (h != INVALID_HANDLE_VALUE) && GetConsoleScreenBufferInfo(h, &csbi);
+    int restore =
+        (h != INVALID_HANDLE_VALUE) && GetConsoleScreenBufferInfo(h, &csbi);
 
     fflush(stream);
     if (restore) SetConsoleTextAttribute(h, classic_attr(color_env));
@@ -818,7 +871,7 @@ int osr_path_lookup(const char *name, Str *out) {
         const char *p;
         int hit = 0;
 
-        for (p = exts; *p != '\0' && !hit; ) {
+        for (p = exts; *p != '\0' && !hit;) {
             const char *semi = strchr(p, ';');
             size_t len = (semi != NULL) ? (size_t)(semi - p) : strlen(p);
             char with_ext[MAX_PATH];
@@ -827,7 +880,8 @@ int osr_path_lookup(const char *name, Str *out) {
                 memcpy(with_ext, name, name_len);
                 memcpy(with_ext + name_len, p, len);
                 with_ext[name_len + len] = '\0';
-                n = SearchPathA(NULL, with_ext, NULL, (DWORD)sizeof(found), found, NULL);
+                n = SearchPathA(NULL, with_ext, NULL, (DWORD)sizeof(found),
+                                found, NULL);
                 if (n > 0 && n < sizeof(found)) hit = 1;
             }
             if (semi == NULL) break;
@@ -862,8 +916,14 @@ int osr_run_quiet(char *const argv[]) {
 
     rc = _spawnvp(_P_WAIT, argv[0], (const char *const *)argv);
 
-    if (saved_out >= 0) { _dup2(saved_out, 1); _close(saved_out); }
-    if (saved_err >= 0) { _dup2(saved_err, 2); _close(saved_err); }
+    if (saved_out >= 0) {
+        _dup2(saved_out, 1);
+        _close(saved_out);
+    }
+    if (saved_err >= 0) {
+        _dup2(saved_err, 2);
+        _close(saved_err);
+    }
 
     return (rc < 0) ? 127 : (int)rc;
 }
@@ -898,7 +958,10 @@ void base_of(Str *out, const char *path) {
 int osr_copy_bounded(char *dst, unsigned long dst_sz, const char *src) {
     unsigned long len = (unsigned long)strlen(src);
     if (dst_sz == 0) return 0;
-    if (len >= dst_sz) { dst[0] = '\0'; return 0; }
+    if (len >= dst_sz) {
+        dst[0] = '\0';
+        return 0;
+    }
     memcpy(dst, src, len);
     dst[len] = '\0';
     return 1;
@@ -907,7 +970,10 @@ int osr_copy_bounded(char *dst, unsigned long dst_sz, const char *src) {
 int osr_append_bounded(char *dst, unsigned long dst_sz, const char *suffix) {
     unsigned long cur = (unsigned long)strlen(dst);
     unsigned long add = (unsigned long)strlen(suffix);
-    if (cur + add >= dst_sz) { dst[0] = '\0'; return 0; }
+    if (cur + add >= dst_sz) {
+        dst[0] = '\0';
+        return 0;
+    }
     memcpy(dst + cur, suffix, add);
     dst[cur + add] = '\0';
     return 1;
@@ -917,7 +983,8 @@ int osr_append_bounded(char *dst, unsigned long dst_sz, const char *suffix) {
  * systems: every Windows API this tree calls accepts it, and one separator
  * keeps a path comparable no matter which half of the tree composed it.
  * An `a` that already ends in either separator does not get a second one. */
-int osr_path_join(char *out, unsigned long out_sz, const char *a, const char *b) {
+int osr_path_join(char *out, unsigned long out_sz, const char *a,
+                  const char *b) {
     unsigned long len_a = (unsigned long)strlen(a);
     unsigned long len_b = (unsigned long)strlen(b);
     unsigned long need;
@@ -925,7 +992,10 @@ int osr_path_join(char *out, unsigned long out_sz, const char *a, const char *b)
 
     if (out_sz == 0) return 0;
     need = len_a + (has_sep ? 0 : 1) + len_b;
-    if (need >= out_sz) { out[0] = '\0'; return 0; }
+    if (need >= out_sz) {
+        out[0] = '\0';
+        return 0;
+    }
 
     memcpy(out, a, len_a);
     if (!has_sep) out[len_a] = '/';
@@ -944,7 +1014,10 @@ void osr_dirname(const char *path, char *out, unsigned long out_sz) {
     unsigned long len;
 
     if (back != NULL && (slash == NULL || back > slash)) slash = back;
-    if (slash == NULL) { osr_copy_bounded(out, out_sz, "."); return; }
+    if (slash == NULL) {
+        osr_copy_bounded(out, out_sz, ".");
+        return;
+    }
     len = (unsigned long)(slash - path);
     if (out_sz == 0) return;
     if (len >= out_sz) len = out_sz - 1;
@@ -974,7 +1047,8 @@ const char *osr_home(void) {
 }
 
 void osr_expand_home(const char *path, char *out, unsigned long out_sz) {
-    if (path[0] == '~' && (path[1] == '\0' || path[1] == '/' || path[1] == '\\')) {
+    if (path[0] == '~'
+        && (path[1] == '\0' || path[1] == '/' || path[1] == '\\')) {
         const char *home = osr_home();
         if (*home != '\0') {
             osr_copy_bounded(out, out_sz, home);
@@ -988,7 +1062,8 @@ void osr_expand_home(const char *path, char *out, unsigned long out_sz) {
 /* make_one_dir -- one component, "already there" counting as success. */
 static int make_one_dir(const char *path) {
 #ifdef _WIN32
-    return CreateDirectoryA(path, NULL) || GetLastError() == ERROR_ALREADY_EXISTS;
+    return CreateDirectoryA(path, NULL)
+           || GetLastError() == ERROR_ALREADY_EXISTS;
 #else
     return mkdir(path, 0755) == 0 || errno == EEXIST;
 #endif
@@ -1031,11 +1106,17 @@ int osr_copy_file(const char *src, const char *dst) {
     in = fopen(src, "rb");
     if (in == NULL) return 0;
     out = fopen(dst, "wb");
-    if (out == NULL) { fclose(in); return 0; }
+    if (out == NULL) {
+        fclose(in);
+        return 0;
+    }
 
     ok = 1;
     while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
-        if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = 0;
+            break;
+        }
     }
     if (ferror(in)) ok = 0;
 
@@ -1114,17 +1195,18 @@ const char *osr_tmpdir(void) {
  * payload is bytes a child reads back and the text mode a Windows descriptor
  * defaults to would rewrite every newline on the way in. */
 #ifdef _WIN32
-#define OSR_SCRATCH_OPEN(path) \
+#define OSR_SCRATCH_OPEN(path)                                              \
     _open((path), _O_RDWR | _O_CREAT | _O_TRUNC | _O_TEMPORARY | _O_BINARY, \
           _S_IREAD | _S_IWRITE)
-#define OSR_SCRATCH_WRITE(fd, buf, n) ((long)_write((fd), (buf), (unsigned int)(n)))
+#define OSR_SCRATCH_WRITE(fd, buf, n) \
+    ((long)_write((fd), (buf), (unsigned int)(n)))
 #define OSR_SCRATCH_LSEEK _lseek
 #define OSR_SCRATCH_CLOSE _close
 #else
 #define OSR_SCRATCH_OPEN(path) open((path), O_RDWR | O_CREAT | O_TRUNC, 0600)
 #define OSR_SCRATCH_WRITE(fd, buf, n) ((long)write((fd), (buf), (n)))
-#define OSR_SCRATCH_LSEEK lseek
-#define OSR_SCRATCH_CLOSE close
+#define OSR_SCRATCH_LSEEK             lseek
+#define OSR_SCRATCH_CLOSE             close
 #endif
 
 int osr_scratch_fd(const char *tag, const char *text, size_t len) {
@@ -1150,10 +1232,16 @@ int osr_scratch_fd(const char *tag, const char *text, size_t len) {
 
     while (off < len) {
         long n = OSR_SCRATCH_WRITE(fd, text + off, len - off);
-        if (n <= 0) { OSR_SCRATCH_CLOSE(fd); return -1; }
+        if (n <= 0) {
+            OSR_SCRATCH_CLOSE(fd);
+            return -1;
+        }
         off += (size_t)n;
     }
-    if (OSR_SCRATCH_LSEEK(fd, 0, SEEK_SET) != 0) { OSR_SCRATCH_CLOSE(fd); return -1; }
+    if (OSR_SCRATCH_LSEEK(fd, 0, SEEK_SET) != 0) {
+        OSR_SCRATCH_CLOSE(fd);
+        return -1;
+    }
     return fd;
 }
 
@@ -1243,7 +1331,8 @@ void osr_list_dir(Str *out, const char *dir, const char *marker,
     h = FindFirstFileA(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) return;
     do {
-        list_dir_keep(fd.cFileName, dir, marker, strip_suffix, &names, &count, &cap);
+        list_dir_keep(fd.cFileName, dir, marker, strip_suffix, &names, &count,
+                      &cap);
     } while (FindNextFileA(h, &fd));
     FindClose(h);
 #else
@@ -1253,7 +1342,8 @@ void osr_list_dir(Str *out, const char *dir, const char *marker,
     d = opendir(dir);
     if (!d) return;
     while ((ent = readdir(d)) != NULL)
-        list_dir_keep(ent->d_name, dir, marker, strip_suffix, &names, &count, &cap);
+        list_dir_keep(ent->d_name, dir, marker, strip_suffix, &names, &count,
+                      &cap);
     closedir(d);
 #endif
 
@@ -1294,8 +1384,10 @@ FILE *osr_tty_open(FILE **out_stream) {
         if (out_stream != NULL) *out_stream = NULL;
         return NULL;
     }
-    if (out_stream != NULL) *out_stream = outf;
-    else fclose(outf);
+    if (out_stream != NULL)
+        *out_stream = outf;
+    else
+        fclose(outf);
     return in;
 #else
     FILE *tty = fopen("/dev/tty", "r+");

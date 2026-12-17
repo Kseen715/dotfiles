@@ -37,7 +37,9 @@
 
 #include <stddef.h>
 
-static int nerd_font(void *ctx) { return osr_install_nerd_font((const char *)ctx); }
+static int nerd_font(void *ctx) {
+    return osr_install_nerd_font((const char *)ctx);
+}
 
 int osrm_wezterm(void) {
     /* unzip and fontconfig are the font install's own dependencies on POSIX;
@@ -45,7 +47,8 @@ int osrm_wezterm(void) {
      * and the map has no row for either -- so the list is trimmed there rather
      * than asking for two packages that do not exist. */
 #ifndef _WIN32
-    static const char *const pkgs[] = { "wezterm", "unzip", "fontconfig", NULL };
+    static const char *const pkgs[] = { "wezterm", "unzip", "fontconfig",
+                                        NULL };
 #else
     static const char *const pkgs[] = { "wezterm", NULL };
 #endif
@@ -54,10 +57,12 @@ int osrm_wezterm(void) {
 
     ok = osr_pkg_install_step("Installing WezTerm", pkgs);
     ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono") && ok;
+                  (void *)"JetBrainsMono")
+         && ok;
 
     str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/wezterm/.wezterm.lua", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/wezterm/.wezterm.lua",
+              (const char *)NULL);
     str_addzz(&dst, osr_mod_home(), "/.wezterm.lua", (const char *)NULL);
     if (file_exists(str_text(&src)))
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
@@ -65,9 +70,12 @@ int osrm_wezterm(void) {
     /* Palette. The theme's version wins; the dotfiles default covers a theme
      * that ships none. In --module mode OSR_THEME_DIR is whatever the theme
      * picker resolved (section 6). */
-    str_setz(&dst, osr_mod_home(), "/.config/wezterm/colors/osr-rice.toml", (const char *)NULL);
-    if (!osr_install_theme_layer("wezterm", "wezterm-theme.toml", str_text(&dst))) {
-        str_setz(&src, osr_mod_dotfiles(), "/wezterm/wezterm-theme.toml", (const char *)NULL);
+    str_setz(&dst, osr_mod_home(), "/.config/wezterm/colors/osr-rice.toml",
+             (const char *)NULL);
+    if (!osr_install_theme_layer("wezterm", "wezterm-theme.toml",
+                                 str_text(&dst))) {
+        str_setz(&src, osr_mod_dotfiles(), "/wezterm/wezterm-theme.toml",
+                 (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }

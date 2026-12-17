@@ -58,33 +58,31 @@
 typedef int bool;
 #endif
 #ifndef true
-#define true 1
+#define true  1
 #define false 0
 #endif
 #endif
 
-#define NOB_ASSERT assert
+#define NOB_ASSERT        assert
 #define NOB_UNUSED(value) (void)(value)
 
 #define NOB_DA_INIT_CAP 256
-#define nob_da_append(da, item)                                             \
+#define nob_da_append(da, item)                                              \
     do {                                                                     \
         if ((da)->count >= (da)->capacity) {                                 \
-            (da)->capacity = (da)->capacity ? (da)->capacity * 2 : NOB_DA_INIT_CAP; \
-            (da)->items = realloc((da)->items, (da)->capacity * sizeof(*(da)->items)); \
+            (da)->capacity =                                                 \
+                (da)->capacity ? (da)->capacity * 2 : NOB_DA_INIT_CAP;       \
+            (da)->items =                                                    \
+                realloc((da)->items, (da)->capacity * sizeof(*(da)->items)); \
             NOB_ASSERT((da)->items != NULL);                                 \
         }                                                                    \
         (da)->items[(da)->count++] = (item);                                 \
     } while (0)
 
-typedef enum {
-    NOB_INFO,
-    NOB_WARNING,
-    NOB_ERROR,
-    NOB_NO_LOGS
-} Nob_Log_Level;
+typedef enum { NOB_INFO, NOB_WARNING, NOB_ERROR, NOB_NO_LOGS } Nob_Log_Level;
 
-typedef void (Nob_Log_Handler)(Nob_Log_Level level, const char *fmt, va_list args);
+typedef void(Nob_Log_Handler)(Nob_Log_Level level, const char *fmt,
+                              va_list args);
 
 typedef struct {
     const char **items;
@@ -118,11 +116,7 @@ typedef enum {
     NOB_FILE_OTHER
 } Nob_File_Type;
 
-typedef enum {
-    NOB_WALK_CONT,
-    NOB_WALK_SKIP,
-    NOB_WALK_STOP
-} Nob_Walk_Action;
+typedef enum { NOB_WALK_CONT, NOB_WALK_SKIP, NOB_WALK_STOP } Nob_Walk_Action;
 
 typedef struct {
     const char *path;
@@ -147,21 +141,23 @@ extern Nob_Log_Level nob_minimal_log_level;
 
 void nob_log(Nob_Log_Level level, const char *fmt, ...);
 void nob_set_log_handler(Nob_Log_Handler *handler);
-void nob_default_log_handler(Nob_Log_Level level, const char *fmt, va_list args);
+void nob_default_log_handler(Nob_Log_Level level, const char *fmt,
+                             va_list args);
 
 void nob_cmd_append(Nob_Cmd *cmd, const char *arg);
-int  nob_cmd_run(Nob_Cmd *cmd);
-int  nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt);
-int  nob_procs_flush(Nob_Procs *procs);
+int nob_cmd_run(Nob_Cmd *cmd);
+int nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt);
+int nob_procs_flush(Nob_Procs *procs);
 
-int  nob_mkdir_if_not_exists(const char *path);
-int  nob_file_exists(const char *path);
-int  nob_needs_rebuild(const char *output_path, const char **input_paths, size_t input_paths_count);
-int  nob_needs_rebuild1(const char *output_path, const char *input_path);
-int  nob_write_entire_file(const char *path, const void *data, size_t size);
-int  nob_read_entire_file(const char *path, Nob_String_Builder *sb);
-int  nob_delete_file(const char *path);
-int  nob_set_current_dir(const char *path);
+int nob_mkdir_if_not_exists(const char *path);
+int nob_file_exists(const char *path);
+int nob_needs_rebuild(const char *output_path, const char **input_paths,
+                      size_t input_paths_count);
+int nob_needs_rebuild1(const char *output_path, const char *input_path);
+int nob_write_entire_file(const char *path, const void *data, size_t size);
+int nob_read_entire_file(const char *path, Nob_String_Builder *sb);
+int nob_delete_file(const char *path);
+int nob_set_current_dir(const char *path);
 const char *nob_path_name(const char *path);
 
 char *nob_temp_sprintf(const char *fmt, ...);
@@ -172,37 +168,38 @@ int nob_walk_dir(const char *root, Nob_Walk_Func func);
 void nob_go_rebuild_urself(int argc, char **argv, const char *source_path);
 
 #define nob_sb_append_null(sb) nob_da_append((sb), '\0')
-#define nob_sb_append_cstr(sb, cstr)              \
-    do {                                          \
-        const char *nob_sb_s_ = (cstr);           \
-        while (*nob_sb_s_) {                      \
-            nob_da_append((sb), *nob_sb_s_);      \
-            nob_sb_s_++;                          \
-        }                                         \
+#define nob_sb_append_cstr(sb, cstr)         \
+    do {                                     \
+        const char *nob_sb_s_ = (cstr);      \
+        while (*nob_sb_s_) {                 \
+            nob_da_append((sb), *nob_sb_s_); \
+            nob_sb_s_++;                     \
+        }                                    \
     } while (0)
-#define nob_sb_free(sb) free((sb).items)
+#define nob_sb_free(sb)      free((sb).items)
 #define nob_shift(xs, xs_sz) (NOB_ASSERT((xs_sz) > 0), (xs_sz)--, *(xs)++)
-#define NOB_GO_REBUILD_URSELF(argc, argv) nob_go_rebuild_urself((argc), (argv), __FILE__)
+#define NOB_GO_REBUILD_URSELF(argc, argv) \
+    nob_go_rebuild_urself((argc), (argv), __FILE__)
 
 #endif /* NOB89_H_ */
 
 #ifdef NOB89_IMPLEMENTATION
 
-#define NOB89_TMP_CAP 4096
-#define NOB89_FMT_CAP 8192
-#define NOB89_TEMP_CAPACITY (8*1024*1024)
+#define NOB89_TMP_CAP       4096
+#define NOB89_FMT_CAP       8192
+#define NOB89_TEMP_CAPACITY (8 * 1024 * 1024)
 
 #ifdef _WIN32
-#  if defined(_MSC_VER)
+#if defined(_MSC_VER)
 typedef struct _stat Nob89_Stat;
-#    define NOB89_STAT _stat
-#  else
-typedef struct stat Nob89_Stat;
-#    define NOB89_STAT stat
-#  endif
+#define NOB89_STAT _stat
 #else
 typedef struct stat Nob89_Stat;
-#  define NOB89_STAT stat
+#define NOB89_STAT stat
+#endif
+#else
+typedef struct stat Nob89_Stat;
+#define NOB89_STAT stat
 #endif
 
 static char nob89_temp[NOB89_TEMP_CAPACITY];
@@ -214,8 +211,7 @@ Nob_Log_Level nob_minimal_log_level = NOB_INFO;
 /* nob89_temp_alloc -- bump allocation from a fixed arena. Pointers never
  * move and stay valid for the whole run, which is what nob.c's deps list
  * (nob_temp_strdup) relies on. */
-static char *nob89_temp_alloc(size_t size)
-{
+static char *nob89_temp_alloc(size_t size) {
     size_t aligned = (size + 7) & ~(size_t)7;
     char *p;
     if (nob89_temp_size + aligned > NOB89_TEMP_CAPACITY) return NULL;
@@ -224,46 +220,40 @@ static char *nob89_temp_alloc(size_t size)
     return p;
 }
 
-void nob_set_log_handler(Nob_Log_Handler *handler)
-{
+void nob_set_log_handler(Nob_Log_Handler *handler) {
     nob89_log_handler = handler;
 }
 
-void nob_default_log_handler(Nob_Log_Level level, const char *fmt, va_list args)
-{
+void nob_default_log_handler(Nob_Log_Level level, const char *fmt,
+                             va_list args) {
     const char *prefix;
     char buf[NOB89_TMP_CAP];
 
     if (level < nob_minimal_log_level) return;
     switch (level) {
-    case NOB_INFO:    prefix = "[INFO] ";    break;
+    case NOB_INFO: prefix = "[INFO] "; break;
     case NOB_WARNING: prefix = "[WARNING] "; break;
-    case NOB_ERROR:   prefix = "[ERROR] ";   break;
+    case NOB_ERROR: prefix = "[ERROR] "; break;
     case NOB_NO_LOGS: return;
-    default:          prefix = "";           break;
+    default: prefix = ""; break;
     }
     vsprintf(buf, fmt, args);
     fprintf(stderr, "%s%s\n", prefix, buf);
 }
 
-void nob_log(Nob_Log_Level level, const char *fmt, ...)
-{
+void nob_log(Nob_Log_Level level, const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
     nob89_log_handler(level, fmt, args);
     va_end(args);
 }
 
-void nob_cmd_append(Nob_Cmd *cmd, const char *arg)
-{
-    nob_da_append(cmd, arg);
-}
+void nob_cmd_append(Nob_Cmd *cmd, const char *arg) { nob_da_append(cmd, arg); }
 
 /* nob89_cmd_render -- join argv with spaces, single-quoting arguments that
  * contain whitespace or quotes. The result is what nob.c's brief_cmd()
  * parses to produce the autoconf-style one-line-per-output echo. */
-static void nob89_cmd_render(const Nob_Cmd *cmd, char *out, size_t out_cap)
-{
+static void nob89_cmd_render(const Nob_Cmd *cmd, char *out, size_t out_cap) {
     size_t i;
     size_t len;
     int quote;
@@ -299,8 +289,7 @@ static void nob89_cmd_render(const Nob_Cmd *cmd, char *out, size_t out_cap)
     }
 }
 
-int nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt)
-{
+int nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt) {
     char render[NOB89_TMP_CAP];
     int result = 1;
 #ifdef _WIN32
@@ -326,7 +315,8 @@ int nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt)
 
 #ifdef _WIN32
     /* async and redirect degrade away: run in the current console. */
-    status = (int)_spawnvp(_P_WAIT, cmd->items[0], (const char *const *)cmd->items);
+    status =
+        (int)_spawnvp(_P_WAIT, cmd->items[0], (const char *const *)cmd->items);
     if (status == -1) {
         nob_log(NOB_ERROR, "could not run `%s`", cmd->items[0]);
         result = 0;
@@ -336,23 +326,25 @@ int nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt)
     }
 #else
     fdin = fdout = fderr = -1;
-    if (opt.stdin_path)  fdin  = open(opt.stdin_path,  O_RDONLY);
-    if (opt.stdout_path) fdout = open(opt.stdout_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (opt.stderr_path) fderr = open(opt.stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (opt.stdin_path) fdin = open(opt.stdin_path, O_RDONLY);
+    if (opt.stdout_path)
+        fdout = open(opt.stdout_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (opt.stderr_path)
+        fderr = open(opt.stderr_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 
     pid = fork();
     if (pid < 0) {
         nob_log(NOB_ERROR, "fork failed");
         result = 0;
     } else if (pid == 0) {
-        if (fdin  >= 0) dup2(fdin,  STDIN_FILENO);
+        if (fdin >= 0) dup2(fdin, STDIN_FILENO);
         if (fdout >= 0) dup2(fdout, STDOUT_FILENO);
         if (fderr >= 0) dup2(fderr, STDERR_FILENO);
         execvp(cmd->items[0], (char *const *)cmd->items);
         nob_log(NOB_ERROR, "could not exec `%s`", cmd->items[0]);
         exit(127);
     } else {
-        if (fdin  >= 0) close(fdin);
+        if (fdin >= 0) close(fdin);
         if (fdout >= 0) close(fdout);
         if (fderr >= 0) close(fderr);
         if (waitpid(pid, &wstatus, 0) < 0) {
@@ -365,26 +357,25 @@ int nob_cmd_run_opt(Nob_Cmd *cmd, Nob_Cmd_Opt opt)
     }
 #endif
 
-    if (!opt.dont_reset) cmd->count = 0;
-    else cmd->count--;
+    if (!opt.dont_reset)
+        cmd->count = 0;
+    else
+        cmd->count--;
     return result;
 }
 
-int nob_cmd_run(Nob_Cmd *cmd)
-{
+int nob_cmd_run(Nob_Cmd *cmd) {
     Nob_Cmd_Opt opt;
     memset(&opt, 0, sizeof(opt));
     return nob_cmd_run_opt(cmd, opt);
 }
 
-int nob_procs_flush(Nob_Procs *procs)
-{
+int nob_procs_flush(Nob_Procs *procs) {
     NOB_UNUSED(procs);
     return 1;
 }
 
-int nob_mkdir_if_not_exists(const char *path)
-{
+int nob_mkdir_if_not_exists(const char *path) {
 #ifdef _WIN32
     if (_mkdir(path) < 0) {
         if (errno == EEXIST) return 1;
@@ -401,14 +392,13 @@ int nob_mkdir_if_not_exists(const char *path)
     return 1;
 }
 
-int nob_file_exists(const char *path)
-{
+int nob_file_exists(const char *path) {
     Nob89_Stat st;
     return NOB89_STAT(path, &st) == 0;
 }
 
-int nob_needs_rebuild(const char *output_path, const char **input_paths, size_t input_paths_count)
-{
+int nob_needs_rebuild(const char *output_path, const char **input_paths,
+                      size_t input_paths_count) {
     Nob89_Stat out_st;
     size_t i;
 
@@ -421,13 +411,11 @@ int nob_needs_rebuild(const char *output_path, const char **input_paths, size_t 
     return 0;
 }
 
-int nob_needs_rebuild1(const char *output_path, const char *input_path)
-{
+int nob_needs_rebuild1(const char *output_path, const char *input_path) {
     return nob_needs_rebuild(output_path, &input_path, 1);
 }
 
-int nob_write_entire_file(const char *path, const void *data, size_t size)
-{
+int nob_write_entire_file(const char *path, const void *data, size_t size) {
     FILE *f;
     f = fopen(path, "wb");
     if (f == NULL) {
@@ -443,18 +431,26 @@ int nob_write_entire_file(const char *path, const void *data, size_t size)
     return 1;
 }
 
-int nob_read_entire_file(const char *path, Nob_String_Builder *sb)
-{
+int nob_read_entire_file(const char *path, Nob_String_Builder *sb) {
     FILE *f;
     long n;
     size_t need;
 
     f = fopen(path, "rb");
     if (f == NULL) return 0;
-    if (fseek(f, 0, SEEK_END) < 0) { fclose(f); return 0; }
+    if (fseek(f, 0, SEEK_END) < 0) {
+        fclose(f);
+        return 0;
+    }
     n = ftell(f);
-    if (n < 0) { fclose(f); return 0; }
-    if (fseek(f, 0, SEEK_SET) < 0) { fclose(f); return 0; }
+    if (n < 0) {
+        fclose(f);
+        return 0;
+    }
+    if (fseek(f, 0, SEEK_SET) < 0) {
+        fclose(f);
+        return 0;
+    }
 
     need = sb->count + (size_t)n;
     if (need > sb->capacity) {
@@ -471,13 +467,9 @@ int nob_read_entire_file(const char *path, Nob_String_Builder *sb)
     return 1;
 }
 
-int nob_delete_file(const char *path)
-{
-    return remove(path) == 0;
-}
+int nob_delete_file(const char *path) { return remove(path) == 0; }
 
-int nob_set_current_dir(const char *path)
-{
+int nob_set_current_dir(const char *path) {
 #ifdef _WIN32
     return SetCurrentDirectoryA(path) ? 1 : 0;
 #else
@@ -485,8 +477,7 @@ int nob_set_current_dir(const char *path)
 #endif
 }
 
-const char *nob_path_name(const char *path)
-{
+const char *nob_path_name(const char *path) {
 #ifdef _WIN32
     const char *p1 = strrchr(path, '/');
     const char *p2 = strrchr(path, '\\');
@@ -498,8 +489,7 @@ const char *nob_path_name(const char *path)
 #endif
 }
 
-char *nob_temp_sprintf(const char *fmt, ...)
-{
+char *nob_temp_sprintf(const char *fmt, ...) {
     char scratch[NOB89_FMT_CAP];
     size_t n;
     char *p;
@@ -516,13 +506,9 @@ char *nob_temp_sprintf(const char *fmt, ...)
     return p;
 }
 
-char *nob_temp_strdup(const char *cstr)
-{
-    return nob_temp_sprintf("%s", cstr);
-}
+char *nob_temp_strdup(const char *cstr) { return nob_temp_sprintf("%s", cstr); }
 
-static Nob_File_Type nob_get_file_type(const char *path)
-{
+static Nob_File_Type nob_get_file_type(const char *path) {
 #ifdef _WIN32
     DWORD attr = GetFileAttributesA(path);
     if (attr == INVALID_FILE_ATTRIBUTES) return (Nob_File_Type)-1;
@@ -541,8 +527,8 @@ static Nob_File_Type nob_get_file_type(const char *path)
 }
 
 #ifdef _WIN32
-static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func, size_t level)
-{
+static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func,
+                               size_t level) {
     char *pattern;
     WIN32_FIND_DATAA fd;
     HANDLE h;
@@ -569,7 +555,10 @@ static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func, size_t leve
         const char *name = fd.cFileName;
         if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
             char *child = nob_temp_sprintf("%s\\%s", path, name);
-            if (!nob89_walk_dir_impl(child, func, level + 1)) { FindClose(h); return 0; }
+            if (!nob89_walk_dir_impl(child, func, level + 1)) {
+                FindClose(h);
+                return 0;
+            }
         }
         if (!FindNextFileA(h, &fd)) break;
     }
@@ -577,8 +566,8 @@ static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func, size_t leve
     return 1;
 }
 #else
-static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func, size_t level)
-{
+static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func,
+                               size_t level) {
     DIR *d;
     struct dirent *ent;
     Nob_File_Type type;
@@ -603,17 +592,20 @@ static int nob89_walk_dir_impl(const char *path, Nob_Walk_Func func, size_t leve
         char *child;
         ent = readdir(d);
         if (ent == NULL) break;
-        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
         child = nob_temp_sprintf("%s/%s", path, ent->d_name);
-        if (!nob89_walk_dir_impl(child, func, level + 1)) { closedir(d); return 0; }
+        if (!nob89_walk_dir_impl(child, func, level + 1)) {
+            closedir(d);
+            return 0;
+        }
     }
     closedir(d);
     return 1;
 }
 #endif
 
-int nob_walk_dir(const char *root, Nob_Walk_Func func)
-{
+int nob_walk_dir(const char *root, Nob_Walk_Func func) {
     return nob89_walk_dir_impl(root, func, 0);
 }
 
@@ -623,8 +615,7 @@ int nob_walk_dir(const char *root, Nob_Walk_Func func)
  * "Unknown option -std=c89" before cc1 even runs. (faucc still cannot
  * actually compile this header -- its cc1 predates what glibc headers do --
  * but the command line has to be valid first.) */
-static int nob89_cc_is_faucc(const char *c)
-{
+static int nob89_cc_is_faucc(const char *c) {
     const char *base = c;
     const char *p;
     size_t len;
@@ -642,8 +633,7 @@ static int nob89_cc_is_faucc(const char *c)
  * option '-std=c89'". The patched driver (modules/src/lcc-linux.c) already
  * forces -std=c89 on its own cpp line and rcc is a C89 compiler natively,
  * so the C89 pin below can be skipped for it the same way it is for faucc. */
-static int nob89_cc_is_lcc(const char *c)
-{
+static int nob89_cc_is_lcc(const char *c) {
     const char *base = c;
     const char *p;
     size_t len;
@@ -654,8 +644,7 @@ static int nob89_cc_is_lcc(const char *c)
     return len == 3 && memcmp(base, "lcc", 3) == 0;
 }
 
-void nob_go_rebuild_urself(int argc, char **argv, const char *source_path)
-{
+void nob_go_rebuild_urself(int argc, char **argv, const char *source_path) {
     const char *self;
     const char *ins[1];
     const char *cc;
@@ -702,11 +691,14 @@ void nob_go_rebuild_urself(int argc, char **argv, const char *source_path)
          * backend, which is what got us here and is known to work. faucc
          * does not accept -std=c89 at all, and lcc's driver reads it as a
          * linker input on a link line; both already compile as C89. */
-        nob_log(NOB_WARNING, "rebuild failed in %s's default mode; retrying with -DNOB89", cc);
+        nob_log(NOB_WARNING,
+                "rebuild failed in %s's default mode; retrying with -DNOB89",
+                cc);
         memset(&cmd, 0, sizeof(cmd));
         nob_cmd_append(&cmd, cc);
         nob_cmd_append(&cmd, "-DNOB89");
-        if (!nob89_cc_is_faucc(cc) && !nob89_cc_is_lcc(cc)) nob_cmd_append(&cmd, "-std=c89");
+        if (!nob89_cc_is_faucc(cc) && !nob89_cc_is_lcc(cc))
+            nob_cmd_append(&cmd, "-std=c89");
         nob_cmd_append(&cmd, "-o");
         nob_cmd_append(&cmd, self);
         nob_cmd_append(&cmd, source_path);

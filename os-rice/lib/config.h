@@ -42,7 +42,8 @@ int osr_seed_empty(const char *dst);
  * region between them replaced, appended when there is no region yet. This is
  * the whole of ensure_block except the writing, and `osr user compose-block`
  * is this function with the body on stdin. */
-void osr_compose_block(Str *out, const char *path, const char *name, const char *body);
+void osr_compose_block(Str *out, const char *path, const char *name,
+                       const char *body);
 /* osr_ensure_block -- the same, written back as the riced user. */
 int osr_ensure_block(const char *path, const char *name, const char *body);
 
@@ -57,10 +58,12 @@ int osr_install_xprofile_loader(const char *dir, const char *xprofile);
 /* osr_compose_json_config -- the dotfiles base with the rice's keys merged
  * over it. Falls back to the base alone when there is no fragment or no
  * python3: a missing merge tool is a cosmetic loss, not a failed rice (§9). */
-int osr_compose_json_config(const char *base, const char *frag, const char *dst);
+int osr_compose_json_config(const char *base, const char *frag,
+                            const char *dst);
 /* osr_compose_starship_config -- the base body (its default palette table,
  * which must stay last in the file, stripped) followed by the rice's. */
-int osr_compose_starship_config(const char *base, const char *frag, const char *dst);
+int osr_compose_starship_config(const char *base, const char *frag,
+                                const char *dst);
 
 /* --- configs adapted to the installed app (§9: degrade, never break) ------ */
 /* osr_install_foot_palette -- foot 1.26 renamed the palette sections; the
@@ -77,7 +80,8 @@ int osr_install_alacritty_config(const char *src, const char *dst);
  * the theme.list `config:` directive. */
 int osr_apply_config(const char *name);
 
-/* --- Mozilla profiles ------------------------------------------------------ */
+/* --- Mozilla profiles ------------------------------------------------------
+ */
 /* osr_mozilla_profiles -- every profile directory under root (~/.mozilla/
  * firefox), one per line: profiles.ini when there is one, else the *.default*
  * glob so a profile made before that file still gets the layer. */
@@ -85,7 +89,8 @@ void osr_mozilla_profiles(Str *out, const char *root);
 /* osr_install_mozilla_layer -- user.js and/or chrome/userChrome.css into every
  * profile. Either path may be NULL or "". A profile-less app warns rather than
  * guessing a name the app would ignore. */
-int osr_install_mozilla_layer(const char *root, const char *user_js, const char *user_chrome);
+int osr_install_mozilla_layer(const char *root, const char *user_js,
+                              const char *user_chrome);
 
 /* --- .desktop launcher switches --------------------------------------------
  * osr_desktop_add_flags -- add command-line switches to every installed
@@ -109,9 +114,9 @@ int osr_install_mozilla_layer(const char *root, const char *user_js, const char 
  * ships no entry), which is the caller's cue to say the switches went nowhere.
  * Reads OSR_DESKTOP_DIRS for the system directories to scan. */
 #ifndef _WIN32
-int osr_desktop_add_flags(const char *id, const char *pattern, const char *flags);
+int osr_desktop_add_flags(const char *id, const char *pattern,
+                          const char *flags);
 #endif
-
 
 /* --- wallpaper: one resolution, one installed copy (§6) --------------------
  *

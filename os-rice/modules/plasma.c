@@ -7,9 +7,10 @@
  * layer for KDE is kde/color-scheme.colors.tmpl, applied by hand today.
  *
  * WHAT STARTS IT is somebody else's job, and deliberately: a workstation gets
- * one from modules/sddm.c, and a headless box gets one from modules/weston-rdp.c
- * (which autolaunches startplasma-wayland inside the RDP compositor). Installing
- * a desktop and choosing how it is entered are two decisions.
+ * one from modules/sddm.c, and a headless box gets one from
+ * modules/weston-rdp.c (which autolaunches startplasma-wayland inside the RDP
+ * compositor). Installing a desktop and choosing how it is entered are two
+ * decisions.
  *
  * C89.
  */
@@ -18,6 +19,7 @@
 #include <stddef.h>
 
 int osrm_plasma(void) {
-    static const char *const pkgs[] = { "plasma-desktop", "plasma-wayland", NULL };
+    static const char *const pkgs[] = { "plasma-desktop", "plasma-wayland",
+                                        NULL };
     return osr_pkg_install_step("Installing KDE Plasma", pkgs);
 }

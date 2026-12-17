@@ -3,10 +3,9 @@
 
 import argparse
 import os
-from pathlib import Path
 import shutil
 import zipfile
-
+from pathlib import Path
 
 LDAP_QUERY = "modules/LDAPDirectoryQuery.sys.mjs"
 CHROME = "chrome/messenger/content/messenger/"
@@ -135,73 +134,108 @@ CARD_AVATAR = """    this.senderAvatar.hidden = false;
 
 EDITS = {
     LDAP_QUERY: (
-        ('import { LDAPListenerBase }',
-         'import { readLdapPhoto } from "resource:///modules/OsrLdapAvatar.sys.mjs";\n'
-         'import { LDAPListenerBase }'),
-        ("      ldapUrl.attributes,",
-         '      `${ldapUrl.attributes || "*"},thumbnailPhoto,jpegPhoto`,'),
-        ("    newCard.directoryUID = this._directory.UID;",
-         CONTACT_PHOTO + "    newCard.directoryUID = this._directory.UID;"),
+        (
+            "import { LDAPListenerBase }",
+            'import { readLdapPhoto } from "resource:///modules/OsrLdapAvatar.sys.mjs";\n'
+            "import { LDAPListenerBase }",
+        ),
+        (
+            "      ldapUrl.attributes,",
+            '      `${ldapUrl.attributes || "*"},thumbnailPhoto,jpegPhoto`,',
+        ),
+        (
+            "    newCard.directoryUID = this._directory.UID;",
+            CONTACT_PHOTO + "    newCard.directoryUID = this._directory.UID;",
+        ),
     ),
     CHROME + "contact-avatar.mjs": (
-        ("\n/**\n * Create a circular avatar",
-         '\nconst { findLdapAvatar } = ChromeUtils.importESModule(\n'
-         '  "resource:///modules/OsrLdapAvatar.sys.mjs"\n'
-         ');\n'
-         'const { MailServices } = ChromeUtils.importESModule(\n'
-         '  "resource:///modules/MailServices.sys.mjs"\n'
-         ');\n'
-         '\n/**\n * Create a circular avatar'),
-        # Recycled thread cards: a stale visible <img src=""> shows its old alt text.
-        ('    this.#image.src = "";\n    this.#image.removeAttribute("data-l10n-id");',
-         '    this.#image.src = "";\n    this.#image.hidden = true;\n'
-         '    this.#image.removeAttribute("data-l10n-id");\n'
-         '    this.#image.removeAttribute("alt");'),
-        ('    this.removeAttribute("class");',
-         '    this.classList.remove("is-mail-list");'),
-        ("    const photoURL = card?.photoURL;",
-         '    const photoURL = card?.photoURL || card?.getProperty?.("LdapPhotoURL", "");'),
-        ('}\ncustomElements.define("contact-avatar", ContactAvatar);',
-         MESSAGE_AVATAR + '}\ncustomElements.define("contact-avatar", ContactAvatar);'),
+        (
+            "\n/**\n * Create a circular avatar",
+            "\nconst { findLdapAvatar } = ChromeUtils.importESModule(\n"
+            '  "resource:///modules/OsrLdapAvatar.sys.mjs"\n'
+            ");\n"
+            "const { MailServices } = ChromeUtils.importESModule(\n"
+            '  "resource:///modules/MailServices.sys.mjs"\n'
+            ");\n"
+            "\n/**\n * Create a circular avatar",
+        ),
+        # Recycled thread cards: a stale visible <img src=""> shows its old
+        # alt text.
+        (
+            '    this.#image.src = "";\n    this.#image.removeAttribute("data-l10n-id");',
+            '    this.#image.src = "";\n    this.#image.hidden = true;\n'
+            '    this.#image.removeAttribute("data-l10n-id");\n'
+            '    this.#image.removeAttribute("alt");',
+        ),
+        (
+            '    this.removeAttribute("class");',
+            '    this.classList.remove("is-mail-list");',
+        ),
+        (
+            "    const photoURL = card?.photoURL;",
+            '    const photoURL = card?.photoURL || card?.getProperty?.("LdapPhotoURL", "");',
+        ),
+        (
+            '}\ncustomElements.define("contact-avatar", ContactAvatar);',
+            MESSAGE_AVATAR
+            + '}\ncustomElements.define("contact-avatar", ContactAvatar);',
+        ),
     ),
     CHROME + "addressbook/aboutAddressBook.js": (
-        ('      card.photoURL || "chrome://messenger/skin/icons/new/compact/user.svg";',
-         '      card.photoURL ||\n'
-         '      card.getProperty("LdapPhotoURL", "") ||\n'
-         '      "chrome://messenger/skin/icons/new/compact/user.svg";'),
+        (
+            '      card.photoURL || "chrome://messenger/skin/icons/new/compact/user.svg";',
+            "      card.photoURL ||\n"
+            '      card.getProperty("LdapPhotoURL", "") ||\n'
+            '      "chrome://messenger/skin/icons/new/compact/user.svg";',
+        ),
     ),
     CHROME + "header-fields.js": (
-        ('    AddrBookUtils: "resource:///modules/AddrBookUtils.sys.mjs",',
-         '    findLdapAvatar: "resource:///modules/OsrLdapAvatar.sys.mjs",\n'
-         '    AddrBookUtils: "resource:///modules/AddrBookUtils.sys.mjs",'),
+        (
+            '    AddrBookUtils: "resource:///modules/AddrBookUtils.sys.mjs",',
+            '    findLdapAvatar: "resource:///modules/OsrLdapAvatar.sys.mjs",\n'
+            '    AddrBookUtils: "resource:///modules/AddrBookUtils.sys.mjs",',
+        ),
         (STOCK_HEADER_AVATAR, HEADER_AVATAR),
     ),
     CHROME + "thread-card.mjs": (
-        ('import { TreeViewTableRow }',
-         'import "chrome://messenger/content/contact-avatar.mjs";\n'
-         'import { TreeViewTableRow }'),
-        ('import "chrome://messenger/content/thread-card-tags.mjs";',
-         'import "chrome://messenger/content/thread-card-tags.mjs";\n\n'
-         'const { MailServices } = ChromeUtils.importESModule(\n'
-         '  "resource:///modules/MailServices.sys.mjs"\n'
-         ');'),
-        ('    this.senderLine = this.querySelector(".sender");',
-         '    this.senderLine = this.querySelector(".sender");\n'
-         '    this.senderAvatar = this.querySelector(".thread-card-avatar");'),
-        ('    if (propertiesSet.has("dummy")) {',
-         '    if (propertiesSet.has("dummy")) {\n      this.senderAvatar.hidden = true;'),
-        ('    this.senderLine.textContent = data.sender;',
-         CARD_AVATAR + '    this.senderLine.textContent = data.sender;'),
+        (
+            "import { TreeViewTableRow }",
+            'import "chrome://messenger/content/contact-avatar.mjs";\n'
+            "import { TreeViewTableRow }",
+        ),
+        (
+            'import "chrome://messenger/content/thread-card-tags.mjs";',
+            'import "chrome://messenger/content/thread-card-tags.mjs";\n\n'
+            "const { MailServices } = ChromeUtils.importESModule(\n"
+            '  "resource:///modules/MailServices.sys.mjs"\n'
+            ");",
+        ),
+        (
+            '    this.senderLine = this.querySelector(".sender");',
+            '    this.senderLine = this.querySelector(".sender");\n'
+            '    this.senderAvatar = this.querySelector(".thread-card-avatar");',
+        ),
+        (
+            '    if (propertiesSet.has("dummy")) {',
+            '    if (propertiesSet.has("dummy")) {\n      this.senderAvatar.hidden = true;',
+        ),
+        (
+            "    this.senderLine.textContent = data.sender;",
+            CARD_AVATAR + "    this.senderLine.textContent = data.sender;",
+        ),
     ),
     CHROME + "about3Pane.xhtml": (
-        ('            <img class="read-status" src="" alt="" />\n          </div>',
-         '            <img class="read-status" src="" alt="" />\n          </div>\n'
-         '          <contact-avatar class="thread-card-avatar" hidden="hidden" '
-         'aria-hidden="true"></contact-avatar>'),
+        (
+            '            <img class="read-status" src="" alt="" />\n          </div>',
+            '            <img class="read-status" src="" alt="" />\n          </div>\n'
+            '          <contact-avatar class="thread-card-avatar" hidden="hidden" '
+            'aria-hidden="true"></contact-avatar>',
+        ),
     ),
     "chrome/classic/skin/classic/messenger/shared/threadCard.css": (
-        ("        & .read-status-column {",
-         """        &:has(> .thread-card-avatar:not([hidden])) {
+        (
+            "        & .read-status-column {",
+            """        &:has(> .thread-card-avatar:not([hidden])) {
           grid-template-columns: auto auto minmax(0, 1fr);
         }
 
@@ -215,7 +249,8 @@ EDITS = {
           display: none;
         }
 
-        & .read-status-column {"""),
+        & .read-status-column {""",
+        ),
     ),
 }
 
@@ -227,8 +262,11 @@ def patch_archive(source, destination):
             contents = original.read(name).decode()
             updated = contents
             if name == LDAP_QUERY:
-                # Upgrade archives made by either version of the address book patch.
-                legacy_photo = LDAP_PHOTO.replace(PHOTO_READ, LEGACY_PHOTO_READ, 1)
+                # Upgrade archives made by either version of the address
+                # book patch.
+                legacy_photo = LDAP_PHOTO.replace(
+                    PHOTO_READ, LEGACY_PHOTO_READ, 1
+                )
                 updated = updated.replace(legacy_photo, CONTACT_PHOTO, 1)
                 updated = updated.replace(LDAP_PHOTO, CONTACT_PHOTO, 1)
             for before, after in edits:
@@ -239,8 +277,15 @@ def patch_archive(source, destination):
                 updated = updated.replace(before, after, 1)
             if updated != contents:
                 patched[name] = updated.encode()
-        module = Path(__file__).with_name("thunderbird-ldap-avatar.sys.mjs").read_bytes()
-        if AVATAR_MODULE not in original.namelist() or original.read(AVATAR_MODULE) != module:
+        module = (
+            Path(__file__)
+            .with_name("thunderbird-ldap-avatar.sys.mjs")
+            .read_bytes()
+        )
+        if (
+            AVATAR_MODULE not in original.namelist()
+            or original.read(AVATAR_MODULE) != module
+        ):
             patched[AVATAR_MODULE] = module
         if not patched:
             return
@@ -252,7 +297,9 @@ def patch_archive(source, destination):
                         if entry.filename in patched:
                             archive.writestr(entry, patched[entry.filename])
                         else:
-                            with original.open(entry) as src, archive.open(entry, "w") as dst:
+                            with original.open(entry) as src, archive.open(
+                                entry, "w"
+                            ) as dst:
                                 shutil.copyfileobj(src, dst)
                     if AVATAR_MODULE not in original.namelist():
                         archive.writestr(AVATAR_MODULE, module)
@@ -264,8 +311,12 @@ def patch_archive(source, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="original Thunderbird omni.ja")
-    parser.add_argument("destination", type=Path, help="new archive, must not already exist")
+    parser.add_argument(
+        "source", type=Path, help="original Thunderbird omni.ja"
+    )
+    parser.add_argument(
+        "destination", type=Path, help="new archive, must not already exist"
+    )
     args = parser.parse_args()
     try:
         patch_archive(args.source, args.destination)

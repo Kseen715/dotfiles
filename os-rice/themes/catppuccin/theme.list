@@ -1,4 +1,4 @@
-# themes/catppuccin/theme.list — a theme is its PALETTE (§6b). Metadata plus colors, in
+# themes/catppuccin/theme.list - a theme is its PALETTE (§6b). Metadata plus colors, in
 # the same newline `key: value` shape as rice.list (Decisions: no TOML, a
 # `while read` loop is the whole parser).
 #

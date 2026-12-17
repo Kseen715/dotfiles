@@ -84,7 +84,11 @@ static const char *in_tree(const char *rel) {
     static int next = 0;
     HStr *p;
     HStr full;
-    if (!ready) { int i; for (i = 0; i < 3; i++) hs_init(&ring[i]); ready = 1; }
+    if (!ready) {
+        int i;
+        for (i = 0; i < 3; i++) hs_init(&ring[i]);
+        ready = 1;
+    }
     p = &ring[next];
     next = (next + 1) % 3;
     hs_init(&full);
@@ -144,17 +148,19 @@ int main(void) {
      * ================================================================ */
     on_theme("nord");
     wp(NULL, NULL);
-    out_has("01-first.png",
+    out_has(
+        "01-first.png",
         "show: with nothing chosen, the theme's first image is the answer -- "
         "the numeric prefixes in a wallpapers/ directory are what order it");
-    out_lacks("README.txt",
+    out_lacks(
+        "README.txt",
         "show: the placeholder README is not an image and is never offered");
 
     on_theme("bare");
     wp(NULL, NULL);
     out_has("(none)",
-        "show: a theme whose wallpapers/ holds only a placeholder says so "
-        "rather than printing an empty line");
+            "show: a theme whose wallpapers/ holds only a placeholder says so "
+            "rather than printing an empty line");
 
     /* ================================================================
      * 2. Listing
@@ -163,7 +169,7 @@ int main(void) {
     wp("--list", NULL);
     out_has("01-first.png", "--list: the theme's images are listed");
     out_has("02-second.jpg", "--list: including the .jpg -- extension is not "
-        "how an image is recognised");
+                             "how an image is recognised");
     out_lacks("README.txt", "--list: and the placeholder is not");
 
     /* ================================================================
@@ -174,15 +180,18 @@ int main(void) {
     wp(NULL, NULL);
     out_has("02-second.jpg", "set: the pick is what a later show reports");
 
-    state_has("wallpaper.nord: \"",
+    state_has(
+        "wallpaper.nord: \"",
         "set: the choice is keyed BY THEME -- switching away and back returns "
         "this image, not whatever was chosen for another theme");
 
-    osr_assert_tree_is(&sb, "home/Pictures/Wallpapers",
+    osr_assert_tree_is(
+        &sb, "home/Pictures/Wallpapers",
         "home/Pictures/Wallpapers\n"
         "home/Pictures/Wallpapers/02-second.jpg\n",
         "set: the image is copied into the user's own Pictures/Wallpapers");
-    state_has("wallpaper: \"",
+    state_has(
+        "wallpaper: \"",
         "set: and the INSTALLED copy is recorded separately under `wallpaper` "
         "-- that is the path a setter and a lockscreen config point at, "
         "because the choice above may live inside the os-rice checkout");
@@ -190,7 +199,8 @@ int main(void) {
     /* Another theme does not inherit the choice. */
     on_theme("bare");
     wp(NULL, NULL);
-    out_has("(none)",
+    out_has(
+        "(none)",
         "set: another theme keeps its own answer rather than inheriting one");
 
     /* An image from outside any theme is a legitimate choice: this is a
@@ -201,15 +211,16 @@ int main(void) {
     wp(hs_text(&p), NULL);
     wp(NULL, NULL);
     out_has("outside.png",
-        "set: an image from outside any theme can be chosen -- this is the "
-        "user's own setting, not a curated list");
+            "set: an image from outside any theme can be chosen -- this is the "
+            "user's own setting, not a curated list");
 
     /* ================================================================
      * 4. Cycling
      * ================================================================ */
     on_theme("nord");
     wp("--next", NULL);
-    out_has("second",
+    out_has(
+        "second",
         "--next: steps off the theme's first image and prints where it landed");
     {
         /* Two steps must not land on the same image: a cycle that does not
@@ -221,7 +232,7 @@ int main(void) {
         wp("--next", NULL);
         wp(NULL, NULL);
         osr_assert_true(strcmp(hs_text(&first), osr_sb_capture(&sb)) != 0,
-            "--next: a second step lands on a different image");
+                        "--next: a second step lands on a different image");
         hs_free(&first);
     }
 
@@ -236,9 +247,11 @@ int main(void) {
         for (i = 0; i < 6 && !reached; i++) {
             wp("--next", NULL);
             wp(NULL, NULL);
-            if (strstr(osr_sb_capture(&sb), "03 spaced.png") != NULL) reached = 1;
+            if (strstr(osr_sb_capture(&sb), "03 spaced.png") != NULL)
+                reached = 1;
         }
-        osr_assert_true(reached,
+        osr_assert_true(
+            reached,
             "--next: an image whose name contains a space is reachable -- the "
             "library is walked a line at a time, not split on whitespace");
     }
@@ -259,11 +272,11 @@ int main(void) {
     osr_sb_rm(&sb, "extra/temporary.png");
     wp(NULL, NULL);
     out_lacks("temporary.png",
-        "a choice whose source has been deleted since is not reported");
+              "a choice whose source has been deleted since is not reported");
     out_has("01-first.png",
-        "...it falls back to the theme's default rather than naming a path "
-        "that is not there -- a setter handed a missing file leaves the "
-        "desktop silently unchanged");
+            "...it falls back to the theme's default rather than naming a path "
+            "that is not there -- a setter handed a missing file leaves the "
+            "desktop silently unchanged");
 
     /* ================================================================
      * 6. The error paths
@@ -277,22 +290,24 @@ int main(void) {
     osr_assert_true(wp("-x", NULL) != 0, "an unknown short option fails too");
 
     hs_path(&p, hs_text(&sb.root), "extra/nothing-here.png");
-    osr_assert_true(wp(hs_text(&p), NULL) != 0, "a file that is not there fails");
+    osr_assert_true(wp(hs_text(&p), NULL) != 0,
+                    "a file that is not there fails");
 
-    osr_assert_true(wp(in_tree("themes/nord/wallpapers/README.txt"), NULL) != 0,
+    osr_assert_true(
+        wp(in_tree("themes/nord/wallpapers/README.txt"), NULL) != 0,
         "a file that is not an image is refused -- setting a text file as a "
         "wallpaper leaves a desktop that silently did not change");
 
     /* An option that takes an operand, given none. */
     osr_assert_rc(wp("--user", NULL), 1,
-        "an option missing its operand exits 1");
-    out_has("user needs a name",
-        "...and says which option was missing what");
+                  "an option missing its operand exits 1");
+    out_has("user needs a name", "...and says which option was missing what");
 
     /* A recorded theme that has been deleted since. The library it would
      * offer would be another theme's, so it stops rather than guessing. */
     on_theme("nosuchtheme");
-    osr_assert_true(wp(NULL, NULL) != 0,
+    osr_assert_true(
+        wp(NULL, NULL) != 0,
         "a recorded theme that no longer exists is an error, not a guess -- "
         "the images it would otherwise offer belong to a different theme");
 

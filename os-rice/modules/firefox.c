@@ -4,18 +4,21 @@
  *
  *   user.js                 dotfiles-owned (10) -- the low-memory tuning.
  *                           Re-applied at every start, overwritten on update.
- *   chrome/userChrome.css   rice-owned (90) -- chrome colors, swapped on switch.
+ *   chrome/userChrome.css   rice-owned (90) -- chrome colors, swapped on
+ *                           switch.
  *
  * Both land in EVERY profile (osr_install_mozilla_layer walks profiles.ini),
  * because a Mozilla profile directory has a random name and there is no fixed
  * path to install into.
  *
- * Why user.js and not prefs.js: prefs.js is rewritten by the browser on exit, so
- * anything written there is lost. user.js is read-only input, applied on top.
+ * Why user.js and not prefs.js: prefs.js is rewritten by the browser on exit,
+ * so anything written there is lost. user.js is read-only input, applied on
+ * top.
  *
- * The low-RAM set targets the two things that actually dominate Firefox's RSS on
- * a small machine: the number of content processes, and how many back/forward
- * page states are kept alive in memory. See dotfiles config/firefox/user.js.
+ * The low-RAM set targets the two things that actually dominate Firefox's RSS
+ * on a small machine: the number of content processes, and how many
+ * back/forward page states are kept alive in memory. See dotfiles
+ * config/firefox/user.js.
  *
  * Was modules/firefox.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.
@@ -31,25 +34,26 @@
 int osrm_firefox(void) {
     static const char *const pkgs[] = { "firefox", NULL };
     /* Firefox's own profile-root resolution order, so os-rice writes into the
-     * profile the browser will read rather than into the one it would have made.
+     * profile the browser will read rather than into the one it would have
+     * made.
      *
      *   ~/.mozilla/firefox          the classic root. Firefox still prefers it
      *                               when it exists, so it stays first.
-     *   ~/.config/mozilla/firefox   XDG base directories, honoured by default as
-     *                               of 154. A machine that first ran Firefox on
-     *                               154+ has ONLY this one. Spelled from
-     *                               OSR_HOME and not from $XDG_CONFIG_HOME on
-     *                               purpose: this module runs as root, where
-     *                               that variable points at /root.
+     *   ~/.config/mozilla/firefox   XDG base directories, honoured by default
+     *                               as of 154. A machine that first ran
+     *                               Firefox on 154+ has ONLY this one.
+     *                               Spelled from OSR_HOME and not from
+     *                               $XDG_CONFIG_HOME on purpose: this module
+     *                               runs as root, where that variable points
+     *                               at /root.
      *   ~/snap, ~/.var/app          a sandboxed build keeps its profile inside
      *                               the sandbox and leaves every classic root
-     *                               empty. Ubuntu's `firefox` deb is a snap stub.
+     *                               empty. Ubuntu's `firefox` deb is a snap
+     * stub.
      */
     static const char *const alts[] = {
-        "/.config/mozilla/firefox",
-        "/snap/firefox/common/.mozilla/firefox",
-        "/.var/app/org.mozilla.firefox/.mozilla/firefox",
-        NULL
+        "/.config/mozilla/firefox", "/snap/firefox/common/.mozilla/firefox",
+        "/.var/app/org.mozilla.firefox/.mozilla/firefox", NULL
     };
     Str root, js, css, profiles;
     char *argv[4];
@@ -73,8 +77,9 @@ int osrm_firefox(void) {
             if (dir_exists(str_text(&alt))) {
                 str_reset(&root);
                 str_addz(&root, str_text(&alt));
-                osr_infof("profile root is %s (not the classic ~/.mozilla/firefox)",
-                          str_text(&root));
+                osr_infof(
+                    "profile root is %s (not the classic ~/.mozilla/firefox)",
+                    str_text(&root));
                 str_free(&alt);
                 break;
             }
@@ -86,7 +91,8 @@ int osrm_firefox(void) {
     {
         Str base;
         str_init(&base);
-        str_addzz(&base, osr_mod_dotfiles(), "/firefox/user.js", (const char *)NULL);
+        str_addzz(&base, osr_mod_dotfiles(), "/firefox/user.js",
+                  (const char *)NULL);
         if (file_exists(str_text(&base))) str_addz(&js, str_text(&base));
         str_free(&base);
     }
@@ -97,30 +103,36 @@ int osrm_firefox(void) {
      * half-themed -- the prefs applied, the colors not -- with no line anywhere
      * naming the reason. */
     if (css.len == 0)
-        osr_warnf("no Firefox theme layer: neither themes/%s/config/firefox/userChrome.css "
-                  "nor a rendered firefox/userChrome.css.tmpl - Firefox keeps its default chrome",
-                  *osr_mod_theme() != '\0' ? osr_mod_theme() : "?");
+        osr_warnf(
+            "no Firefox theme layer: neither themes/%s/config/firefox/userChrome.css "
+            "nor a rendered firefox/userChrome.css.tmpl - Firefox keeps its default chrome",
+            *osr_mod_theme() != '\0' ? osr_mod_theme() : "?");
 
     /* A machine that has never launched Firefox has no profile directory, and
-     * osr_install_mozilla_layer can only warn and return -- which is why a fresh
-     * rice install ends with an unstyled, default-light Firefox and no obvious
-     * reason why. Create the profile instead of waiting for the user to:
-     * -CreateProfile is headless, takes under a second, and writes the
+     * osr_install_mozilla_layer can only warn and return -- which is why a
+     * fresh rice install ends with an unstyled, default-light Firefox and no
+     * obvious reason why. Create the profile instead of waiting for the user
+     * to: -CreateProfile is headless, takes under a second, and writes the
      * profiles.ini that the browser then adopts on its first real start. Do it
      * BEFORE installing the layers so the same run installs into it. */
     str_init(&profiles);
     osr_mozilla_profiles(&profiles, str_text(&root));
     if (profiles.len == 0 && osr_have_cmd("firefox")) {
-        argv[0] = (char *)"sh"; argv[1] = (char *)"-c";
-        argv[2] = (char *)"firefox -CreateProfile default-release >/dev/null 2>&1 || true";
+        argv[0] = (char *)"sh";
+        argv[1] = (char *)"-c";
+        argv[2] = (char *)"firefox -CreateProfile default-release "
+                          ">/dev/null 2>&1 || true";
         argv[3] = NULL;
-        ok = osr_run_step_user("Firefox: creating the initial profile (none exists yet)",
-                               argv) && ok;
+        ok =
+            osr_run_step_user(
+                "Firefox: creating the initial profile (none exists yet)", argv)
+            && ok;
     }
 
     if (js.len > 0 || css.len > 0)
         ok = osr_install_mozilla_layer(str_text(&root), str_text(&js),
-                                       str_text(&css)) && ok;
+                                       str_text(&css))
+             && ok;
 
     /* Verify rather than assume. userChrome.css is the one layer here with no
      * visible failure mode of its own: Firefox reads it silently or ignores it
@@ -141,8 +153,9 @@ int osrm_firefox(void) {
                 Str dir;
                 str_init(&dir);
                 str_add(&dir, line.start, line.len);
-                osr_warnf("userChrome.css did not land in %s - Firefox there stays unstyled",
-                          str_text(&dir));
+                osr_warnf(
+                    "userChrome.css did not land in %s - Firefox there stays unstyled",
+                    str_text(&dir));
                 str_free(&dir);
             }
             str_free(&path);

@@ -1,5 +1,5 @@
 #!/bin/sh
-# test/xp.sh — the Windows XP tier's acceptance check (PLAN_UNIVERSAL.md,
+# test/xp.sh - the Windows XP tier's acceptance check (PLAN_UNIVERSAL.md,
 # phase 0/2). Cross-builds the tree for the XP target and then asks the one
 # question the compiler cannot: does the produced PE actually load on XP?
 #
@@ -35,7 +35,8 @@ POST_XP_SYMS="GetTickCount64 InitializeCriticalSectionEx CreateSymbolicLinkA
 CreateSymbolicLinkW GetFinalPathNameByHandleA GetFinalPathNameByHandleW
 InitOnceExecuteOnce CreateThreadpoolWork SetThreadpoolWait InetNtopA InetPtonA
 RegDeleteKeyExA RegDeleteKeyExW RegSetKeyValueA RegGetValueA RegGetValueW
-GetUserDefaultLocaleName GetLocaleInfoEx CompareStringEx GetSystemTimePreciseAsFileTime
+GetUserDefaultLocaleName GetLocaleInfoEx CompareStringEx
+GetSystemTimePreciseAsFileTime
 GetThreadId GetProcessIdOfThread QueryFullProcessImageNameA WSAPoll
 GetDpiForSystem SetProcessDPIAware CancelIoEx GetQueuedCompletionStatusEx
 FlsAlloc FlsGetValue SetDefaultDllDirectories AddDllDirectory PathCchCombine

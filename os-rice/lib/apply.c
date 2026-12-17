@@ -30,9 +30,9 @@
 #include "config.h"
 
 /* The markers that make a module theme-carrying. */
-static const char *const THEME_MARKERS[] = {
-    "OSR_THEME_DIR", "install_theme_layer", "osr_theme_source", NULL
-};
+static const char *const THEME_MARKERS[] = { "OSR_THEME_DIR",
+                                             "install_theme_layer",
+                                             "osr_theme_source", NULL };
 
 /* def_name -- the function a C definition line declares.
  *
@@ -49,7 +49,7 @@ static int def_name(Str *out, const Line *line) {
 
     if (p >= end) return 0;
     if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || *p == '_'))
-        return 0;                                   /* indented: not a definition */
+        return 0; /* indented: not a definition */
     while (end > p && is_space(end[-1])) end--;
     if (end == p) return 0;
     /* `{` ends a definition; `,` or `)` ends the FIRST line of one whose
@@ -59,16 +59,20 @@ static int def_name(Str *out, const Line *line) {
 
     open = NULL;
     for (name_end = p; name_end < end; name_end++)
-        if (*name_end == '(') { open = name_end; break; }
+        if (*name_end == '(') {
+            open = name_end;
+            break;
+        }
     if (open == NULL) return 0;
 
     name_end = open;
     while (name_end > p && is_space(name_end[-1])) name_end--;
     name = name_end;
-    while (name > p && ((name[-1] >= 'A' && name[-1] <= 'Z') ||
-                        (name[-1] >= 'a' && name[-1] <= 'z') ||
-                        (name[-1] >= '0' && name[-1] <= '9') ||
-                        name[-1] == '_')) name--;
+    while (name > p
+           && ((name[-1] >= 'A' && name[-1] <= 'Z')
+               || (name[-1] >= 'a' && name[-1] <= 'z')
+               || (name[-1] >= '0' && name[-1] <= '9') || name[-1] == '_'))
+        name--;
     if (name == name_end) return 0;
     str_add(out, name, (size_t)(name_end - name));
     return 1;
@@ -137,8 +141,8 @@ void osr_apply_verbs(Str *out) {
             if (def_name(&name, &line)) {
                 str_reset(&current);
                 str_add(&current, str_text(&name), name.len);
-            } else if (current.len > 0 &&
-                       line_has_call(&line, "osr_theme_only(")) {
+            } else if (current.len > 0
+                       && line_has_call(&line, "osr_theme_only(")) {
                 /* This function asks before acting, so it is neutralized. */
                 int seen = 0;
                 for (i = 0; i < count && !seen; i++)
@@ -154,7 +158,7 @@ void osr_apply_verbs(Str *out) {
                     memcpy(found[count], str_text(&current), current.len + 1);
                     count++;
                 }
-                str_reset(&current);          /* one entry per function */
+                str_reset(&current); /* one entry per function */
             }
             str_free(&name);
         }
@@ -197,15 +201,17 @@ static int cmp_name(const void *a, const void *b) {
 
 /* module_is_themable -- does this module carry a theme layer, whichever tier it
  * lives in? A .sh module answers the way lib/apply.sh asked -- the markers in
- * its own text, a grep that cannot go stale. A module that has moved to C has no
- * .sh to grep, so it answers from its registry row instead (lib/modules.c), and
- * test/unit/module_themable.sh is what keeps those two criteria agreeing. */
+ * its own text, a grep that cannot go stale. A module that has moved to C has
+ * no .sh to grep, so it answers from its registry row instead (lib/modules.c),
+ * and test/unit/module_themable.sh is what keeps those two criteria agreeing.
+ */
 static int module_is_themable(const char *name) {
     Str path;
     int ok;
 
     str_init(&path);
-    str_addzz(&path, osr_mod_root(), "/modules/", name, ".sh", (const char *)NULL);
+    str_addzz(&path, osr_mod_root(), "/modules/", name, ".sh",
+              (const char *)NULL);
     ok = file_exists(str_text(&path)) ? is_theme_module(str_text(&path))
                                       : osr_module_themable(name);
     str_free(&path);
@@ -214,7 +220,8 @@ static int module_is_themable(const char *name) {
 
 /* module_path -- os-rice/modules/<name>.sh */
 static void module_path(Str *out, const char *name) {
-    str_addzz(out, osr_mod_root(), "/modules/", name, ".sh", (const char *)NULL);
+    str_addzz(out, osr_mod_root(), "/modules/", name, ".sh",
+              (const char *)NULL);
 }
 
 /* --- the apply itself ------------------------------------------------------
@@ -257,7 +264,8 @@ static int run_layer(const char *name) {
          * that names an uninstalled GTK theme, a key that would not take), and
          * in the log it is seen by nobody, because the log is only ever
          * mentioned when the layer FAILED. */
-        int fd = open(env_str("OSR_LOG", "/dev/null"), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        int fd = open(env_str("OSR_LOG", "/dev/null"),
+                      O_WRONLY | O_CREAT | O_APPEND, 0644);
         if (fd >= 0) {
             (void)dup2(fd, 1);
             if (fd > 2) close(fd);
@@ -292,7 +300,7 @@ int osr_apply_theme(const char *name) {
         Str dir;
         str_init(&dir);
         str_addzz(&dir, env_str("OSR_ROOT", "."), "/rices/", str_text(&rice),
-            (const char *)NULL);
+                  (const char *)NULL);
         osr_setenv("OSR_RICE_DIR", str_text(&dir));
         str_free(&dir);
     }
@@ -307,9 +315,11 @@ int osr_apply_theme(const char *name) {
     osr_setenv("OSR_STEP_N", "0");
 
     str_init(&msg);
-    str_addzz(&msg, "applying theme '", env_str("OSR_THEME", ""), "'", (const char *)NULL);
+    str_addzz(&msg, "applying theme '", env_str("OSR_THEME", ""), "'",
+              (const char *)NULL);
     if (rice.len > 0) {
-        str_addzz(&msg, " over rice '", str_text(&rice), "'", (const char *)NULL);
+        str_addzz(&msg, " over rice '", str_text(&rice), "'",
+                  (const char *)NULL);
     }
     str_addz(&msg, " (");
     str_addl(&msg, (long)total);
@@ -332,8 +342,8 @@ int osr_apply_theme(const char *name) {
                        str_text(&mod));
         }
         if (!run_layer(str_text(&mod)))
-            osr_warnf("layer '%s' failed - skipped (see %s)",
-                      str_text(&mod), env_str("OSR_LOG", "the run log"));
+            osr_warnf("layer '%s' failed - skipped (see %s)", str_text(&mod),
+                      env_str("OSR_LOG", "the run log"));
         str_free(&mod);
     }
     str_free(&mods);
@@ -382,7 +392,8 @@ static void add_installed(Str *out) {
         if (l.len == 0) continue;
         str_init(&name);
         str_add(&name, l.start, l.len);
-        if (module_is_themable(str_text(&name)) && !out_has(out, str_text(&name))) {
+        if (module_is_themable(str_text(&name))
+            && !out_has(out, str_text(&name))) {
             str_add(out, str_text(&name), name.len);
             str_addc(out, '\n');
         }
@@ -398,7 +409,8 @@ void osr_theme_modules(Str *out, const char *rice) {
 
     str_init(&list);
     if (rice != NULL && rice[0] != '\0') {
-        str_addzz(&list, osr_mod_root(), "/rices/", rice, "/rice.list", (const char *)NULL);
+        str_addzz(&list, osr_mod_root(), "/rices/", rice, "/rice.list",
+                  (const char *)NULL);
         buf = slurp(str_text(&list), &len);
     }
 
@@ -416,7 +428,7 @@ void osr_theme_modules(Str *out, const char *rice) {
         while (next_line(str_text(&lines), lines.len, &pos, &line)) {
             Str name;
             if (memchr(line.start, ':', line.len) != NULL)
-                continue;   /* require: / theme: / themes: -- not modules */
+                continue; /* require: / theme: / themes: -- not modules */
             str_init(&name);
             str_add(&name, line.start, line.len);
             if (module_is_themable(str_text(&name))) {
@@ -477,7 +489,7 @@ void osr_theme_modules(Str *out, const char *rice) {
                 names[n] = (char *)malloc(l.len + 4);
                 if (names[n] == NULL) break;
                 memcpy(names[n], l.start, l.len);
-                memcpy(names[n] + l.len, ".sh", 4);   /* the same ".sh" tail */
+                memcpy(names[n] + l.len, ".sh", 4); /* the same ".sh" tail */
                 n++;
             }
             str_free(&reg);
@@ -491,8 +503,10 @@ void osr_theme_modules(Str *out, const char *rice) {
             Str name;
             str_init(&name);
             str_add(&name, names[i], strlen(names[i]) - 3);
-            if (module_is_themable(str_text(&name)))
-                { str_add(out, str_text(&name), name.len); str_addc(out, '\n'); }
+            if (module_is_themable(str_text(&name))) {
+                str_add(out, str_text(&name), name.len);
+                str_addc(out, '\n');
+            }
             str_free(&name);
             free(names[i]);
         }
@@ -504,9 +518,14 @@ void osr_theme_modules(Str *out, const char *rice) {
 
 static int apply_usage(void) {
     fputs("usage: osr apply <subcommand> [args]\n\n", stderr);
-    fputs("  verbs               every mutating verb a theme apply neutralizes\n", stderr);
-    fputs("  modules [rice]      the modules that carry a theme layer\n", stderr);
-    fputs("  theme [name]        apply a theme only (SS6a): layers, no packages\n", stderr);
+    fputs(
+        "  verbs               every mutating verb a theme apply neutralizes\n",
+        stderr);
+    fputs("  modules [rice]      the modules that carry a theme layer\n",
+          stderr);
+    fputs(
+        "  theme [name]        apply a theme only (SS6a): layers, no packages\n",
+        stderr);
     return 2;
 }
 

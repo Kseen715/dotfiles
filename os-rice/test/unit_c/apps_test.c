@@ -29,6 +29,9 @@
  */
 #include "../harness.c"
 
+#include <time.h>
+#include <utime.h>
+
 static OsrSandbox sb;
 
 static const char *at(const char *rel) { return osr_sb_at(&sb, rel); }
@@ -69,6 +72,29 @@ static void said(const char *needle, const char *label) {
     osr_assert_true(strstr(osr_sb_capture_both(&sb), needle) != NULL, label);
 }
 
+/* tbsync -- the TbSync add-on fixture: write one at `xpi` ("stock" has the
+ * patch sites, "changed" does not), or "read" its network code into `out`. */
+static int tbsync(const char *xpi, const char *mode, const char *out) {
+    HStr cmd;
+    int rc;
+
+    hs_init(&cmd);
+    hs_add(&cmd, "python3 \"");
+    hs_add(&cmd, hs_text(&sb.osr_root));
+    hs_add(&cmd, "/test/unit_c/fixtures/tbsync-xpi.py\" \"");
+    hs_add(&cmd, at(xpi));
+    hs_add(&cmd, "\" ");
+    hs_add(&cmd, mode);
+    if (out != NULL) {
+        hs_add(&cmd, " \"");
+        hs_add(&cmd, at(out));
+        hs_add(&cmd, "\"");
+    }
+    rc = system(hs_text(&cmd));
+    hs_free(&cmd);
+    return rc;
+}
+
 static int build(const char *fn) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "build", "run", fn, (const char *)NULL);
@@ -100,7 +126,7 @@ int main(void) {
     osr_sb_stub_body(&sb, "dpkg", "exit 1\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-get",
-        "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     osr_sb_stub_body(&sb, "update-desktop-database", "exit 0\n");
     /* Real tar and xz: these two builders unpack a tarball this test built,
      * and what is under test is what LANDS, not the tar argv. */
@@ -114,7 +140,8 @@ int main(void) {
     /* curl answers the JetBrains releases feed, and where a download is asked
      * for it builds the layout the vendor really ships: DataGrip-<version>/ at
      * the root, product-info.json beside bin/. */
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dest=; _url=; _prev=\n"
         "for _a in \"$@\"; do\n"
@@ -148,14 +175,16 @@ int main(void) {
     ran("datagrip-2026.2.3.tar.gz",
         "datagrip: the tarball URL comes out of the JetBrains feed, so no "
         "version is hard-coded anywhere");
-    file_is("opt/datagrip/product-info.json",
+    file_is(
+        "opt/datagrip/product-info.json",
         "{\"name\":\"DataGrip\",\"version\":\"2026.2.3\",\"buildNumber\":\"262.9437.163\"}\n",
         "datagrip: the tree lands at the prefix, product-info.json and all -- "
         "that file IS the version stamp, so a rerun can read it back");
     ran("ln -sf ROOT/opt/datagrip/bin/datagrip /usr/local/bin/datagrip",
         "datagrip: the launcher is symlinked onto PATH from /usr/local/bin, "
         "which precedes /usr/bin and is also the builder's own probe");
-    osr_assert_absent(&sb, "opt/.datagrip-staging",
+    osr_assert_absent(
+        &sb, "opt/.datagrip-staging",
         "datagrip: the staging directory is cleaned up rather than left in /opt");
 
     /* SS2, and it is worth about a gigabyte: a tree already at the current
@@ -164,25 +193,29 @@ int main(void) {
     osr_sb_rm(&sb, "usr/share/applications");
     osr_sb_mkdir(&sb, "usr/share/applications");
     build("provide_datagrip");
-    did_not("datagrip-2026.2.3.tar.gz",
+    did_not(
+        "datagrip-2026.2.3.tar.gz",
         "datagrip: a tree already at the current version skips the download "
         "entirely (SS2) -- this one is about a gigabyte");
     said("already the current release",
-        "datagrip: and says why it did nothing");
+         "datagrip: and says why it did nothing");
 
     /* An upgrade is recognised by the version in the tree, not by presence. */
     osr_sb_env(&sb, "DGVER", "2026.3.1");
     build("provide_datagrip");
-    said("upgrading DataGrip 2026.2.3 -> 2026.3.1",
+    said(
+        "upgrading DataGrip 2026.2.3 -> 2026.3.1",
         "datagrip: a newer release upgrades the tree, and names both versions");
-    file_is("opt/datagrip/product-info.json",
+    file_is(
+        "opt/datagrip/product-info.json",
         "{\"name\":\"DataGrip\",\"version\":\"2026.3.1\",\"buildNumber\":\"262.9437.163\"}\n",
         "datagrip: and the tree is the new one afterwards");
 
     /* ================================================================
      * 2. Telegram -- a vendor tarball with its own updater
      * ================================================================ */
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dest=; _prev=\n"
         "for _a in \"$@\"; do [ \"$_prev\" = \"-o\" ] && _dest=$_a; _prev=$_a; done\n"
@@ -205,7 +238,8 @@ int main(void) {
     ran("tsetup.7.0.9.tar.xz",
         "telegram: the version comes out of the vendor's redirect, not a "
         "hard-coded number");
-    file_is("opt/telegram-desktop/.osr-version", "7.0.9\n",
+    file_is(
+        "opt/telegram-desktop/.osr-version", "7.0.9\n",
         "telegram: the version is stamped into the tree, because the vendor's "
         "tarball carries nothing that says which release it is");
     ran("ln -sf ROOT/opt/telegram-desktop/Telegram /usr/local/bin/telegram-desktop",
@@ -215,7 +249,8 @@ int main(void) {
         "own updater, and a root-owned tree makes it fail silently forever");
 
     build("provide_telegram");
-    did_not("telegram.tar.xz",
+    did_not(
+        "telegram.tar.xz",
         "telegram: a tree already at that version downloads no tarball (SS2) "
         "-- the version probe is a HEAD and still runs, which is how the "
         "module knows there is nothing newer to fetch");
@@ -224,7 +259,7 @@ int main(void) {
     osr_sb_env(&sb, "TGVER", "7.1.0");
     build("provide_telegram");
     file_is("opt/telegram-desktop/.osr-version", "7.1.0\n",
-        "telegram: a newer release upgrades the tree and restamps it");
+            "telegram: a newer release upgrades the tree and restamps it");
 
     /* ================================================================
      * 3. Oracle SQL Developer -- a vendor zip plus a JDK it does not ship
@@ -237,11 +272,13 @@ int main(void) {
     osr_sb_rm(&sb, "usr/share/applications");
     osr_sb_mkdir(&sb, "usr/share/applications");
     osr_sb_mkdir(&sb, "usr/lib/jvm/java-17-openjdk-amd64/bin");
-    osr_sb_write(&sb, "usr/lib/jvm/java-17-openjdk-amd64/bin/java", "#!/bin/sh\n", 0755);
+    osr_sb_write(&sb, "usr/lib/jvm/java-17-openjdk-amd64/bin/java",
+                 "#!/bin/sh\n", 0755);
     osr_sb_env(&sb, "OSR_SQLDEVELOPER_JVM_DIR", at("usr/lib/jvm"));
     osr_sb_real(&sb, "zip");
     osr_sb_real(&sb, "unzip");
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dest=; _head=; _prev=\n"
         "for _a in \"$@\"; do\n"
@@ -285,30 +322,36 @@ int main(void) {
      * these AFTER the tree's jdk.conf, so the first one -- naming a JDK that is
      * gone -- is what makes a fresh install stall on the JDK prompt. */
     osr_sb_mkdir(&sb, "home/.sqldeveloper/26.2.0");
-    osr_sb_write(&sb, "home/.sqldeveloper/26.2.0/product.conf",
-        "AddVMOption -Xmx800M\nSetJavaHome /usr/lib/jvm/temurin-17-jdk\n", 0644);
+    osr_sb_write(
+        &sb, "home/.sqldeveloper/26.2.0/product.conf",
+        "AddVMOption -Xmx800M\nSetJavaHome /usr/lib/jvm/temurin-17-jdk\n",
+        0644);
     osr_sb_mkdir(&sb, "home/.sqldeveloper/25.1.0");
-    osr_sb_write(&sb, "home/.sqldeveloper/25.1.0/product.conf",
+    osr_sb_write(
+        &sb, "home/.sqldeveloper/25.1.0/product.conf",
         joined("SetJavaHome ", at("usr/lib/jvm/java-17-openjdk-amd64")), 0644);
 
     build("provide_sqldeveloper");
     holds("home/.sqldeveloper/26.2.0/product.conf",
-        "# SetJavaHome /usr/lib/jvm/temurin-17-jdk",
-        "sqldeveloper: a per-user SetJavaHome naming a JDK that is gone is "
-        "commented out -- it overrides jdk.conf, and the launcher answers a "
-        "missing JDK with a stdin prompt that looks like a hang");
+          "# SetJavaHome /usr/lib/jvm/temurin-17-jdk",
+          "sqldeveloper: a per-user SetJavaHome naming a JDK that is gone is "
+          "commented out -- it overrides jdk.conf, and the launcher answers a "
+          "missing JDK with a stdin prompt that looks like a hang");
     holds("home/.sqldeveloper/26.2.0/product.conf", "AddVMOption -Xmx800M",
-        "sqldeveloper: and the rest of that user's file is left as it was");
-    lacks("home/.sqldeveloper/25.1.0/product.conf", "# SetJavaHome",
+          "sqldeveloper: and the rest of that user's file is left as it was");
+    lacks(
+        "home/.sqldeveloper/25.1.0/product.conf", "# SetJavaHome",
         "sqldeveloper: a per-user pin to a JDK that DOES exist is deliberate, "
         "so it is left alone");
     ran("sqldeveloper-26.2.0.186.2220-no-jre.zip",
         "sqldeveloper: the zip URL comes off Oracle's download page, so no "
         "version is hard-coded anywhere");
-    did_not("sqldeveloper-26.2.0.186.2220-x64.exe",
+    did_not(
+        "sqldeveloper-26.2.0.186.2220-x64.exe",
         "sqldeveloper: and the Windows artifact linked on the same page is not "
         "the one that gets downloaded");
-    file_is("opt/sqldeveloper/sqldeveloper/bin/version.properties",
+    file_is(
+        "opt/sqldeveloper/sqldeveloper/bin/version.properties",
         "VER_FULL=26.2.0.186.2220\n",
         "sqldeveloper: the tree lands at the prefix; version.properties IS the "
         "version stamp, so a rerun can read it back");
@@ -316,39 +359,47 @@ int main(void) {
         "sqldeveloper: the launcher reaches PATH as a WRAPPER, not a symlink -- "
         "sqldeveloper.sh locates its own tree with `dirname $0`, so through a "
         "symlink it would cd into /usr/local/bin/sqldeveloper/bin");
-    did_not("ln -sf ROOT/opt/sqldeveloper/sqldeveloper.sh /usr/local/bin/sqldeveloper",
+    did_not(
+        "ln -sf ROOT/opt/sqldeveloper/sqldeveloper.sh /usr/local/bin/sqldeveloper",
         "sqldeveloper: and specifically not as a symlink");
     ran("rm -rf /usr/local/bin/sqldeveloper",
         "sqldeveloper: the PATH entry is removed before it is written -- tee "
         "follows a symlink, so an older install's symlink there would take the "
         "wrapper into the tree and make a script that execs itself");
-    holds("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
+    holds(
+        "opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
         joined("SetJavaHome ", at("usr/lib/jvm/java-17-openjdk-amd64")),
         "sqldeveloper: the JDK is pinned -- the -no-jre zip ships no Java, and "
         "without this the launcher prompts on stdin for a path");
-    lacks("opt/sqldeveloper/sqldeveloper/bin/jdk.conf",
+    lacks(
+        "opt/sqldeveloper/sqldeveloper/bin/jdk.conf",
         joined("SetJavaHome ", at("usr/lib/jvm/java-17-openjdk-amd64")),
         "sqldeveloper: and NOT in the jdk.conf beside it, which looks like the "
         "right file but is in nobody's include chain -- the launcher reads "
         "sqldeveloper.conf -> ide/bin/ide.conf -> ide/bin/jdk.conf");
-    holds("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
+    holds(
+        "opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
         "AddVMOption -Dprism.allowhidpi=false",
         "sqldeveloper: and the directives are APPENDED to what Oracle shipped, "
         "not written over their VM options");
-    holds("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
+    holds(
+        "opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
         "AddVMOption -Dsun.java2d.xrender=false",
         "sqldeveloper: Java2D's XRender pipeline dies on XWayland with "
         "RenderBadPicture before the first window appears, so it is pinned off");
-    holds("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
+    holds(
+        "opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
         "Add64VMOption -Xmx1024M",
         "sqldeveloper: the heap ceiling replaces ide.conf's -Xmx2G, and goes in "
         "as Add64VMOption because the launcher flushes that bucket LAST -- a "
         "plain AddVMOption -Xmx would be overridden by theirs");
-    holds("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
+    holds(
+        "opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
         "Add64VMOption -XX:G1PeriodicGCInterval=300000",
         "sqldeveloper: and idle heap is handed back to the OS rather than held "
         "at the high-water mark");
-    holds("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
+    holds(
+        "opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf",
         "Add64VMOption -XX:MinHeapFreeRatio=10",
         "sqldeveloper: paired with MaxHeapFreeRatio because the JVM refuses to "
         "start when the default Min (40) exceeds the Max we set");
@@ -356,30 +407,36 @@ int main(void) {
         "sqldeveloper: the zip ships no .desktop entry, so one is written -- "
         "there is no environment override for that path, which is why this is "
         "read out of the argv log rather than off disk");
-    osr_assert_absent(&sb, "opt/.sqldeveloper-staging",
+    osr_assert_absent(
+        &sb, "opt/.sqldeveloper-staging",
         "sqldeveloper: the staging directory is cleaned up rather than left in /opt");
 
     /* SS2: half a gigabyte not re-downloaded. */
     build("provide_sqldeveloper");
-    did_not("-o ROOT/opt/.sqldeveloper",
+    did_not(
+        "-o ROOT/opt/.sqldeveloper",
         "sqldeveloper: a tree already at the current version downloads nothing "
         "(SS2) -- this zip is about half a gigabyte");
-    said("already the current release", "sqldeveloper: and says why it did nothing");
+    said("already the current release",
+         "sqldeveloper: and says why it did nothing");
     {
-        char *conf = read_rel("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf");
+        char *conf =
+            read_rel("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf");
         const char *first = strstr(conf, "\nSetJavaHome ");
-        osr_assert_true(first != NULL && strstr(first + 1, "\nSetJavaHome ") == NULL,
+        osr_assert_true(
+            first != NULL && strstr(first + 1, "\nSetJavaHome ") == NULL,
             "sqldeveloper: and a rerun does not append the SetJavaHome line twice");
         free(conf);
     }
 
     osr_sb_env(&sb, "SDVER", "26.3.0.100.1200");
     build("provide_sqldeveloper");
-    said("upgrading SQL Developer 26.2.0.186.2220 -> 26.3.0.100.1200",
+    said(
+        "upgrading SQL Developer 26.2.0.186.2220 -> 26.3.0.100.1200",
         "sqldeveloper: a newer release upgrades the tree, and names both versions");
     file_is("opt/sqldeveloper/sqldeveloper/bin/version.properties",
-        "VER_FULL=26.3.0.100.1200\n",
-        "sqldeveloper: and the tree is the new one afterwards");
+            "VER_FULL=26.3.0.100.1200\n",
+            "sqldeveloper: and the tree is the new one afterwards");
 
     /* ================================================================
      * 4. Yandex Browser -- patch the vendor's own .desktop entry
@@ -391,50 +448,55 @@ int main(void) {
     osr_sb_rm(&sb, "usr/share/applications");
     osr_sb_mkdir(&sb, "usr/share/applications");
     osr_sb_write(&sb, "usr/share/applications/yandex-browser.desktop",
-        "[Desktop Entry]\n"
-        "Name=Yandex Browser\n"
-        "Exec=/usr/bin/yandex-browser-stable %U\n"
-        "Icon=yandex-browser\n"
-        "Type=Application\n"
-        "\n"
-        "[Desktop Action new-window]\n"
-        "Name=New Window\n"
-        "Exec=/usr/bin/yandex-browser-stable\n", 0644);
+                 "[Desktop Entry]\n"
+                 "Name=Yandex Browser\n"
+                 "Exec=/usr/bin/yandex-browser-stable %U\n"
+                 "Icon=yandex-browser\n"
+                 "Type=Application\n"
+                 "\n"
+                 "[Desktop Action new-window]\n"
+                 "Name=New Window\n"
+                 "Exec=/usr/bin/yandex-browser-stable\n",
+                 0644);
     /* The switch list is one file in the dotfiles, so the module has ONE copy
      * of it rather than a list smeared through the module. Pointed at a
      * sandbox copy here so the scenario states its own flags. */
     osr_sb_write(&sb, "dotfiles/yandex-browser/flags.conf",
-        "# a comment explaining the next line\n"
-        "--process-per-site\n"
-        "--renderer-process-limit=4\n"
-        "--incognito\n", 0644);
+                 "# a comment explaining the next line\n"
+                 "--process-per-site\n"
+                 "--renderer-process-limit=4\n"
+                 "--incognito\n",
+                 0644);
     osr_sb_env(&sb, "OSR_DOTFILES", at("dotfiles"));
     osr_sb_env(&sb, "OSR_DESKTOP_DIRS", at("usr/share/applications"));
 
     run_module("yandex-browser");
     holds("home/.local/share/applications/yandex-browser.desktop",
-        "--process-per-site",
-        "yandex: the low-RAM flags reach the Exec line");
+          "--process-per-site",
+          "yandex: the low-RAM flags reach the Exec line");
     holds("home/.local/share/applications/yandex-browser.desktop",
-        "--incognito %U",
-        "yandex: and they land BEFORE the %U field code, which has to stay "
-        "last or the URL is passed as a flag");
-    holds("home/.local/share/applications/yandex-browser.desktop", "Name=Yandex Browser",
+          "--incognito %U",
+          "yandex: and they land BEFORE the %U field code, which has to stay "
+          "last or the URL is passed as a flag");
+    holds(
+        "home/.local/share/applications/yandex-browser.desktop",
+        "Name=Yandex Browser",
         "yandex: the rest of the entry is left exactly as the vendor packaged "
         "it -- the patched copy goes into the USER's applications directory, "
         "which XDG ranks above the system one, so the vendor's own file is "
         "never touched and a package update cannot fight it (SS5)");
-    lacks("home/.local/share/applications/yandex-browser.desktop",
+    lacks(
+        "home/.local/share/applications/yandex-browser.desktop",
         "# a comment explaining",
         "yandex: comments in flags.conf are stripped rather than passed to the "
         "browser as switches");
     holds("home/.local/share/applications/yandex-browser.desktop",
-        "[Desktop Action new-window]",
-        "yandex: the action entries survive");
+          "[Desktop Action new-window]", "yandex: the action entries survive");
 
     osr_sb_rm(&sb, "usr/share/applications/yandex-browser.desktop");
     run_module("yandex-browser");
-    said("low-RAM flags",
+    said(
+        "low-RAM flags",
         "yandex: with no .desktop entry to patch it warns rather than silently "
         "doing nothing -- the flags are the whole point of the module");
 
@@ -449,44 +511,52 @@ int main(void) {
     osr_sb_rm(&sb, "home/.local/share/applications");
     osr_sb_mkdir(&sb, "usr/share/applications");
     osr_sb_write(&sb, "usr/share/applications/yandex-browser.desktop",
-        "[Desktop Entry]\n"
-        "Name=Yandex Browser\n"
-        "Exec=/usr/bin/yandex-browser-stable %U\n", 0644);
+                 "[Desktop Entry]\n"
+                 "Name=Yandex Browser\n"
+                 "Exec=/usr/bin/yandex-browser-stable %U\n",
+                 0644);
     osr_sb_write(&sb, "usr/share/applications/chromium.desktop",
-        "[Desktop Entry]\n"
-        "Name=Chromium\n"
-        "Exec=/usr/bin/chromium %U\n", 0644);
+                 "[Desktop Entry]\n"
+                 "Name=Chromium\n"
+                 "Exec=/usr/bin/chromium %U\n",
+                 0644);
     /* A profile the browser has already made, named through profiles.ini the
      * way a real Firefox root names it. */
     osr_sb_mkdir(&sb, "home/.mozilla/firefox/abc123.default-release");
-    osr_sb_write(&sb, "home/.mozilla/firefox/profiles.ini",
-        "[Profile0]\nName=default-release\nPath=abc123.default-release\n", 0644);
+    osr_sb_write(
+        &sb, "home/.mozilla/firefox/profiles.ini",
+        "[Profile0]\nName=default-release\nPath=abc123.default-release\n",
+        0644);
 
     run_module("yandex-browser");
     run_module("autoscroll");
-    holds("home/.local/share/applications/chromium.desktop",
+    holds(
+        "home/.local/share/applications/chromium.desktop",
         "Exec=/usr/bin/chromium --enable-blink-features=MiddleClickAutoscroll %U",
         "autoscroll: the Blink feature is a command-line switch only, so it "
         "goes into the launcher, before the %U field code");
-    holds("home/.local/share/applications/yandex-browser.desktop",
+    holds(
+        "home/.local/share/applications/yandex-browser.desktop",
         "--enable-blink-features=MiddleClickAutoscroll",
         "autoscroll: a browser two modules both patch is patched on top of the "
         "copy the first one wrote");
-    holds("home/.local/share/applications/yandex-browser.desktop",
+    holds(
+        "home/.local/share/applications/yandex-browser.desktop",
         "--process-per-site",
         "autoscroll: and the other module's switches survive that -- the user "
         "copy is the source when there is one");
     holds("home/.mozilla/firefox/abc123.default-release/user.js",
-        "user_pref(\"general.autoScroll\", true);",
-        "autoscroll: the Firefox half is a pref, ensured in every profile "
-        "profiles.ini names");
+          "user_pref(\"general.autoScroll\", true);",
+          "autoscroll: the Firefox half is a pref, ensured in every profile "
+          "profiles.ini names");
     holds("home/.mozilla/firefox/abc123.default-release/user.js",
-        "user_pref(\"middlemouse.paste\", false);",
-        "autoscroll: with the primary-selection paste that owns the same "
-        "button turned off, or the click pastes instead of scrolling");
+          "user_pref(\"middlemouse.paste\", false);",
+          "autoscroll: with the primary-selection paste that owns the same "
+          "button turned off, or the click pastes instead of scrolling");
 
     run_module("autoscroll");
-    file_is("home/.local/share/applications/chromium.desktop",
+    file_is(
+        "home/.local/share/applications/chromium.desktop",
         "[Desktop Entry]\n"
         "X-OSR-Flags-autoscroll=--enable-blink-features=MiddleClickAutoscroll\n"
         "Name=Chromium\n"
@@ -499,15 +569,17 @@ int main(void) {
      * run appended the CURRENT flag list on top of whatever an earlier run had
      * left there. Change the list and both the new and the abandoned switches
      * ended up on the command line -- on the real machine, four stacked copies
-     * including an --enable-low-end-device-mode the config had since dropped. */
+     * including an --enable-low-end-device-mode the config had since dropped.
+     */
     osr_sb_rm(&sb, "home/.local/share/applications");
     osr_sb_write(&sb, "dotfiles/yandex-browser/flags.conf",
-        "--process-per-site\n--renderer-process-limit=4\n", 0644);
+                 "--process-per-site\n--renderer-process-limit=4\n", 0644);
     run_module("yandex-browser");
     osr_sb_write(&sb, "dotfiles/yandex-browser/flags.conf",
-        "--media-cache-size=33554432\n", 0644);
+                 "--media-cache-size=33554432\n", 0644);
     run_module("yandex-browser");
-    file_is("home/.local/share/applications/yandex-browser.desktop",
+    file_is(
+        "home/.local/share/applications/yandex-browser.desktop",
         "[Desktop Entry]\n"
         "X-OSR-Flags-yandex-browser=--media-cache-size=33554432\n"
         "Name=Yandex Browser\n"
@@ -518,7 +590,8 @@ int main(void) {
 
     run_module("autoscroll");
     run_module("yandex-browser");
-    file_is("home/.local/share/applications/yandex-browser.desktop",
+    file_is(
+        "home/.local/share/applications/yandex-browser.desktop",
         "[Desktop Entry]\n"
         "X-OSR-Flags-autoscroll=--enable-blink-features=MiddleClickAutoscroll\n"
         "X-OSR-Flags-yandex-browser=--media-cache-size=33554432\n"
@@ -534,8 +607,8 @@ int main(void) {
     osr_sb_mkdir(&sb, "usr/share/applications");
     run_module("autoscroll");
     said("not applied anywhere",
-        "autoscroll: with no launcher and no profile it warns rather than "
-        "reporting success having changed nothing");
+         "autoscroll: with no launcher and no profile it warns rather than "
+         "reporting success having changed nothing");
 
     /* ================================================================
      * 3c. Thunderbird -- install, update and re-theme the official build.
@@ -553,25 +626,29 @@ int main(void) {
     osr_sb_mkdir(&sb, "usr/local/bin");
     osr_sb_mkdir(&sb, "usr/local/share/applications");
     osr_sb_stub_body(&sb, "mkdir",
-        "[ \"$3\" = /usr/local/share/applications ] && exit 0\n"
-        "exec /bin/mkdir \"$@\"\n");
+                     "[ \"$3\" = /usr/local/share/applications ] && exit 0\n"
+                     "exec /bin/mkdir \"$@\"\n");
     osr_sb_stub_body(&sb, "ln",
-        "[ \"$3\" = /usr/local/bin/thunderbird ] && "
-        "exec /bin/ln \"$1\" \"$2\" \"$TMPROOT$3\"\n"
-        "exec /bin/ln \"$@\"\n");
-    osr_sb_stub_body(&sb, "tee",
+                     "[ \"$3\" = /usr/local/bin/thunderbird ] && "
+                     "exec /bin/ln \"$1\" \"$2\" \"$TMPROOT$3\"\n"
+                     "exec /bin/ln \"$@\"\n");
+    osr_sb_stub_body(
+        &sb, "tee",
         "[ \"$1\" = /usr/local/share/applications/thunderbird.desktop ] && "
         "exec /usr/bin/tee \"$TMPROOT$1\"\n"
         "exec /usr/bin/tee \"$@\"\n");
     osr_sb_stub_body(&sb, "thunderbird", "exit 97\n");
-    osr_sb_stub_body(&sb, "snap", "printf 'snap %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
-    osr_sb_write(&sb, "fake-thunderbird",
+    osr_sb_stub_body(&sb, "snap",
+                     "printf 'snap %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_write(
+        &sb, "fake-thunderbird",
         "#!/bin/sh\n"
         "[ \"$1\" = -CreateProfile ] || exit 1\n"
         "mkdir -p \"$XDG_CONFIG_HOME/thunderbird/aaa.default\"\n"
         "printf '[Profile0]\\nPath=aaa.default\\n' >\"$XDG_CONFIG_HOME/thunderbird/profiles.ini\"\n",
         0755);
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
         "case \"$1\" in\n"
         "  -fsSLI) printf 'HTTP/1.1 302 Found\\r\\nLocation: https://download-installer.cdn.mozilla.net/"
@@ -591,63 +668,89 @@ int main(void) {
 
     osr_sb_rm(&sb, "home");
     osr_sb_mkdir(&sb, "home");
-    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: fresh Ubuntu install");
+    osr_assert_true(run_module("thunderbird") == 0,
+                    "thunderbird: fresh Ubuntu install");
     ran("apt-get install", "thunderbird: installs its apt runtime");
-    ran("libgtk-3-0t64 libasound2t64", "thunderbird: Noble uses the t64 runtime packages");
+    ran("libgtk-3-0t64 libasound2t64",
+        "thunderbird: Noble uses the t64 runtime packages");
     ran("curl -fsSL -o", "thunderbird: fetches Mozilla's release tarball");
     said("applied the Thunderbird LDAP photo patch",
          "thunderbird: fresh installs patch the bundled LDAP code");
-    did_not("snap remove", "thunderbird: preserves the snap and its separate profile");
+    did_not("snap remove",
+            "thunderbird: preserves the snap and its separate profile");
     holds("opt/thunderbird/application.ini", "Version=160.0",
           "thunderbird: first release lands under the prefix");
     holds("usr/local/share/applications/thunderbird.desktop", "/thunderbird %u",
           "thunderbird: the desktop entry points to the official binary");
     osr_assert_true(access(at("usr/local/bin/thunderbird"), X_OK) == 0,
                     "thunderbird: the launcher resolves to an executable");
-    holds("home/.config/thunderbird/aaa.default/chrome/userChrome.css", "--osr-accent: #f0424b",
-          "thunderbird: the first profile gets the palette before first launch");
-    osr_assert_true(access(at("home/.config/thunderbird/aaa.default/extensions/"
-                              "ews-quota@os-rice.xpi"), R_OK) == 0,
-                    "thunderbird: the first profile gets the Exchange quota add-on");
+    holds(
+        "home/.config/thunderbird/aaa.default/chrome/userChrome.css",
+        "--osr-accent: #f0424b",
+        "thunderbird: the first profile gets the palette before first launch");
+    osr_assert_true(
+        access(at("home/.config/thunderbird/aaa.default/extensions/"
+                  "ews-quota@os-rice.xpi"),
+               R_OK)
+            == 0,
+        "thunderbird: the first profile gets the Exchange quota add-on");
 
     osr_sb_mkdir(&sb, "home/.config/thunderbird/bbb.work");
     osr_sb_write(&sb, "home/.config/thunderbird/profiles.ini",
-        "[Profile0]\nPath=aaa.default\n\n[Profile1]\nPath=bbb.work\n", 0644);
+                 "[Profile0]\nPath=aaa.default\n\n[Profile1]\nPath=bbb.work\n",
+                 0644);
     osr_sb_rm(&sb, "usr/local/bin/thunderbird");
-    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: same-release rerun");
-    did_not("curl -fsSL -o", "thunderbird: the installed version skips the archive download");
+    osr_assert_true(run_module("thunderbird") == 0,
+                    "thunderbird: same-release rerun");
+    did_not("curl -fsSL -o",
+            "thunderbird: the installed version skips the archive download");
     osr_assert_true(access(at("home/.config/thunderbird/bbb.work/extensions/"
-                              "ews-quota@os-rice.xpi"), R_OK) == 0,
+                              "ews-quota@os-rice.xpi"),
+                           R_OK)
+                        == 0,
                     "thunderbird: a rerun brings the add-on to a new profile");
-    osr_assert_absent(&sb, "home/.config/thunderbird/aaa.default/extensions/ews-quota@os-rice.xpi.bak",
-                      "thunderbird: no backup copy lands beside the add-on");
+    osr_assert_absent(
+        &sb,
+        "home/.config/thunderbird/aaa.default/extensions/ews-quota@os-rice.xpi.bak",
+        "thunderbird: no backup copy lands beside the add-on");
     osr_assert_true(access(at("usr/local/bin/thunderbird"), X_OK) == 0,
                     "thunderbird: a same-release rerun repairs the launcher");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "LDAP photo patch") == NULL,
+    osr_assert_true(strstr(osr_sb_capture_both(&sb), "LDAP photo patch")
+                        == NULL,
                     "thunderbird: a patched archive is left alone");
 
-    osr_assert_true(rename(at("fake-tb/thunderbird/omni.ja"), at("opt/thunderbird/omni.ja")) == 0,
-                    "thunderbird: simulate a stock archive at the installed version");
+    osr_assert_true(
+        rename(at("fake-tb/thunderbird/omni.ja"), at("opt/thunderbird/omni.ja"))
+            == 0,
+        "thunderbird: simulate a stock archive at the installed version");
     osr_sb_write(&sb, "home/.config/thunderbird/aaa.default/compatibility.ini",
                  "[Compatibility]\nLastVersion=160.0\n", 0644);
-    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: retrofit the current version");
-    did_not("curl -fsSL -o", "thunderbird: retrofitting does not download the archive");
+    osr_assert_true(run_module("thunderbird") == 0,
+                    "thunderbird: retrofit the current version");
+    did_not("curl -fsSL -o",
+            "thunderbird: retrofitting does not download the archive");
     said("applied the Thunderbird LDAP photo patch",
          "thunderbird: current releases get patched on a rerun");
-    holds("home/.config/thunderbird/aaa.default/compatibility.ini", "InvalidateCaches=1",
-          "thunderbird: the next launch reloads the code even when its build ID is unchanged");
-    osr_assert_absent(&sb, "home/.config/thunderbird/bbb.work/compatibility.ini",
-                      "thunderbird: skips cache invalidation for an unused profile");
+    holds(
+        "home/.config/thunderbird/aaa.default/compatibility.ini",
+        "InvalidateCaches=1",
+        "thunderbird: the next launch reloads the code even when its build ID is unchanged");
+    osr_assert_absent(
+        &sb, "home/.config/thunderbird/bbb.work/compatibility.ini",
+        "thunderbird: skips cache invalidation for an unused profile");
 
     osr_sb_env(&sb, "OSR_DISTRO", "debian");
     osr_sb_env(&sb, "OSR_CODENAME", "trixie");
     osr_sb_env(&sb, "OSR_VERSION_ID", "13");
     osr_sb_env(&sb, "TBVER", "161.0");
-    osr_sb_write(&sb, "home/.config/thunderbird/aaa.default/prefs.js", "// existing profile\n", 0644);
-    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: Debian update path");
+    osr_sb_write(&sb, "home/.config/thunderbird/aaa.default/prefs.js",
+                 "// existing profile\n", 0644);
+    osr_assert_true(run_module("thunderbird") == 0,
+                    "thunderbird: Debian update path");
     said("applied the Thunderbird LDAP photo patch",
          "thunderbird: the patch survives a release upgrade");
-    file_is("home/.config/thunderbird/aaa.default/prefs.js", "// existing profile\n",
+    file_is("home/.config/thunderbird/aaa.default/prefs.js",
+            "// existing profile\n",
             "thunderbird: an update preserves existing profile data");
     holds("opt/thunderbird/application.ini", "Version=161.0",
           "thunderbird: newer release replaces the tree");
@@ -655,46 +758,137 @@ int main(void) {
                       "thunderbird: stale release files are removed");
     osr_sb_env(&sb, "TBVER", "162.0");
     osr_sb_env(&sb, "TB_BROKEN", "1");
-    osr_assert_true(run_module("thunderbird") != 0, "thunderbird: rejects a corrupt update");
-    holds("opt/thunderbird/application.ini", "Version=161.0",
-          "thunderbird: a corrupt update leaves the last good release installed");
+    osr_assert_true(run_module("thunderbird") != 0,
+                    "thunderbird: rejects a corrupt update");
+    holds(
+        "opt/thunderbird/application.ini", "Version=161.0",
+        "thunderbird: a corrupt update leaves the last good release installed");
     osr_sb_env(&sb, "TB_BROKEN", "0");
-    osr_sb_stub_body(&sb, "mv",
+    osr_sb_stub_body(
+        &sb, "mv",
         "case \"$3\" in */.thunderbird-*/thunderbird) exit 1 ;; esac\n"
         "exec /bin/mv \"$@\"\n");
-    osr_assert_true(run_module("thunderbird") != 0, "thunderbird: a failed replacement is reported");
+    osr_assert_true(run_module("thunderbird") != 0,
+                    "thunderbird: a failed replacement is reported");
     holds("opt/thunderbird/application.ini", "Version=161.0",
           "thunderbird: failed rename restores the old release");
     osr_sb_real(&sb, "mv");
 
     osr_sb_env(&sb, "TBVER", "163.0");
-    osr_assert_true(run_module("thunderbird") == 0,
-                    "thunderbird: an incompatible photo patch does not block a release");
+    osr_assert_true(
+        run_module("thunderbird") == 0,
+        "thunderbird: an incompatible photo patch does not block a release");
     said("could not apply the Thunderbird LDAP photo patch",
          "thunderbird: warns when upstream code has changed");
-    holds("opt/thunderbird/application.ini", "Version=163.0",
-          "thunderbird: publishes the stock release when the patch is incompatible");
+    holds(
+        "opt/thunderbird/application.ini", "Version=163.0",
+        "thunderbird: publishes the stock release when the patch is incompatible");
+
+    {
+        static const char xpi[] = "home/.config/thunderbird/bbb.work/"
+                                  "extensions/eas4tbsync@jobisoft.de.xpi";
+        static const char staged[] =
+            "home/.config/thunderbird/bbb.work/.osr-eas4tbsync.xpi";
+        struct stat before, after;
+        struct utimbuf newer, installed;
+
+        osr_sb_write(&sb, "home/.config/thunderbird/bbb.work/compatibility.ini",
+                     "[Compatibility]\nLastVersion=163.0\n", 0644);
+        /* Newer than omni.ja: only the TbSync patch may ask for a reload. */
+        newer.actime = newer.modtime = time(NULL) + 3600;
+        osr_assert_true(
+            utime(at("home/.config/thunderbird/bbb.work/compatibility.ini"),
+                  &newer)
+                == 0,
+            "thunderbird: the profile was used after the release landed");
+        osr_sb_write(&sb, staged, "left by an interrupted run", 0644);
+        osr_sb_mkdir(&sb, "home/.config/thunderbird/bbb.work/extensions");
+        installed.actime = installed.modtime = 1000000000;
+        osr_assert_true(tbsync(xpi, "stock", NULL) == 0
+                            && utime(at(xpi), &installed) == 0,
+                        "thunderbird: write a TbSync add-on fixture");
+        osr_assert_true(run_module("thunderbird") == 0,
+                        "thunderbird: rerun with TbSync installed");
+        said("applied the TbSync Exchange login retry patch",
+             "thunderbird: TbSync retries a rejected login before it pauses");
+        osr_assert_true(
+            stat(at(xpi), &after) == 0 && after.st_mtime == 1000000000,
+            "thunderbird: the patched TbSync keeps the compatibility "
+            "Thunderbird knows, so it keeps its file time");
+        osr_assert_true(tbsync(xpi, "read", "network.mjs") == 0,
+                        "thunderbird: the patched TbSync is a valid add-on");
+        holds("network.mjs", "await authRetryDelay();",
+              "thunderbird: the patched TbSync carries the retry");
+        holds("home/.config/thunderbird/bbb.work/compatibility.ini",
+              "InvalidateCaches=1",
+              "thunderbird: the next launch loads the patched TbSync");
+        osr_assert_absent(
+            &sb, staged, "thunderbird: the staged TbSync replaces the old one");
+
+        osr_assert_true(stat(at(xpi), &before) == 0,
+                        "thunderbird: the patched TbSync is in place");
+        osr_assert_true(run_module("thunderbird") == 0,
+                        "thunderbird: rerun with TbSync patched");
+        osr_assert_true(strstr(osr_sb_capture_both(&sb), "TbSync") == NULL
+                            && stat(at(xpi), &after) == 0
+                            && after.st_ino == before.st_ino,
+                        "thunderbird: a patched TbSync is left alone");
+
+        osr_assert_true(tbsync(xpi, "older", NULL) == 0,
+                        "thunderbird: write a TbSync an older os-rice patched");
+        osr_assert_true(stat(at(xpi), &before) == 0,
+                        "thunderbird: the older patch is in place");
+        osr_assert_true(run_module("thunderbird") == 0,
+                        "thunderbird: rerun over an older TbSync patch");
+        said("could not apply the TbSync Exchange login retry patch",
+             "thunderbird: warns about a TbSync patched differently");
+        osr_assert_true(stat(at(xpi), &after) == 0
+                            && after.st_ino == before.st_ino,
+                        "thunderbird: never patches a patched TbSync twice");
+
+        osr_assert_true(tbsync(xpi, "changed", NULL) == 0,
+                        "thunderbird: write a TbSync release with other code");
+        osr_assert_true(
+            run_module("thunderbird") == 0,
+            "thunderbird: a TbSync the patch does not fit blocks nothing");
+        said("could not apply the TbSync Exchange login retry patch",
+             "thunderbird: warns when TbSync has changed");
+        osr_assert_true(tbsync(xpi, "read", "network.mjs") == 0,
+                        "thunderbird: a changed TbSync stays a valid add-on");
+        holds("network.mjs", "Changed upstream code",
+              "thunderbird: a changed TbSync is left as shipped");
+        osr_assert_absent(&sb, staged,
+                          "thunderbird: a failed patch leaves nothing staged");
+    }
 
     /* A machine upgraded from older Thunderbird still uses its legacy root. */
-    osr_assert_true(rename(at("home/.config/thunderbird"), at("home/.thunderbird")) == 0,
-                    "thunderbird: simulate a legacy profile root");
+    osr_assert_true(
+        rename(at("home/.config/thunderbird"), at("home/.thunderbird")) == 0,
+        "thunderbird: simulate a legacy profile root");
     osr_sb_env(&sb, "OSR_THEME_ONLY", "1");
     osr_sb_env(&sb, "OSR_THEME", "rosemary");
     hs_path(&p, hs_text(&sb.osr_root), "themes/rosemary");
     osr_sb_env(&sb, "OSR_THEME_DIR", hs_text(&p));
-    osr_assert_true(run_module("thunderbird") == 0, "thunderbird: theme-only rerun");
+    osr_assert_true(run_module("thunderbird") == 0,
+                    "thunderbird: theme-only rerun");
     did_not("curl ", "thunderbird: switching themes never checks for updates");
     did_not("apt-get ", "thunderbird: switching themes leaves apt alone");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "LDAP photo patch") == NULL,
-                    "thunderbird: a theme switch does not try to patch the app");
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "LDAP photo patch") == NULL,
+        "thunderbird: a theme switch does not try to patch the app");
+    osr_assert_true(strstr(osr_sb_capture_both(&sb), "TbSync") == NULL,
+                    "thunderbird: a theme switch leaves TbSync alone");
     osr_sb_env(&sb, "OSR_THEME_ONLY", "");
     osr_sb_env_ubuntu(&sb);
     {
-        static const char *const profiles[] = { "aaa.default", "bbb.work", NULL };
+        static const char *const profiles[] = { "aaa.default", "bbb.work",
+                                                NULL };
         int i;
         for (i = 0; profiles[i] != NULL; i++) {
             HStr js, css, label;
-            hs_init(&js); hs_init(&css); hs_init(&label);
+            hs_init(&js);
+            hs_init(&css);
+            hs_init(&label);
             hs_add(&js, "home/.thunderbird/");
             hs_add(&js, profiles[i]);
             hs_add(&js, "/user.js");
@@ -707,8 +901,8 @@ int main(void) {
             hs_add(&label, ": user.js enables the userChrome.css customisation "
                            "Thunderbird disables by default");
             holds(hs_text(&js),
-                "toolkit.legacyUserProfileCustomizations.stylesheets\", true",
-                hs_text(&label));
+                  "toolkit.legacyUserProfileCustomizations.stylesheets\", true",
+                  hs_text(&label));
 
             hs_reset(&label);
             hs_add(&label, profiles[i]);
@@ -721,9 +915,12 @@ int main(void) {
                            "profiles, because a user with two would otherwise "
                            "get one themed and one not");
             holds(hs_text(&css), "--osr-accent: #f15495", hs_text(&label));
-            lacks(hs_text(&css), "{{", "thunderbird: every palette variable was rendered");
+            lacks(hs_text(&css), "{{",
+                  "thunderbird: every palette variable was rendered");
 
-            hs_free(&js); hs_free(&css); hs_free(&label);
+            hs_free(&js);
+            hs_free(&css);
+            hs_free(&label);
         }
     }
     osr_sb_rm(&sb, "bin/thunderbird");
@@ -742,14 +939,16 @@ int main(void) {
     hs_path(&p, hs_text(&sb.osr_root), "../config");
     osr_sb_env(&sb, "OSR_DOTFILES", hs_text(&p));
     osr_sb_stub_body(&sb, "curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "printf 'true\\n'\n");
-    osr_sb_stub_body(&sb, "sh",
+                     "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+                     "printf 'true\\n'\n");
+    osr_sb_stub_body(
+        &sb, "sh",
         "if [ \"$1\" = \"-s\" ]; then\n"
         "  printf 'sh -s %s\\n' \"$*\" >>\"$LOG\"; cat >/dev/null; exit 0\n"
         "fi\n"
         "exec /bin/sh \"$@\"\n");
-    osr_sb_stub_body(&sb, "bash",
+    osr_sb_stub_body(
+        &sb, "bash",
         "printf 'bash %s\\n' \"$*\" >>\"$LOG\"\ncat >/dev/null\nexit 0\n");
     osr_sb_rm(&sb, "home");
     osr_sb_mkdir(&sb, "home");
@@ -764,7 +963,7 @@ int main(void) {
     osr_sb_write(&sb, "home/.cargo/bin/cargo", "#!/bin/sh\n", 0755);
     run_module("rust");
     did_not("sh -s -- -y",
-        "rust: an existing cargo means rustup is not run again (SS2)");
+            "rust: an existing cargo means rustup is not run again (SS2)");
     said("skipping", "rust: and it says so");
 
     /* ================================================================
@@ -774,14 +973,16 @@ int main(void) {
     osr_sb_env(&sb, "OSR_MIRRORS_N", "2");
     osr_sb_env(&sb, "OSR_PACMAN_DIR", at("etc/pacman.d"));
     osr_sb_write(&sb, "etc/pacman.d/mirrorlist",
-        "Server = https://one.example/$repo/os/$arch\n"
-        "Server = https://two.example/$repo/os/$arch\n"
-        "Server = https://three.example/$repo/os/$arch\n", 0644);
+                 "Server = https://one.example/$repo/os/$arch\n"
+                 "Server = https://two.example/$repo/os/$arch\n"
+                 "Server = https://three.example/$repo/os/$arch\n",
+                 0644);
     osr_sb_stub_body(&sb, "pacman",
-        "case \"$1\" in -Q*) exit 1 ;; esac\n"
-        "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "case \"$1\" in -Q*) exit 1 ;; esac\n"
+                     "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     /* rankmirrors is the multi-minute part; it echoes back what it was fed. */
-    osr_sb_stub_body(&sb, "rankmirrors",
+    osr_sb_stub_body(
+        &sb, "rankmirrors",
         "printf 'rankmirrors %s\\n' \"$*\" >>\"$LOG\"\n"
         "for _a in \"$@\"; do _last=$_a; done\n"
         "printf '# ranked from: %s\\n' \"$_last\"\n"
@@ -792,18 +993,18 @@ int main(void) {
         "mirrors: the ranker itself is installed first -- rankmirrors is not "
         "in the base system");
     holds("etc/pacman.d/mirrorlist.backup", "three.example",
-        "mirrors: the pristine list is backed up before it is replaced, with "
-        "every mirror still in it");
+          "mirrors: the pristine list is backed up before it is replaced, with "
+          "every mirror still in it");
     lacks("etc/pacman.d/mirrorlist", "three.example",
-        "mirrors: and the live list is trimmed to the requested count");
+          "mirrors: and the live list is trimmed to the requested count");
     ran("pacman -Sy",
         "mirrors: the index is refreshed after the swap, because every mirror "
         "the box knew about has just changed");
 
     run_module("mirrors");
     said("already ranked",
-        "mirrors: a second run skips the probe (SS2) -- it takes minutes, and "
-        "a rice install that redid it every time would be unusable");
+         "mirrors: a second run skips the probe (SS2) -- it takes minutes, and "
+         "a rice install that redid it every time would be unusable");
     did_not("rankmirrors", "mirrors: and nothing is measured again");
 
     osr_sb_env(&sb, "OSR_MIRRORS_FORCE", "1");

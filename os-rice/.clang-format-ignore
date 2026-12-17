@@ -1,0 +1,6 @@
+# Vendored or upstream-shaped code keeps its own style (thirdparty/VENDOR.md).
+nob.h
+thirdparty/*
+compat/tcc/*
+compat/tcc/bits/*
+modules/src/*

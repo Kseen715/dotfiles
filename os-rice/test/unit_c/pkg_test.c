@@ -66,8 +66,9 @@ static void use_real_lib(void) {
 }
 
 /* resolves -- `osr pkg map <name>` under one set of facets. */
-static void resolves(const char *codename, const char *version, const char *arch,
-                     const char *name, const char *expected, const char *label) {
+static void resolves(const char *codename, const char *version,
+                     const char *arch, const char *name, const char *expected,
+                     const char *label) {
     osr_sb_env(&sb, "OSR_CODENAME", codename);
     osr_sb_env(&sb, "OSR_VERSION_ID", version);
     osr_sb_env(&sb, "OSR_ARCH", arch);
@@ -105,9 +106,7 @@ static void loud(const char *name) {
 }
 
 /* on_manager -- which package manager the next scenarios run against. */
-static void on_manager(const char *mgr) {
-    osr_sb_env(&sb, "OSR_PKG", mgr);
-}
+static void on_manager(const char *mgr) { osr_sb_env(&sb, "OSR_PKG", mgr); }
 
 /* install -- `osr pkg install <names...>`, log cleared first. */
 static int install(const char *a, const char *b, const char *c, const char *d,
@@ -123,9 +122,8 @@ static int install(const char *a, const char *b, const char *c, const char *d,
  * holding one package name per line, so a scenario states the box's opinion by
  * writing a file rather than by rebuilding a stub. */
 static void apt_box(void) {
-    probe("dpkg",
-        "[ \"$1\" = \"-s\" ] || exit 0\n"
-        "grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null\n");
+    probe("dpkg", "[ \"$1\" = \"-s\" ] || exit 0\n"
+                  "grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null\n");
     probe("apt-mark", "cat \"$HELD\" 2>/dev/null\n");
     loud("apt-get");
     on_manager("apt");
@@ -171,25 +169,24 @@ int main(void) {
      * arch-specific rows (G8), and it is a pure function -- so it is asserted
      * against a map written here, whose rows exist only to state the rule.
      * ================================================================ */
-    write_map("apt",
-        "foo = foo-bare\n"
-        "foo@aarch64 = foo-arm\n"
-        "foo@22.04 = foo-jammy-ver\n"
-        "foo@jammy = source:provide_foo\n"
-        "\n"
-        "bar = bar-bare\n"
-        "bar@3 = bar-major\n"
-        "bar@3.21 = bar-minor\n"
-        "bar@3.21.3 = bar-point\n"
-        "\n"
-        "baz = baz-bare\n"
-        "baz@3.20 = baz-prefix\n"
-        "baz@<=3.22 = baz-old\n"
-        "baz@<4 = baz-older\n"
-        "\n"
-        "qux = qux-bare\n"
-        "qux@>24.04 = qux-newer\n"
-        "qux@>=2 = qux-new\n");
+    write_map("apt", "foo = foo-bare\n"
+                     "foo@aarch64 = foo-arm\n"
+                     "foo@22.04 = foo-jammy-ver\n"
+                     "foo@jammy = source:provide_foo\n"
+                     "\n"
+                     "bar = bar-bare\n"
+                     "bar@3 = bar-major\n"
+                     "bar@3.21 = bar-minor\n"
+                     "bar@3.21.3 = bar-point\n"
+                     "\n"
+                     "baz = baz-bare\n"
+                     "baz@3.20 = baz-prefix\n"
+                     "baz@<=3.22 = baz-old\n"
+                     "baz@<4 = baz-older\n"
+                     "\n"
+                     "qux = qux-bare\n"
+                     "qux@>24.04 = qux-newer\n"
+                     "qux@>=2 = qux-new\n");
     on_manager("apt");
 
     /* --- 1a. the four tiers, most specific first --------------------- */
@@ -215,8 +212,7 @@ int main(void) {
                "an exact version key wins over its own prefixes");
     at_version("3.21.9", "bar", "bar-minor",
                "3.21.9 falls back to the 3.21 prefix row");
-    at_version("3.21", "bar", "bar-minor",
-               "3.21 matches the 3.21 row exactly");
+    at_version("3.21", "bar", "bar-minor", "3.21 matches the 3.21 row exactly");
     at_version("3.9.1", "bar", "bar-major",
                "3.9.1 falls past a missing 3.9 row to the 3 prefix");
     at_version("4.1.0", "bar", "bar-bare",
@@ -237,8 +233,7 @@ int main(void) {
                "4.0 satisfies neither range and takes the bare row");
     at_version("3.20.5", "baz", "baz-prefix",
                "a prefix key outranks a range row that also matches");
-    at_version("1.9", "qux", "qux-bare",
-               "1.9 misses >=2");
+    at_version("1.9", "qux", "qux-bare", "1.9 misses >=2");
     at_version("2", "qux", "qux-new",
                "2 satisfies >=2: the boundary is inclusive");
     at_version("24.04", "qux", "qux-new",
@@ -252,15 +247,14 @@ int main(void) {
      * owes anyone. `24.04 == 24.4` is the one worth naming -- a string
      * comparison gets it wrong, and Ubuntu's whole version scheme is built
      * on the leading zero. */
-    write_map("apt",
-        "eq = eq-bare\n"
-        "eq@>=24.4 = eq-ge\n"
-        "gt = gt-bare\n"
-        "gt@>24.4 = gt-gt\n"
-        "series = series-bare\n"
-        "series@3 = series-hit\n"
-        "sp = sp-bare\n"
-        "sp@>=15 = sp-hit\n");
+    write_map("apt", "eq = eq-bare\n"
+                     "eq@>=24.4 = eq-ge\n"
+                     "gt = gt-bare\n"
+                     "gt@>24.4 = gt-gt\n"
+                     "series = series-bare\n"
+                     "series@3 = series-hit\n"
+                     "sp = sp-bare\n"
+                     "sp@>=15 = sp-hit\n");
     /* A range is where the comparison happens, and it is numeric per
      * component: 24.04 and 24.4 are the same release, which a string
      * comparison gets wrong and Ubuntu's whole version scheme depends on. */
@@ -270,8 +264,9 @@ int main(void) {
                "24.04 is not > 24.4: they are the same release");
     at_version("3.0.0", "series", "series-hit",
                "3.0.0 falls to the 3 prefix row: missing components are zero");
-    at_version("15-SP5", "sp", "sp-hit",
-               "15-SP5 compares as 15: a component keeps its leading digits only");
+    at_version(
+        "15-SP5", "sp", "sp-hit",
+        "15-SP5 compares as 15: a component keeps its leading digits only");
 
     /* ================================================================
      * 2. Native dispatch (was pkg_dispatch.sh)
@@ -281,10 +276,10 @@ int main(void) {
      * user has held it (G2).
      * ================================================================ */
     write_map("apt",
-        "build = build-essential\n"
-        "starship = script:https://example.invalid/install.sh --yes\n"
-        "paru = source:provide_paru\n"
-        "serie = cargo:serie\n");
+              "build = build-essential\n"
+              "starship = script:https://example.invalid/install.sh --yes\n"
+              "paru = source:provide_paru\n"
+              "serie = cargo:serie\n");
     osr_sb_env(&sb, "OSR_CODENAME", "noble");
     osr_sb_env(&sb, "OSR_VERSION_ID", "24.04");
     osr_sb_env(&sb, "OSR_ARCH", "x86_64");
@@ -293,7 +288,8 @@ int main(void) {
     box_says("installed", "curl\n");
     box_says("held", "vim\n");
     install("zsh", "curl", "vim", "build", NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q -o Dpkg::Use-Pty=0\n"
         "apt-get update -q -o Dpkg::Use-Pty=0\n"
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "
@@ -302,22 +298,24 @@ int main(void) {
         "apt: one refresh, then one install of the rows that are not already "
         "installed or held");
     osr_assert_out(&sb, "curl already installed - skipping",
-        "an installed package says why it was skipped");
+                   "an installed package says why it was skipped");
     osr_assert_err(&sb, "vim is held/pinned - skipping",
-        "a held package says why it was skipped, on stderr (G2)");
+                   "a held package says why it was skipped, on stderr (G2)");
 
     /* Rerun with nothing left to do: no package manager runs at all (SS2).
      * The refresh is inside the install path, so it does not fire either. */
     box_says("installed", "curl\nzsh\nbuild-essential\n");
     install("zsh", "curl", "vim", "build", NULL, NULL);
-    osr_assert_log_empty(&sb,
+    osr_assert_log_empty(
+        &sb,
         "a rerun with everything already installed runs no package manager (SS2)");
     box_says("installed", "curl\n");
 
     /* The index is refreshed once per RUN, not once per package: a fresh
      * container has no lists, and every call after the first would be waste. */
     install("zsh", "git", NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q -o Dpkg::Use-Pty=0\n"
         "apt-get update -q -o Dpkg::Use-Pty=0\n"
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "
@@ -337,11 +335,13 @@ int main(void) {
 
     write_map("pacman", "build = base-devel\n");
     on_manager("pacman");
-    probe("pacman",
+    probe(
+        "pacman",
         "[ \"$1\" = \"-Q\" ] && { grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null; exit $?; }\n"
         "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n");
     install("zsh", "build", NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo pacman -Sy --noconfirm\n"
         "pacman -Sy --noconfirm\n"
         "sudo pacman -S --needed --noconfirm zsh base-devel\n"
@@ -350,16 +350,17 @@ int main(void) {
 
     write_map("apk", "build = build-base\n");
     on_manager("apk");
-    probe("apk",
+    probe(
+        "apk",
         "[ \"$1\" = \"info\" ] && { grep -qx \"$3\" \"$INSTALLED\" 2>/dev/null; exit $?; }\n"
         "printf 'apk %s\\n' \"$*\" >>\"$LOG\"\n");
     install("zsh", "build", NULL, NULL, NULL, NULL);
     osr_assert_log_is(&sb,
-        "sudo apk update\n"
-        "apk update\n"
-        "sudo apk add zsh build-base\n"
-        "apk add zsh build-base\n",
-        "apk: update then add, batched");
+                      "sudo apk update\n"
+                      "apk update\n"
+                      "sudo apk add zsh build-base\n"
+                      "apk add zsh build-base\n",
+                      "apk: update then add, batched");
 
     write_map("dnf", "build = gcc\n");
     on_manager("dnf");
@@ -367,11 +368,11 @@ int main(void) {
     loud("dnf");
     install("zsh", "build", NULL, NULL, NULL, NULL);
     osr_assert_log_is(&sb,
-        "sudo dnf -q makecache\n"
-        "dnf -q makecache\n"
-        "sudo dnf install -y zsh gcc\n"
-        "dnf install -y zsh gcc\n",
-        "dnf: makecache then install, batched");
+                      "sudo dnf -q makecache\n"
+                      "dnf -q makecache\n"
+                      "sudo dnf install -y zsh gcc\n"
+                      "dnf install -y zsh gcc\n",
+                      "dnf: makecache then install, batched");
 
     /* --- portage (was portage_dispatch.sh) ---------------------------- */
     /* --noreplace is what makes emerge idempotent, and --getbinpkg is what
@@ -383,7 +384,8 @@ int main(void) {
     loud("emerge");
     box_says("installed", "dev-vcs/git\n");
     install("zsh", "git", "build", "fastfetch", NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo emerge --sync --quiet\n"
         "emerge --sync --quiet\n"
         "sudo emerge --quiet --noreplace --getbinpkg zsh sys-devel/gcc fastfetch\n"
@@ -395,20 +397,21 @@ int main(void) {
     /* Two things are different here, and the log asserts both: the commands
      * are `pkg`, Termux's own wrapper -- `pkg upgrade` is what re-selects a
      * dead mirror AND brings the tree up to date, neither of which calling
-     * apt-get directly would do -- and NOTHING carries a sudo prefix. Termux runs as one unprivileged Android app uid;
-     * there is no root to escalate to and $PREFIX is already ours. A sudo
-     * creeping back in would not fail loudly, it would fail per-install on a
-     * box that has no sudo binary at all. */
+     * apt-get directly would do -- and NOTHING carries a sudo prefix. Termux
+     * runs as one unprivileged Android app uid; there is no root to escalate to
+     * and $PREFIX is already ours. A sudo creeping back in would not fail
+     * loudly, it would fail per-install on a box that has no sudo binary at
+     * all. */
     write_map("termux", "build = build-essential\n");
     on_manager("termux");
     osr_sb_env(&sb, "TERMUX_VERSION", "0.118.0");
-    probe("dpkg",
-        "[ \"$1\" = \"-s\" ] || exit 0\n"
-        "grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null\n");
+    probe("dpkg", "[ \"$1\" = \"-s\" ] || exit 0\n"
+                  "grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null\n");
     probe("apt-mark", "cat \"$HELD\" 2>/dev/null\n");
     loud("pkg");
     install("zsh", "build", NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "pkg upgrade -y -o Dpkg::Options::=--force-confold\n"
         "pkg install -y -o Dpkg::Use-Pty=0 zsh build-essential\n",
         "termux: the refresh is `pkg upgrade`, not `pkg update` -- termux-main "
@@ -429,9 +432,9 @@ int main(void) {
      * installer is supposed to leave a command of that name behind.
      * ================================================================ */
     write_map("apt",
-        "starship = script:https://example.invalid/install.sh --yes\n"
-        "paru = source:provide_paru\n"
-        "build = build-essential libtool pkg-config\n");
+              "starship = script:https://example.invalid/install.sh --yes\n"
+              "paru = source:provide_paru\n"
+              "build = build-essential libtool pkg-config\n");
     apt_box();
     box_says("installed", "");
     box_says("held", "");
@@ -439,22 +442,24 @@ int main(void) {
      * into `sh -s -- <args>`; the sh the script runs under is the sandbox's,
      * so the "installer" here is a script that logs that it ran. */
     probe("curl",
-        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
-        "printf 'printf \"installer %%s\\\\n\" \"$*\" >>\"$LOG\"\\n'\n");
+          "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+          "printf 'printf \"installer %%s\\\\n\" \"$*\" >>\"$LOG\"\\n'\n");
 
     install("starship", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log(&sb, "installer --yes",
+    osr_assert_log(
+        &sb, "installer --yes",
         "script: the args after the URL are forwarded to the installer, not dropped");
     osr_assert_out(&sb, "installing starship via script installer",
-        "script: the install says which package and by what method");
+                   "script: the install says which package and by what method");
 
     /* SS2: the command the installer leaves behind is the probe. */
     osr_sb_write(&sb, "bin/starship", "#!/bin/sh\n", 0755);
     install("starship", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_empty(&sb,
+    osr_assert_log_empty(
+        &sb,
         "script: nothing is downloaded when the command is already there (SS2)");
     osr_assert_out(&sb, "starship already present (script) - skipping",
-        "script: the skip names the method it skipped");
+                   "script: the skip names the method it skipped");
     osr_sb_rm(&sb, "bin/starship");
 
     /* source: hands the row to the named builder. The probe is the same
@@ -464,13 +469,14 @@ int main(void) {
     install("paru", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(&sb, "source: a built binary is never rebuilt (SS2)");
     osr_assert_out(&sb, "paru already present (source) - skipping",
-        "source: the skip names the method it skipped");
+                   "source: the skip names the method it skipped");
     osr_sb_rm(&sb, "bin/paru");
 
     /* One logical name, several real packages, still ONE install command:
      * `build` is the row every rice leans on and it expands to a list. */
     install("build", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q -o Dpkg::Use-Pty=0\n"
         "apt-get update -q -o Dpkg::Use-Pty=0\n"
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "
@@ -482,7 +488,8 @@ int main(void) {
      * that is half-installed installs only the half that is missing. */
     box_says("installed", "libtool\n");
     install("build", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q -o Dpkg::Use-Pty=0\n"
         "apt-get update -q -o Dpkg::Use-Pty=0\n"
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "
@@ -495,9 +502,9 @@ int main(void) {
      * carrying on would report success for a box nothing was installed on. */
     on_manager("nosuchpkg");
     osr_assert_rc(install("zsh", NULL, NULL, NULL, NULL, NULL), 1,
-        "an unknown package manager is fatal, not a silent skip");
+                  "an unknown package manager is fatal, not a silent skip");
     osr_assert_err(&sb, "no native installer for OSR_PKG='nosuchpkg'",
-        "an unknown package manager is named in the error");
+                   "an unknown package manager is named in the error");
 
     /* ================================================================
      * 3c. pkg installed / pkg remove
@@ -512,36 +519,39 @@ int main(void) {
     apt_box();
 
     box_says("installed", "zsh\n");
-    osr_assert_rc(osr_sb_run_core(&sb, "pkg", "installed", "zsh",
-                                  (const char *)NULL), 0,
+    osr_assert_rc(
+        osr_sb_run_core(&sb, "pkg", "installed", "zsh", (const char *)NULL), 0,
         "installed: an installed package answers yes");
-    osr_assert_rc(osr_sb_run_core(&sb, "pkg", "installed", "vim",
-                                  (const char *)NULL), 1,
+    osr_assert_rc(
+        osr_sb_run_core(&sb, "pkg", "installed", "vim", (const char *)NULL), 1,
         "installed: an absent package answers no");
     box_says("installed", "build-essential\n");
-    osr_assert_rc(osr_sb_run_core(&sb, "pkg", "installed", "build",
-                                  (const char *)NULL), 1,
-        "installed: a one-to-many row is installed only when ALL of it is");
+    osr_assert_rc(
+        osr_sb_run_core(&sb, "pkg", "installed", "build", (const char *)NULL),
+        1, "installed: a one-to-many row is installed only when ALL of it is");
     box_says("installed", "build-essential\nlibtool\n");
-    osr_assert_rc(osr_sb_run_core(&sb, "pkg", "installed", "build",
-                                  (const char *)NULL), 0,
+    osr_assert_rc(
+        osr_sb_run_core(&sb, "pkg", "installed", "build", (const char *)NULL),
+        0,
         "installed: a one-to-many row answers yes once every package is there");
 
     box_says("installed", "zsh\n");
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "pkg", "remove", "zsh", "vim", (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo apt-get remove -y zsh\n"
         "apt-get remove -y zsh\n",
         "remove: the absent package is filtered out instead of erroring the run");
-    osr_assert_out(&sb, "vim not installed - nothing to remove",
+    osr_assert_out(
+        &sb, "vim not installed - nothing to remove",
         "remove: an absent package says so rather than failing silently");
 
     box_says("installed", "");
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "pkg", "remove", "zsh", (const char *)NULL);
-    osr_assert_log_empty(&sb,
-        "remove: with nothing installed, no package manager runs (SS2)");
+    osr_assert_log_empty(
+        &sb, "remove: with nothing installed, no package manager runs (SS2)");
 
     /* ================================================================
      * 4. cargo: (was cargo_dispatch.sh)
@@ -557,14 +567,16 @@ int main(void) {
                  "#!/bin/sh\n"
                  "printf 'cargo %s\\n' \"$*\" >>\"$LOG\"\n"
                  "[ \"$1\" = binstall ] && exit ${BINSTALL_RC:-0}\n"
-                 "exit 0\n", 0755);
+                 "exit 0\n",
+                 0755);
 
     /* Every probe here goes through `sudo -u`, and that is the behaviour, not
      * noise: root cannot assume it can read the user's home, so asking
      * "is this crate already installed" as root would answer about the wrong
      * home directory. The escalation lines below are how the test says so. */
     install("serie", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n"
         "sudo -u tester test -x ROOT/home/.cargo/bin/cargo\n"
         "sudo -u tester test -x ROOT/home/.cargo/bin/cargo-binstall\n"
@@ -576,9 +588,11 @@ int main(void) {
     /* binstall fetches a prebuilt binary where upstream ships one;
      * modules/rust.c installs it, so most boxes have it and most crates never
      * get compiled at all. */
-    osr_sb_write(&sb, "home/.cargo/bin/cargo-binstall", "#!/bin/sh\nexit 0\n", 0755);
+    osr_sb_write(&sb, "home/.cargo/bin/cargo-binstall", "#!/bin/sh\nexit 0\n",
+                 0755);
     install("serie", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n"
         "sudo -u tester test -x ROOT/home/.cargo/bin/cargo\n"
         "sudo -u tester test -x ROOT/home/.cargo/bin/cargo-binstall\n"
@@ -586,13 +600,14 @@ int main(void) {
         "cargo binstall --no-confirm serie\n",
         "cargo: binstall is preferred to a source build when it is present");
     osr_refute_log(&sb, "install --locked",
-        "cargo: nothing is compiled when the prebuilt binary lands");
+                   "cargo: nothing is compiled when the prebuilt binary lands");
 
     /* Not every crate or arch has a prebuilt asset, so a binstall failure has
      * to fall through to the source build rather than end the install. */
     osr_sb_env(&sb, "BINSTALL_RC", "1");
     install("serie", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n"
         "sudo -u tester test -x ROOT/home/.cargo/bin/cargo\n"
         "sudo -u tester test -x ROOT/home/.cargo/bin/cargo-binstall\n"
@@ -601,7 +616,8 @@ int main(void) {
         "sudo -u tester ROOT/home/.cargo/bin/cargo install --locked serie\n"
         "cargo install --locked serie\n",
         "cargo: a failed binstall falls back to the source build");
-    osr_assert_err(&sb, "cargo-binstall failed for serie - falling back to a source build",
+    osr_assert_err(
+        &sb, "cargo-binstall failed for serie - falling back to a source build",
         "cargo: the fallback says why it happened rather than looking like a retry");
     osr_sb_env(&sb, "BINSTALL_RC", "0");
     osr_sb_rm(&sb, "home/.cargo/bin/cargo-binstall");
@@ -610,11 +626,11 @@ int main(void) {
      * the toolchain is never even looked for. */
     osr_sb_write(&sb, "home/.cargo/bin/serie", "#!/bin/sh\n", 0755);
     install("serie", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
-        "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n",
+    osr_assert_log_is(
+        &sb, "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n",
         "cargo: an installed crate is one probe and nothing else (SS2)");
     osr_assert_out(&sb, "serie already present (cargo) - skipping",
-        "cargo: the skip says which crate and why");
+                   "cargo: the skip says which crate and why");
     osr_sb_rm(&sb, "home/.cargo/bin/serie");
 
     /* Fatal, not a warning: a cargo: row reached with no toolchain is a
@@ -622,30 +638,32 @@ int main(void) {
      * cannot install its way out of it. */
     osr_sb_rm(&sb, "home/.cargo/bin/cargo");
     osr_assert_rc(install("serie", NULL, NULL, NULL, NULL, NULL), 1,
-        "cargo: no toolchain is fatal, not a skip");
+                  "cargo: no toolchain is fatal, not a skip");
     osr_assert_err(&sb, "install 'rust' before any cargo: package",
-        "cargo: the error names the fix, not just the failure");
+                   "cargo: the error names the fix, not just the failure");
 
     /* ================================================================
      * 5. aur: (was aur_dispatch.sh)
      *
      * The probe is `pacman -Q`, not `command -v`: an AUR package registers in
      * the pacman database like a native one, and its binary is routinely named
-     * something else entirely (visual-studio-code-insiders-bin -> code-insiders).
+     * something else entirely (visual-studio-code-insiders-bin ->
+     * code-insiders).
      * ================================================================ */
-    write_map("pacman",
-        "wleave = aur:wleave\n"
-        "vscode = aur:visual-studio-code-insiders-bin\n"
-        "steam = aur:steam\n");
+    write_map("pacman", "wleave = aur:wleave\n"
+                        "vscode = aur:visual-studio-code-insiders-bin\n"
+                        "steam = aur:steam\n");
     on_manager("pacman");
-    probe("pacman",
+    probe(
+        "pacman",
         "[ \"$1\" = \"-Q\" ] && { grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null; exit $?; }\n"
         "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n");
     loud("paru");
     box_says("installed", "steam\n");
 
     install("zsh", "wleave", "steam", "vscode", "discord", NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo pacman -Sy --noconfirm\n"
         "pacman -Sy --noconfirm\n"
         "sudo pacman -S --needed --noconfirm zsh discord\n"
@@ -656,7 +674,8 @@ int main(void) {
         "paru -S --needed --noconfirm visual-studio-code-insiders-bin\n",
         "aur: native rows batch together, each AUR row goes through the helper "
         "as the user, and the one already in the pacman database is skipped");
-    osr_assert_out(&sb, "steam already installed (aur) - skipping",
+    osr_assert_out(
+        &sb, "steam already installed (aur) - skipping",
         "aur: an installed AUR package says why it was skipped (SS2)");
 
     /* The helper is resolved at install time rather than during detection,
@@ -666,15 +685,15 @@ int main(void) {
     box_says("installed", "");
     install("wleave", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_is(&sb,
-        "sudo -u tester yay -S --needed --noconfirm wleave\n"
-        "yay -S --needed --noconfirm wleave\n",
-        "aur: yay is used when paru is not on the box");
+                      "sudo -u tester yay -S --needed --noconfirm wleave\n"
+                      "yay -S --needed --noconfirm wleave\n",
+                      "aur: yay is used when paru is not on the box");
 
     osr_sb_rm(&sb, "bin/yay");
     install("wleave", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(&sb, "aur: with no helper, nothing is run");
     osr_assert_err(&sb, "install 'paru' before any aur: package",
-        "aur: a missing helper names the fix (SS4)");
+                   "aur: a missing helper names the fix (SS4)");
 
     /* ================================================================
      * 6. xbps conflicts (was xbps_conflict.sh)
@@ -693,24 +712,22 @@ int main(void) {
     on_manager("xbps");
     osr_sb_env(&sb, "OSR_CODENAME", "rolling");
     probe("xbps-query",
-        "[ \"$1\" = \"-X\" ] && { grep -qx \"$2\" \"$REVDEPS\" 2>/dev/null "
-        "&& echo somepkg-1.0_1; exit 0; }\n"
-        "grep -qx \"$1\" \"$INSTALLED\" 2>/dev/null\n");
-    probe("xbps-uhelper",
-        "printf '%s\\n' \"$2\" | sed 's/-[^-]*_[0-9]*$//'\n");
+          "[ \"$1\" = \"-X\" ] && { grep -qx \"$2\" \"$REVDEPS\" 2>/dev/null "
+          "&& echo somepkg-1.0_1; exit 0; }\n"
+          "grep -qx \"$1\" \"$INSTALLED\" 2>/dev/null\n");
+    probe("xbps-uhelper", "printf '%s\\n' \"$2\" | sed 's/-[^-]*_[0-9]*$//'\n");
     probe("xbps-install",
-        "[ \"$1\" = \"-n\" ] && { cat \"$DRYRUN\"; exit 0; }\n"
-        "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\n");
+          "[ \"$1\" = \"-n\" ] && { cat \"$DRYRUN\"; exit 0; }\n"
+          "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\n");
     loud("xbps-remove");
     /* The hold check greps the xbps.d config directories by absolute path, so
      * this is the one probe the sandbox cannot answer with a file: grep itself
      * is stubbed for that one query and hands everything else to the real
      * thing, which the rest of the run still needs. */
-    probe("grep",
-        "case \"$3\" in\n"
-        "  /etc/xbps.d) cat \"$HELD_CONF\" 2>/dev/null; exit 0 ;;\n"
-        "esac\n"
-        "exec /usr/bin/grep \"$@\"\n");
+    probe("grep", "case \"$3\" in\n"
+                  "  /etc/xbps.d) cat \"$HELD_CONF\" 2>/dev/null; exit 0 ;;\n"
+                  "esac\n"
+                  "exec /usr/bin/grep \"$@\"\n");
     osr_sb_write(&sb, "held.conf", "", 0644);
     hs_path(&p, hs_text(&sb.root), "held.conf");
     osr_sb_env(&sb, "HELD_CONF", hs_text(&p));
@@ -720,12 +737,15 @@ int main(void) {
     hs_path(&p, hs_text(&sb.root), "dryrun");
     osr_sb_env(&sb, "DRYRUN", hs_text(&p));
 
-    osr_sb_write(&sb, "dryrun",
+    osr_sb_write(
+        &sb, "dryrun",
         "CONFLICT: unclutter-xfixes-1.6_1 with installed pkg unclutter-8_5 "
         "(matched by unclutter>=0)\n"
-        "ERROR: Transaction aborted due to conflicting packages.\n", 0644);
+        "ERROR: Transaction aborted due to conflicting packages.\n",
+        0644);
     install("i3", "unclutter-xfixes", "xclip", NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo xbps-install -S\n"
         "xbps-install -S\n"
         "sudo xbps-install -n i3 unclutter-xfixes xclip\n"
@@ -735,22 +755,27 @@ int main(void) {
         "xbps-install -y i3 unclutter-xfixes xclip\n",
         "xbps: a dry run finds the conflict, the INSTALLED side is removed, "
         "then the whole batch installs");
-    osr_refute_log(&sb, "xbps-remove -y unclutter-xfixes",
+    osr_refute_log(
+        &sb, "xbps-remove -y unclutter-xfixes",
         "xbps: the package being installed is never the one removed");
     osr_assert_err(&sb, "same program, different implementation",
-        "xbps: the removal says what it is doing and why");
+                   "xbps: the removal says what it is doing and why");
 
-    osr_sb_write(&sb, "dryrun",
+    osr_sb_write(
+        &sb, "dryrun",
         "i3-4.25.1_1 install x86_64 https://repo-default.voidlinux.org/current 1 1\n",
         0644);
     install("i3", "xclip", NULL, NULL, NULL, NULL);
-    osr_refute_log(&sb, "xbps-remove", "xbps: a clean transaction removes nothing");
+    osr_refute_log(&sb, "xbps-remove",
+                   "xbps: a clean transaction removes nothing");
 
     /* Two NEW packages disagreeing: there is nothing installed to remove, and
      * no basis here to pick a winner. Left for xbps to report. */
-    osr_sb_write(&sb, "dryrun", "CONFLICT: foo-1_1 with bar-2_1 in transaction\n", 0644);
+    osr_sb_write(&sb, "dryrun",
+                 "CONFLICT: foo-1_1 with bar-2_1 in transaction\n", 0644);
     install("foo", "bar", NULL, NULL, NULL, NULL);
-    osr_refute_log(&sb, "xbps-remove",
+    osr_refute_log(
+        &sb, "xbps-remove",
         "xbps: an in-transaction conflict is left for xbps to report");
 
     /* G2: a hold is a stated user decision, and it outranks the install.
@@ -761,26 +786,30 @@ int main(void) {
      * sh test redefined _native_held, so it asserted a fence that was not
      * there. See lib/pkg.c's native_held. */
     osr_sb_write(&sb, "dryrun",
-        "CONFLICT: newthing-1_1 with installed pkg pinnedpkg-3_2 "
-        "(matched by pinnedpkg>=0)\n", 0644);
+                 "CONFLICT: newthing-1_1 with installed pkg pinnedpkg-3_2 "
+                 "(matched by pinnedpkg>=0)\n",
+                 0644);
     osr_sb_write(&sb, "held.conf", "ignorepkg=pinnedpkg\n", 0644);
     install("newthing", NULL, NULL, NULL, NULL, NULL);
-    osr_refute_log(&sb, "xbps-remove", "xbps: a held package is never removed (G2)");
-    osr_assert_err(&sb, "pinnedpkg-3_2 is held",
+    osr_refute_log(&sb, "xbps-remove",
+                   "xbps: a held package is never removed (G2)");
+    osr_assert_err(
+        &sb, "pinnedpkg-3_2 is held",
         "xbps: the held package is named rather than silently skipped");
     osr_sb_write(&sb, "held.conf", "", 0644);
 
     /* Something else depends on it: removing it would cascade, which is not
      * this function's call to make. */
-    osr_sb_write(&sb, "dryrun",
+    osr_sb_write(
+        &sb, "dryrun",
         "CONFLICT: newthing-1_1 with installed pkg needed-3_2 (matched by needed>=0)\n",
         0644);
     osr_sb_write(&sb, "revdeps", "needed\n", 0644);
     install("newthing", NULL, NULL, NULL, NULL, NULL);
     osr_refute_log(&sb, "xbps-remove",
-        "xbps: a package other packages depend on is left alone");
+                   "xbps: a package other packages depend on is left alone");
     osr_assert_err(&sb, "1 package(s) need it",
-        "xbps: the reason names how many packages stood in the way");
+                   "xbps: the reason names how many packages stood in the way");
     osr_sb_write(&sb, "revdeps", "", 0644);
     osr_sb_rm(&sb, "bin/grep");
     osr_sb_real(&sb, "grep");
@@ -799,21 +828,27 @@ int main(void) {
     write_map("apt", "");
     apt_box();
     osr_sb_env(&sb, "OSR_CODENAME", "trixie");
-    hs_path(&p, hs_text(&sb.root), "etc/apt/sources.list.d/yandex-browser.list");
+    hs_path(&p, hs_text(&sb.root),
+            "etc/apt/sources.list.d/yandex-browser.list");
     osr_sb_env(&sb, "OSR_APT_BOOTSTRAP_LISTS", hs_text(&p));
 
     /* fixture: our bootstrap list, and the vendor's -- which writes a trailing
      * slash on the URI and its own keyring path. That mismatch is the fatal
      * one, and it is why the match below has to be on the URI alone. */
-    osr_sb_write(&sb, "etc/apt/sources.list.d/yandex-browser.list",
+    osr_sb_write(
+        &sb, "etc/apt/sources.list.d/yandex-browser.list",
         "deb [arch=amd64 signed-by=/etc/apt/keyrings/yandex-browser.asc] "
-        "https://repo.yandex.ru/yandex-browser/deb stable main\n", 0644);
-    osr_sb_write(&sb, "etc/apt/sources.list.d/yandex-browser-stable.list",
+        "https://repo.yandex.ru/yandex-browser/deb stable main\n",
+        0644);
+    osr_sb_write(
+        &sb, "etc/apt/sources.list.d/yandex-browser-stable.list",
         "deb [arch=amd64 signed-by=/usr/share/keyrings/yandex-browser.gpg] "
-        "https://repo.yandex.ru/yandex-browser/deb/ stable main\n", 0644);
+        "https://repo.yandex.ru/yandex-browser/deb/ stable main\n",
+        0644);
 
     install("zsh", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo rm -f ROOT/etc/apt/sources.list.d/yandex-browser.list\n"
         "sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q -o Dpkg::Use-Pty=0\n"
         "apt-get update -q -o Dpkg::Use-Pty=0\n"
@@ -822,44 +857,56 @@ int main(void) {
         "apt-get install -y -q -o Dpkg::Use-Pty=0 zsh\n",
         "apt: the bootstrap list is dropped BEFORE the first apt call, not after");
     osr_assert_absent(&sb, "etc/apt/sources.list.d/yandex-browser.list",
-        "apt: our bootstrap list is the one that goes");
-    osr_assert_true(exists("etc/apt/sources.list.d/yandex-browser-stable.list"),
+                      "apt: our bootstrap list is the one that goes");
+    osr_assert_true(
+        exists("etc/apt/sources.list.d/yandex-browser-stable.list"),
         "apt: the vendor list is left alone -- it owns the repo now");
 
     /* A rerun has nothing left to prune, and must not say otherwise. */
     install("zsh", NULL, NULL, NULL, NULL, NULL);
-    osr_refute_log(&sb, "rm -f", "apt: a rerun with the list already gone prunes nothing");
+    osr_refute_log(&sb, "rm -f",
+                   "apt: a rerun with the list already gone prunes nothing");
 
     /* With no vendor list, ours is the only route to the repo and stays. */
     osr_sb_rm(&sb, "etc");
-    osr_sb_write(&sb, "etc/apt/sources.list.d/yandex-browser.list",
+    osr_sb_write(
+        &sb, "etc/apt/sources.list.d/yandex-browser.list",
         "deb [arch=amd64 signed-by=/etc/apt/keyrings/yandex-browser.asc] "
-        "https://repo.yandex.ru/yandex-browser/deb stable main\n", 0644);
+        "https://repo.yandex.ru/yandex-browser/deb stable main\n",
+        0644);
     install("zsh", NULL, NULL, NULL, NULL, NULL);
-    osr_refute_log(&sb, "rm -f",
+    osr_refute_log(
+        &sb, "rm -f",
         "apt: with nothing to replace it, our bootstrap list is kept");
 
     /* The vendor may describe the repo in deb822 form instead, where the URI
      * is on a `URIs:` line -- which is why the check is a substring match on
      * the URI rather than a parse of a `deb` line. */
     osr_sb_write(&sb, "etc/apt/sources.list.d/yandex-browser.sources",
-        "Types: deb\n"
-        "URIs: https://repo.yandex.ru/yandex-browser/deb/\n"
-        "Suites: stable\n"
-        "Components: main\n"
-        "Signed-By: /usr/share/keyrings/yandex-browser.gpg\n", 0644);
+                 "Types: deb\n"
+                 "URIs: https://repo.yandex.ru/yandex-browser/deb/\n"
+                 "Suites: stable\n"
+                 "Components: main\n"
+                 "Signed-By: /usr/share/keyrings/yandex-browser.gpg\n",
+                 0644);
     install("zsh", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log(&sb, "rm -f ROOT/etc/apt/sources.list.d/yandex-browser.list",
+    osr_assert_log(
+        &sb, "rm -f ROOT/etc/apt/sources.list.d/yandex-browser.list",
         "apt: a deb822 .sources file counts as the vendor describing the repo");
 
-    /* Off an apt box the repair is not merely unnecessary, it is meaningless. */
+    /* Off an apt box the repair is not merely unnecessary, it is meaningless.
+     */
     osr_sb_rm(&sb, "etc");
-    osr_sb_write(&sb, "etc/apt/sources.list.d/yandex-browser.list",
+    osr_sb_write(
+        &sb, "etc/apt/sources.list.d/yandex-browser.list",
         "deb [arch=amd64 signed-by=/etc/apt/keyrings/yandex-browser.asc] "
-        "https://repo.yandex.ru/yandex-browser/deb stable main\n", 0644);
-    osr_sb_write(&sb, "etc/apt/sources.list.d/yandex-browser-stable.list",
+        "https://repo.yandex.ru/yandex-browser/deb stable main\n",
+        0644);
+    osr_sb_write(
+        &sb, "etc/apt/sources.list.d/yandex-browser-stable.list",
         "deb [arch=amd64 signed-by=/usr/share/keyrings/yandex-browser.gpg] "
-        "https://repo.yandex.ru/yandex-browser/deb/ stable main\n", 0644);
+        "https://repo.yandex.ru/yandex-browser/deb/ stable main\n",
+        0644);
     write_map("dnf", "");
     on_manager("dnf");
     loud("dnf");
@@ -896,9 +943,10 @@ int main(void) {
              "termux.map overrides any.map's provide_yazi_bin back to the "
              "native package: that builder's release asset is a glibc binary "
              "and Android is bionic");
-    resolves("", "", "aarch64", "btop", "",
-             "termux.map resolves btop to nothing: Termux packages no btop, and "
-             "the source: builder apt.map uses needs /usr/local/bin and root");
+    resolves(
+        "", "", "aarch64", "btop", "",
+        "termux.map resolves btop to nothing: Termux packages no btop, and "
+        "the source: builder apt.map uses needs /usr/local/bin and root");
 
     hs_free(&p);
     osr_sb_free(&sb);

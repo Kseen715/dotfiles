@@ -25,7 +25,7 @@
  */
 #include "../harness.c"
 
-#define URL "https://github.com/zsh-users/zsh-autosuggestions"
+#define URL     "https://github.com/zsh-users/zsh-autosuggestions"
 #define OMZ_URL "https://github.com/ohmyzsh/ohmyzsh.git"
 
 static OsrSandbox sb;
@@ -78,7 +78,8 @@ int main(void) {
     /* git answers from marker files, so a scenario states the repository's
      * condition by writing a file rather than by rebuilding a stub. `clone`
      * materialises a checkout, so what a run LEFT BEHIND can be asserted. */
-    osr_sb_stub_body(&sb, "git",
+    osr_sb_stub_body(
+        &sb, "git",
         "printf 'git %s\\n' \"$*\" >>\"$LOG\"\n"
         "_dir=''\n"
         "if [ \"$1\" = \"-C\" ]; then _dir=$2; shift 2; fi\n"
@@ -96,12 +97,14 @@ int main(void) {
         "          printf 'core\\n' >\"$2/oh-my-zsh.sh\" ;;\n"
         "esac\n"
         "exit 0\n");
-    osr_sb_stub_body(&sb, "curl",
+    osr_sb_stub_body(
+        &sb, "curl",
         "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\ncat \"$PAYLOAD\"\n");
     /* `sh -s` is the oh-my-zsh installer being fed on stdin, and logging that
      * stdin is the only way to see the patch applied to it. Every other use of
      * sh -- the stubs themselves -- has to keep working, hence the exec. */
-    osr_sb_stub_body(&sb, "sh",
+    osr_sb_stub_body(
+        &sb, "sh",
         "if [ \"$1\" = \"-s\" ]; then shift\n"
         "  { printf 'sh -s args=[%s]\\n' \"$*\"; sed 's/^/  | /'; } >>\"$LOG\"\n"
         "  exit 0\n"
@@ -109,15 +112,16 @@ int main(void) {
         "exec /bin/sh \"$@\"\n");
 
     osr_sb_write(&sb, "omz-install.sh",
-        "#!/bin/sh\n"
-        "setup_shell() {\n"
-        "  chsh -s /bin/zsh \"$USER\" || exit 1\n"
-        "}\n"
-        "main() {\n"
-        "  setup_shell\n"
-        "  exec env zsh -l\n"
-        "}\n"
-        "main \"$@\"\n", 0644);
+                 "#!/bin/sh\n"
+                 "setup_shell() {\n"
+                 "  chsh -s /bin/zsh \"$USER\" || exit 1\n"
+                 "}\n"
+                 "main() {\n"
+                 "  setup_shell\n"
+                 "  exec env zsh -l\n"
+                 "}\n"
+                 "main \"$@\"\n",
+                 0644);
     {
         HStr p;
         hs_init(&p);
@@ -131,16 +135,17 @@ int main(void) {
      * ================================================================ */
     fresh();
     repo(URL, "--depth 1");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester git clone --depth 1 " URL " ROOT/home/demo\n"
         "git clone --depth 1 " URL " ROOT/home/demo\n",
         "an absent repo is cloned once, as the user, with the caller's flags");
     osr_assert_tree_is(&sb, "home/demo",
-        "home/demo\n"
-        "home/demo/.git\n"
-        "home/demo/.git/REMOTE\n"
-        "home/demo/oh-my-zsh.sh\n",
-        "the clone lands where it was asked to");
+                       "home/demo\n"
+                       "home/demo/.git\n"
+                       "home/demo/.git/REMOTE\n"
+                       "home/demo/oh-my-zsh.sh\n",
+                       "the clone lands where it was asked to");
 
     /* ================================================================
      * 2. A repository already there, pointing at the same remote
@@ -151,7 +156,8 @@ int main(void) {
     fresh();
     seeded_repo("home/demo", URL "\n");
     repo(URL, "--depth 1");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo chown -R tester:tester ROOT/home/demo\n"
         "sudo -u tester git -C ROOT/home/demo remote get-url origin\n"
         "git -C ROOT/home/demo remote get-url origin\n"
@@ -162,18 +168,22 @@ int main(void) {
         "sudo -u tester git -C ROOT/home/demo pull --ff-only\n"
         "git -C ROOT/home/demo pull --ff-only\n",
         "an existing clone of the same remote is pulled, never re-cloned (SS2)");
-    osr_refute_log(&sb, "git clone",
+    osr_refute_log(
+        &sb, "git clone",
         "a rerun does not throw away a working checkout to fetch it again");
 
     /* The chown first: a checkout an earlier run made as root is unwritable
      * by the user, and every git command after it would fail on ownership
      * rather than on anything to do with the repository. */
-    osr_assert_log(&sb, "sudo chown -R tester:tester ROOT/home/demo",
+    osr_assert_log(
+        &sb, "sudo chown -R tester:tester ROOT/home/demo",
         "the checkout is handed to the user before anything is asked of it (SS8)");
 
     /* --ff-only, never a merge: a rebase or a merge commit in a directory the
-     * user did not ask to be a working copy is a mess os-rice cannot resolve. */
-    osr_assert_log(&sb, "git -C ROOT/home/demo pull --ff-only",
+     * user did not ask to be a working copy is a mess os-rice cannot resolve.
+     */
+    osr_assert_log(
+        &sb, "git -C ROOT/home/demo pull --ff-only",
         "the pull is fast-forward only -- os-rice never creates a merge here");
 
     /* The three spellings of one remote all count as a match, because a
@@ -181,13 +191,15 @@ int main(void) {
     fresh();
     seeded_repo("home/demo", URL ".git\n");
     repo(URL, NULL);
-    osr_refute_log(&sb, "git clone",
+    osr_refute_log(
+        &sb, "git clone",
         "a remote recorded with .git matches a URL written without it");
 
     fresh();
     seeded_repo("home/demo", URL "\n");
     repo(URL ".git", NULL);
-    osr_refute_log(&sb, "git clone",
+    osr_refute_log(
+        &sb, "git clone",
         "a URL written with .git matches a remote recorded without it");
 
     /* ================================================================
@@ -202,7 +214,8 @@ int main(void) {
     marker("home/demo", "DIRTY");
     osr_sb_write(&sb, "home/demo/dirt", "junk\n", 0644);
     repo(URL, NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo chown -R tester:tester ROOT/home/demo\n"
         "sudo -u tester git -C ROOT/home/demo remote get-url origin\n"
         "git -C ROOT/home/demo remote get-url origin\n"
@@ -217,7 +230,7 @@ int main(void) {
         "a dirty tree is reset AND cleaned before the pull -- reset alone "
         "leaves untracked files that can still block a checkout");
     osr_assert_out(&sb, "demo has local changes - resetting to clean state",
-        "the reset is announced rather than done silently");
+                   "the reset is announced rather than done silently");
 
     /* A staged-only change is invisible to `diff --quiet`, which is why the
      * index is probed separately. Without it, a rerun after a half-finished
@@ -226,7 +239,8 @@ int main(void) {
     seeded_repo("home/demo", URL "\n");
     marker("home/demo", "STAGED");
     repo(URL, NULL);
-    osr_assert_log(&sb, "git -C ROOT/home/demo reset --hard HEAD",
+    osr_assert_log(
+        &sb, "git -C ROOT/home/demo reset --hard HEAD",
         "a staged-only change is caught too: the index is probed separately");
 
     /* ================================================================
@@ -236,7 +250,8 @@ int main(void) {
     seeded_repo("home/demo", "https://example.invalid/other\n");
     osr_sb_write(&sb, "home/demo/stale-file", "stale\n", 0644);
     repo(URL, "--depth 1");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo chown -R tester:tester ROOT/home/demo\n"
         "sudo -u tester git -C ROOT/home/demo remote get-url origin\n"
         "git -C ROOT/home/demo remote get-url origin\n"
@@ -244,8 +259,9 @@ int main(void) {
         "git clone --depth 1 " URL " ROOT/home/demo\n",
         "a checkout of a DIFFERENT remote is recloned rather than pulled into");
     osr_assert_out(&sb, "demo points at a different remote - recloning",
-        "the reclone says why it is discarding what was there");
-    osr_assert_absent(&sb, "home/demo/stale-file",
+                   "the reclone says why it is discarding what was there");
+    osr_assert_absent(
+        &sb, "home/demo/stale-file",
         "the old checkout is removed first -- git clone will not write into a "
         "directory that already has content");
 
@@ -253,7 +269,8 @@ int main(void) {
     fresh();
     osr_sb_write(&sb, "home/demo/loose", "x\n", 0644);
     repo(URL, NULL);
-    osr_assert_log(&sb, "git clone " URL " ROOT/home/demo",
+    osr_assert_log(
+        &sb, "git clone " URL " ROOT/home/demo",
         "a directory without .git is cloned into rather than pulled");
 
     /* ================================================================
@@ -267,7 +284,8 @@ int main(void) {
     seeded_repo("home/demo", URL "\n");
     marker("home/demo", "PULLFAIL");
     osr_assert_rc(repo(URL, NULL), 1, "a failed pull is fatal");
-    osr_assert_err(&sb, "failed to update demo (exit 3)",
+    osr_assert_err(
+        &sb, "failed to update demo (exit 3)",
         "the failure names the repo and the status git actually returned");
 
     /* ================================================================
@@ -280,7 +298,8 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "plugin", "zsh-autosuggestions", URL,
                     (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester git clone --depth 1 " URL
         " ROOT/home/.oh-my-zsh/custom/plugins/zsh-autosuggestions\n"
         "git clone --depth 1 " URL
@@ -292,7 +311,8 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "plugin", "zsh-autosuggestions", URL,
                     (const char *)NULL);
-    osr_refute_log(&sb, "git clone",
+    osr_refute_log(
+        &sb, "git clone",
         "an existing plugin is updated in place, not re-cloned (SS2)");
 
     /* ================================================================
@@ -310,21 +330,21 @@ int main(void) {
     osr_sb_write(&sb, "home/.oh-my-zsh/oh-my-zsh.sh", "core\n", 0644);
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "omz", (const char *)NULL);
-    osr_assert_log_empty(&sb,
-        "a real oh-my-zsh is left alone entirely (SS2)");
+    osr_assert_log_empty(&sb, "a real oh-my-zsh is left alone entirely (SS2)");
     osr_assert_out(&sb, "oh-my-zsh already installed - skipping",
-        "the skip says what it recognised");
+                   "the skip says what it recognised");
 
     /* The stub case: a directory with plugins in it but no core. The clone
      * goes to a staging path and the existing custom/ is carried across, so
      * the plugins installed before this ran are not lost. */
     fresh();
     osr_sb_write(&sb,
-        "home/.oh-my-zsh/custom/plugins/zsh-autosuggestions/file.zsh",
-        "plugin\n", 0644);
+                 "home/.oh-my-zsh/custom/plugins/zsh-autosuggestions/file.zsh",
+                 "plugin\n", 0644);
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "omz", (const char *)NULL);
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester rm -rf ROOT/home/.oh-my-zsh.osr-new\n"
         "sudo -u tester git clone --depth 1 " OMZ_URL
         " ROOT/home/.oh-my-zsh.osr-new\n"
@@ -336,7 +356,8 @@ int main(void) {
         "sudo -u tester mv ROOT/home/.oh-my-zsh.osr-new ROOT/home/.oh-my-zsh\n",
         "a stub directory is repaired by cloning beside it and swapping, so a "
         "failure part-way leaves the old directory intact");
-    osr_assert_tree_is(&sb, "home/.oh-my-zsh",
+    osr_assert_tree_is(
+        &sb, "home/.oh-my-zsh",
         "home/.oh-my-zsh\n"
         "home/.oh-my-zsh/.git\n"
         "home/.oh-my-zsh/.git/REMOTE\n"
@@ -347,7 +368,7 @@ int main(void) {
         "home/.oh-my-zsh/oh-my-zsh.sh\n",
         "the core is in place AND the plugins that were already there survived");
     osr_assert_absent(&sb, "home/.oh-my-zsh.osr-new",
-        "the staging directory is not left behind");
+                      "the staging directory is not left behind");
 
     /* And the repair is idempotent: the run above left a real oh-my-zsh, so
      * a second one recognises it and stops. */
@@ -366,18 +387,23 @@ int main(void) {
     fresh();
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "omz", (const char *)NULL);
-    osr_assert_log(&sb,
+    osr_assert_log(
+        &sb,
         "curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/"
         "tools/install.sh",
         "with nothing there, upstream's installer is fetched");
-    osr_assert_log(&sb, "sh -s args=[--  --unattended --skip-chsh]",
+    osr_assert_log(
+        &sb, "sh -s args=[--  --unattended --skip-chsh]",
         "the installer runs unattended and is told not to touch the login shell");
-    osr_assert_log(&sb, "  |   true",
+    osr_assert_log(
+        &sb, "  |   true",
         "setup_shell is neutered: os-rice owns the login shell and verifies it");
-    osr_assert_log(&sb, "  |   exec ",
+    osr_assert_log(
+        &sb, "  |   exec ",
         "the trailing `exec zsh -l` is stripped -- it would replace the "
         "installing process and the rest of the rice would never run");
-    osr_refute_log(&sb, "chsh -s",
+    osr_refute_log(
+        &sb, "chsh -s",
         "no `chsh -s` survives in the patched installer (--skip-chsh on the "
         "command line is the flag, not a call)");
 

@@ -19,13 +19,13 @@ stays a re-run instead of a merge.
 """
 
 import os
-import sys
 import re
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amalgamate_lib as A
 
-PROLOGUE = r'''/*
+PROLOGUE = r"""/*
  * zstd.h -- the zstd 1.5.7 decompressor, amalgamated into one single-header
  * library for os-rice.
  *
@@ -83,16 +83,22 @@ PROLOGUE = r'''/*
  * #if by the time they arrive. It also puts the experimental API in the
  * declarations half, which is where ZSTD_getFrameHeader lives. */
 #define ZSTD_STATIC_LINKING_ONLY
-'''
+"""
 
 SOURCES = [
-    'common/debug.c', 'common/entropy_common.c', 'common/error_private.c',
-    'common/fse_decompress.c', 'common/xxhash.c', 'common/zstd_common.c',
-    'decompress/huf_decompress.c', 'decompress/zstd_ddict.c',
-    'decompress/zstd_decompress.c', 'decompress/zstd_decompress_block.c',
+    "common/debug.c",
+    "common/entropy_common.c",
+    "common/error_private.c",
+    "common/fse_decompress.c",
+    "common/xxhash.c",
+    "common/zstd_common.c",
+    "decompress/huf_decompress.c",
+    "decompress/zstd_ddict.c",
+    "decompress/zstd_decompress.c",
+    "decompress/zstd_decompress_block.c",
 ]
 
-HEADERS = ['zstd.h', 'zstd_errors.h']
+HEADERS = ["zstd.h", "zstd_errors.h"]
 
 # zstd_deps.h has no include guard on purpose: it is included over and over,
 # and each includer sets ZSTD_DEPS_NEED_MALLOC / _ASSERT / _MATH64 / _STDINT
@@ -100,7 +106,7 @@ HEADERS = ['zstd.h', 'zstd_errors.h']
 # whichever piece the first includer asked for -- and that first includer is
 # debug.h, inside `#if (DEBUGLEVEL>=1)`, so the piece would land in a dead
 # branch and ZSTD_memcpy would not exist at all.
-REPEAT = ('zstd_deps.h',)
+REPEAT = ("zstd_deps.h",)
 
 
 # cpu.h's cpuid: the MSVC and i386-PIC branches above it are guarded by the
@@ -116,8 +122,10 @@ REPEAT = ('zstd_deps.h',)
 # memset builtins but not memmove, which then goes undefined at link time.
 # The #else branch upstream already wrote calls libc directly.
 MEM_BUILTINS = re.compile(
-    r'^#if defined\(__GNUC__\) && __GNUC__ >= 4$\n'
-    r'(?=# define ZSTD_memcpy)', re.M)
+    r"^#if defined\(__GNUC__\) && __GNUC__ >= 4$\n"
+    r"(?=# define ZSTD_memcpy)",
+    re.M,
+)
 
 
 # zstd_trace.h turns on its weak-symbol hooks for any __GNUC__ on ELF. pcc
@@ -125,65 +133,88 @@ MEM_BUILTINS = re.compile(
 # ZSTD_trace_* calls undefined at link time; with the guard off, ZSTD_TRACE
 # is 0 and they are never declared.
 WEAK_SYMBOLS = re.compile(
-    r'^#if !defined\(ZSTD_HAVE_WEAK_SYMBOLS\) && \\$', re.M)
+    r"^#if !defined\(ZSTD_HAVE_WEAK_SYMBOLS\) && \\$", re.M
+)
 
 
 WEAK_SYMBOLS_REPL = (
     "/* amalgamated: !__PCC__ added to upstream's guard. pcc defines __GNUC__ 4\n"
-    ' * and __ELF__ but drops __attribute__((__weak__)) on the floor, so the four\n'
-    ' * ZSTD_trace_* hooks below become undefined references at link time instead\n'
-    ' * of weak no-ops. With this 0, ZSTD_TRACE is 0 and the hooks are never\n'
-    ' * declared or called at all -- which is what every non-ELF target does. */\n'
-    '#if !defined(ZSTD_HAVE_WEAK_SYMBOLS) && !defined(__PCC__) && \\')
+    " * and __ELF__ but drops __attribute__((__weak__)) on the floor, so the four\n"
+    " * ZSTD_trace_* hooks below become undefined references at link time instead\n"
+    " * of weak no-ops. With this 0, ZSTD_TRACE is 0 and the hooks are never\n"
+    " * declared or called at all -- which is what every non-ELF target does. */\n"
+    "#if !defined(ZSTD_HAVE_WEAK_SYMBOLS) && !defined(__PCC__) && \\"
+)
 
 
 CPUID_ASM = re.compile(
-    r'^#elif defined\(__x86_64__\) \|\| defined\(_M_X64\) \|\| defined\(__i386__\)$',
-    re.M)
+    r"^#elif defined\(__x86_64__\) \|\| defined\(_M_X64\) \|\| defined\(__i386__\)$",
+    re.M,
+)
 
 
 def clean(text, path):
-    if os.path.basename(path) == 'cpu.h':
+    if os.path.basename(path) == "cpu.h":
         text, n = CPUID_ASM.subn(
-            '#elif (defined(__x86_64__) || defined(_M_X64) '
-            '|| defined(__i386__)) && defined(__GNUC__)', text)
-        assert n == 1, 'cpu.h no longer selects its asm cpuid on arch alone'
-    if os.path.basename(path) == 'zstd_trace.h':
+            "#elif (defined(__x86_64__) || defined(_M_X64) "
+            "|| defined(__i386__)) && defined(__GNUC__)",
+            text,
+        )
+        assert n == 1, "cpu.h no longer selects its asm cpuid on arch alone"
+    if os.path.basename(path) == "zstd_trace.h":
         # lambda, not a template: the replacement ends in the guard's line
         # continuation and re would read that backslash as an escape.
         text, n = WEAK_SYMBOLS.subn(lambda m: WEAK_SYMBOLS_REPL, text)
-        assert n == 1, 'zstd_trace.h no longer opens its guard on ZSTD_HAVE_WEAK_SYMBOLS'
-    if os.path.basename(path) == 'zstd_deps.h':
+        assert n == 1, (
+            "zstd_trace.h no longer opens its guard on ZSTD_HAVE_WEAK_SYMBOLS"
+        )
+    if os.path.basename(path) == "zstd_deps.h":
         text, n = MEM_BUILTINS.subn(
             "/* amalgamated: !__PCC__ -- pcc defines __GNUC__ 4 for glibc's headers\n"
-            ' * but has no __builtin_memmove, so every use below is an undefined\n'
-            ' * reference at link time. The #else spells the same three calls. */\n'
-            '#if defined(__GNUC__) && __GNUC__ >= 4 && !defined(__PCC__)\n', text)
-        assert n == 1, 'zstd_deps.h no longer picks the mem builtins on __GNUC__ >= 4'
+            " * but has no __builtin_memmove, so every use below is an undefined\n"
+            " * reference at link time. The #else spells the same three calls. */\n"
+            "#if defined(__GNUC__) && __GNUC__ >= 4 && !defined(__PCC__)\n",
+            text,
+        )
+        assert n == 1, (
+            "zstd_deps.h no longer picks the mem builtins on __GNUC__ >= 4"
+        )
     return text
 
 
 def main():
-    src = os.path.join(sys.argv[1], 'lib')
+    src = os.path.join(sys.argv[1], "lib")
     out = sys.argv[2]
-    assert os.path.isdir(os.path.join(src, 'decompress')), \
-        '%s: not an unpacked zstd release (no lib/decompress/)' % sys.argv[1]
+    assert os.path.isdir(os.path.join(src, "decompress")), (
+        "%s: not an unpacked zstd release (no lib/decompress/)" % sys.argv[1]
+    )
 
     text, nh, ns, renames = A.build(
         prologue=PROLOGUE,
-        macro='ZSTD',
+        macro="ZSTD",
         headers=[os.path.join(src, h) for h in HEADERS],
         sources=[os.path.join(src, s) for s in SOURCES],
-        roots=[src, os.path.join(src, 'common'), os.path.join(src, 'decompress')],
+        roots=[
+            src,
+            os.path.join(src, "common"),
+            os.path.join(src, "decompress"),
+        ],
         repeat=REPEAT,
         clean=clean,
-        prefix='zstd_amalg',
+        prefix="zstd_amalg",
     )
-    open(out, 'w', encoding='utf-8').write(text)
-    print('%s: %d headers, %d sources, %d renamed statics, %d lines'
-          % (out, nh, ns, len(set(n for v in renames.values() for n in v)),
-             text.count('\n')))
+    open(out, "w", encoding="utf-8").write(text)
+    print(
+        "%s: %d headers, %d sources, %d renamed statics, %d lines"
+        % (
+            out,
+            nh,
+            ns,
+            len(set(n for v in renames.values() for n in v)),
+            text.count("\n"),
+        )
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

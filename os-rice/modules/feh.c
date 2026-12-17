@@ -3,7 +3,7 @@
  * the i3 config re-runs it on every start. xcolor is the X11 hyprpicker.
  *
  * The wallpaper itself is resolved and installed by the shared §6 helper
- * (apply_wallpaper at the end of a rice run) — this module only provides the
+ * (apply_wallpaper at the end of a rice run) - this module only provides the
  * setter, so nothing here hard-codes a path.
  *
  * Was modules/feh.sh; what it must do is stated in the C tests

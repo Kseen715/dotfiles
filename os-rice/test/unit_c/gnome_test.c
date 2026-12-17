@@ -27,8 +27,10 @@
 
 static OsrSandbox sb;
 
-#define MK_PATH "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
-#define MK_SCHEMA "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:"
+#define MK_PATH \
+    "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
+#define MK_SCHEMA \
+    "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:"
 
 /* fresh -- no schema holds anything and no custom shortcuts are registered. */
 static void fresh(void) {
@@ -87,7 +89,8 @@ int main(void) {
     /* gsettings logs every call and answers reads from the scenario's files:
      *   state/<schema>.list  what list-recursively prints for that schema
      *   state/custom         what `get ... custom-keybindings` prints */
-    osr_sb_stub_body(&sb, "gsettings",
+    osr_sb_stub_body(
+        &sb, "gsettings",
         "printf 'gsettings %s\\n' \"$*\" >>\"$LOG\"\n"
         "case \"$1\" in\n"
         "  list-recursively) [ -f \"$STATE/$2.list\" ] && cat \"$STATE/$2.list\" ;;\n"
@@ -139,7 +142,8 @@ int main(void) {
      * ================================================================ */
     fresh();
     free_binding("<Super>r");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester gsettings list-recursively org.gnome.shell.keybindings\n"
         "gsettings list-recursively org.gnome.shell.keybindings\n"
         "sudo -u tester gsettings list-recursively org.gnome.desktop.wm.keybindings\n"
@@ -153,10 +157,11 @@ int main(void) {
 
     fresh();
     schema_holds("org.gnome.shell.keybindings",
-        "org.gnome.shell.keybindings show-screen-recording-ui "
-        "['<Super><Ctrl><Shift>r', '<Super>r']\n");
+                 "org.gnome.shell.keybindings show-screen-recording-ui "
+                 "['<Super><Ctrl><Shift>r', '<Super>r']\n");
     free_binding("<Super>r");
-    osr_assert_log(&sb,
+    osr_assert_log(
+        &sb,
         "gsettings set org.gnome.shell.keybindings show-screen-recording-ui []",
         "free-binding: the key holding the chord is emptied");
 
@@ -164,10 +169,12 @@ int main(void) {
      * and a substring match on 'Super>r' would unbind it -- taking a working
      * shortcut away from the user to make room for ours. */
     fresh();
-    schema_holds("org.gnome.shell.keybindings",
+    schema_holds(
+        "org.gnome.shell.keybindings",
         "org.gnome.shell.keybindings toggle-overview ['<Shift><Super>r']\n");
     free_binding("<Super>r");
-    osr_refute_log(&sb, "gsettings set",
+    osr_refute_log(
+        &sb, "gsettings set",
         "free-binding: a longer chord ending in the same key is left bound -- "
         "the quotes around the value are what make the match exact");
 
@@ -175,15 +182,19 @@ int main(void) {
      * be bound in Shell and in mutter at once, and freeing only one leaves the
      * collision in place. */
     fresh();
-    schema_holds("org.gnome.shell.keybindings",
+    schema_holds(
+        "org.gnome.shell.keybindings",
         "org.gnome.shell.keybindings open-application-menu ['<Super>r']\n"
         "org.gnome.shell.keybindings focus-active-notification ['<Super>n']\n");
-    schema_holds("org.gnome.desktop.wm.keybindings",
+    schema_holds(
+        "org.gnome.desktop.wm.keybindings",
         "org.gnome.desktop.wm.keybindings begin-resize ['<Super>r']\n");
-    schema_holds("org.gnome.mutter.keybindings",
+    schema_holds(
+        "org.gnome.mutter.keybindings",
         "org.gnome.mutter.keybindings toggle-tiled-right ['<Super>r']\n");
     free_binding("<Super>r");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester gsettings list-recursively org.gnome.shell.keybindings\n"
         "gsettings list-recursively org.gnome.shell.keybindings\n"
         "sudo -u tester gsettings set org.gnome.shell.keybindings open-application-menu []\n"
@@ -203,10 +214,12 @@ int main(void) {
 
     /* The case of the chord as gsettings reports it is not ours to choose. */
     fresh();
-    schema_holds("org.gnome.mutter.wayland.keybindings",
+    schema_holds(
+        "org.gnome.mutter.wayland.keybindings",
         "org.gnome.mutter.wayland.keybindings restore-shortcuts ['<super>V']\n");
     free_binding("<Super>v");
-    osr_assert_log(&sb,
+    osr_assert_log(
+        &sb,
         "gsettings set org.gnome.mutter.wayland.keybindings restore-shortcuts []",
         "free-binding: the match is case-insensitive, because how gsettings "
         "spells a chord is not ours to decide");
@@ -216,9 +229,10 @@ int main(void) {
      * VALUE as the key. */
     fresh();
     schema_holds("org.gnome.shell.keybindings",
-        "org.gnome.shell.keybindings\n['<Super>r']\n");
+                 "org.gnome.shell.keybindings\n['<Super>r']\n");
     free_binding("<Super>r");
-    osr_refute_log(&sb, "gsettings set",
+    osr_refute_log(
+        &sb, "gsettings set",
         "free-binding: a wrapped line with no key name sets nothing -- it "
         "carries a value, and naming that value as a key would issue a set "
         "against a key that does not exist");
@@ -234,16 +248,20 @@ int main(void) {
     fresh();
     registered("@as []\n");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester gsettings get org.gnome.settings-daemon.plugins.media-keys "
         "custom-keybindings\n"
         "gsettings get org.gnome.settings-daemon.plugins.media-keys "
         "custom-keybindings\n"
-        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH "wofi/ name Application Launcher\n"
+        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
+        "wofi/ name Application Launcher\n"
         "gsettings set " MK_SCHEMA MK_PATH "wofi/ name Application Launcher\n"
-        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH "wofi/ binding <Super>r\n"
+        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
+        "wofi/ binding <Super>r\n"
         "gsettings set " MK_SCHEMA MK_PATH "wofi/ binding <Super>r\n"
-        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH "wofi/ command wofi --show drun\n"
+        "sudo -u tester gsettings set " MK_SCHEMA MK_PATH
+        "wofi/ command wofi --show drun\n"
         "gsettings set " MK_SCHEMA MK_PATH "wofi/ command wofi --show drun\n"
         "sudo -u tester gsettings set org.gnome.settings-daemon.plugins.media-keys "
         "custom-keybindings ['" MK_PATH "wofi/']\n"
@@ -260,22 +278,20 @@ int main(void) {
     fresh();
     registered("[]\n");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
-    osr_assert_log(&sb,
-        "custom-keybindings ['" MK_PATH "wofi/']",
-        "keybind: '[]' is an empty list");
+    osr_assert_log(&sb, "custom-keybindings ['" MK_PATH "wofi/']",
+                   "keybind: '[]' is an empty list");
 
     fresh();
     registered("''\n");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
-    osr_assert_log(&sb,
-        "custom-keybindings ['" MK_PATH "wofi/']",
-        "keybind: \"''\" is an empty list too");
+    osr_assert_log(&sb, "custom-keybindings ['" MK_PATH "wofi/']",
+                   "keybind: \"''\" is an empty list too");
 
     fresh();
     registered("");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
-    osr_assert_log(&sb,
-        "custom-keybindings ['" MK_PATH "wofi/']",
+    osr_assert_log(
+        &sb, "custom-keybindings ['" MK_PATH "wofi/']",
         "keybind: gsettings answering nothing at all is an empty list");
 
     /* A second shortcut is APPENDED. The command here carries a nested quote,
@@ -284,11 +300,11 @@ int main(void) {
     registered("['" MK_PATH "wofi/']\n");
     keybind("cliphist", "Clipboard History", "<Super>v",
             "sh -c 'cliphist list | wofi -S dmenu'");
-    osr_assert_log(&sb,
-        "custom-keybindings ['" MK_PATH "wofi/', '" MK_PATH "cliphist/']",
+    osr_assert_log(
+        &sb, "custom-keybindings ['" MK_PATH "wofi/', '" MK_PATH "cliphist/']",
         "keybind: a second shortcut is appended, and the first survives");
-    osr_assert_log(&sb,
-        "command sh -c 'cliphist list | wofi -S dmenu'",
+    osr_assert_log(
+        &sb, "command sh -c 'cliphist list | wofi -S dmenu'",
         "keybind: a command with quotes and a pipe is passed through intact");
 
     /* SS2: re-registering the same id must not append a duplicate. GNOME does
@@ -297,7 +313,8 @@ int main(void) {
     fresh();
     registered("['" MK_PATH "wofi/']\n");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
-    osr_assert_log_is(&sb,
+    osr_assert_log_is(
+        &sb,
         "sudo -u tester gsettings get org.gnome.settings-daemon.plugins.media-keys "
         "custom-keybindings\n"
         "gsettings get org.gnome.settings-daemon.plugins.media-keys "
@@ -305,7 +322,7 @@ int main(void) {
         "keybind: an id already in the list is a complete skip -- one read and "
         "nothing else (SS2)");
     osr_assert_out(&sb, "wofi <Super>r shortcut already registered",
-        "keybind: and the skip says which shortcut it recognised");
+                   "keybind: and the skip says which shortcut it recognised");
     /* Note what this means: a shortcut the USER later rebound in Settings is
      * not put back. That is deliberate and is the same rule as everywhere
      * else -- os-rice does not override a decision the user made (G2). */
@@ -315,9 +332,10 @@ int main(void) {
     fresh();
     registered("['" MK_PATH "custom0/', '" MK_PATH "custom1/']\n");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
-    osr_assert_log(&sb,
-        "custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH "custom1/', '"
-        MK_PATH "wofi/']",
+    osr_assert_log(
+        &sb,
+        "custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH
+        "custom1/', '" MK_PATH "wofi/']",
         "keybind: shortcuts somebody else registered are preserved, in order "
         "-- this list is shared state, not ours (SS5)");
 

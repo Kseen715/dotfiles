@@ -1,7 +1,7 @@
 /* modules/pulseaudio.c -- PulseAudio + JACK audio stack, replacing PipeWire.
  * ONE copy, POSIX. Mirror image of modules/pipewire.sh: the two are mutually
  * exclusive, listing one removes the other. Arch package names, pacman-only.
- * ponytail: the pipewire *core* is deliberately kept — xdg-desktop-portal-wlr
+ * ponytail: the pipewire *core* is deliberately kept - xdg-desktop-portal-wlr
  * (screen sharing) depends on it, so `pacman -R pipewire` would fail or break
  * the Wayland session. Only the PulseAudio/JACK/ALSA replacement shims and the
  * session manager go, which is what actually hands audio back to PulseAudio.
@@ -16,13 +16,12 @@
 #include <string.h>
 
 int osrm_pulseaudio(void) {
-    static const char *const shims[] = {
-        "pipewire-pulse", "pipewire-jack", "pipewire-alsa", "pipewire-audio",
-        "wireplumber", NULL
-    };
-    static const char *const pkgs[] = {
-        "pulseaudio", "pulseaudio-alsa", "pulseaudio-jack", "pavucontrol", "jack2", NULL
-    };
+    static const char *const shims[] = { "pipewire-pulse", "pipewire-jack",
+                                         "pipewire-alsa",  "pipewire-audio",
+                                         "wireplumber",    NULL };
+    static const char *const pkgs[] = { "pulseaudio",      "pulseaudio-alsa",
+                                        "pulseaudio-jack", "pavucontrol",
+                                        "jack2",           NULL };
     int ok;
 
     if (strcmp(osr_mod_pkg(), "pacman") != 0) {

@@ -1,7 +1,7 @@
 /* modules/polybar.c -- polybar status bar, the X11 replacement for waybar
  * (i3-sugg §2). Config split (§5): config.ini + modules.ini are dotfiles-owned
- * (bar geometry, module definitions, the `include-file` lines) and colors.ini is
- * rice-owned, so a rice switch repaints the bar without touching its layout.
+ * (bar geometry, module definitions, the `include-file` lines) and colors.ini
+ * is rice-owned, so a rice switch repaints the bar without touching its layout.
  *
  * Companions the shipped modules invoke: pamixer (volume), playerctl (MPRIS),
  * brightnessctl (backlight), lm_sensors (temps), gsimplecal (date popup). They
@@ -22,10 +22,10 @@
 #include <string.h>
 
 int osrm_polybar(void) {
-    static const char *const pkgs[] = {
-        "polybar", "pamixer", "playerctl", "lm_sensors", "gsimplecal", NULL
-    };
-    static const char *const files[] = { "config.ini", "modules.ini", "launch.sh", NULL };
+    static const char *const pkgs[] = { "polybar",    "pamixer",    "playerctl",
+                                        "lm_sensors", "gsimplecal", NULL };
+    static const char *const files[] = { "config.ini", "modules.ini",
+                                         "launch.sh", NULL };
     Str dir, src, dst;
     size_t i;
     int ok;
@@ -39,15 +39,14 @@ int osrm_polybar(void) {
     for (i = 0; files[i] != NULL; i++) {
         str_reset(&src);
         str_reset(&dst);
-        str_addzz(&src, osr_mod_dotfiles(), "/polybar/", files[i], (const char *)NULL);
+        str_addzz(&src, osr_mod_dotfiles(), "/polybar/", files[i],
+                  (const char *)NULL);
         str_addzz(&dst, str_text(&dir), "/", files[i], (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }
     str_setz(&dst, str_text(&dir), "/launch.sh", (const char *)NULL);
-    if (file_exists(str_text(&dst))) {
-        (void)osr_chmod("+x", dst.p, 0);
-    }
+    if (file_exists(str_text(&dst))) { (void)osr_chmod("+x", dst.p, 0); }
 
     /* The bar's own modules are scripts, and a script that is not executable is
      * a bar segment that silently stays empty. */
@@ -67,10 +66,13 @@ int osrm_polybar(void) {
                 Str from, to;
                 if (n < 4 || strcmp(e->d_name + n - 3, ".sh") != 0) continue;
                 str_initv(&from, &to, (Str *)NULL);
-                str_addzz(&from, str_text(&src), "/", e->d_name, (const char *)NULL);
-                str_addzz(&to, str_text(&sdir), "/", e->d_name, (const char *)NULL);
+                str_addzz(&from, str_text(&src), "/", e->d_name,
+                          (const char *)NULL);
+                str_addzz(&to, str_text(&sdir), "/", e->d_name,
+                          (const char *)NULL);
                 if (file_exists(str_text(&from))) {
-                    ok = osr_install_layer(str_text(&from), str_text(&to)) && ok;
+                    ok =
+                        osr_install_layer(str_text(&from), str_text(&to)) && ok;
                     (void)osr_chmod("+x", to.p, 0);
                 }
                 str_freev(&from, &to, (Str *)NULL);

@@ -9,7 +9,7 @@
  *
  * Structure must track the dotfiles file; only the border-radius values differ.
  */
-/* rofi/launcher.rasi — dotfiles-owned layout (os-rice §5).
+/* rofi/launcher.rasi - dotfiles-owned layout (os-rice §5).
  * Structure only. @bg/@fg/@accent/... are defined by the rice-owned
  * colors.rasi, so switching rices repaints this without touching the layout.
  */

@@ -1,4 +1,5 @@
-/* modules/qbittorrent.c -- qBittorrent. ONE copy, POSIX (was .../apps/qbittorrent.sh).
+/* modules/qbittorrent.c -- qBittorrent. ONE copy, POSIX (was
+ * .../apps/qbittorrent.sh).
  *
  * Was modules/qbittorrent.sh; what it must do is stated in the C tests
  * under test/unit_c/ rather than diffed against a recording. C89.

@@ -37,7 +37,10 @@ static Str g_reloaded;
 static int g_reloaded_ready = 0;
 
 static void reloaded_init(void) {
-    if (!g_reloaded_ready) { str_init(&g_reloaded); g_reloaded_ready = 1; }
+    if (!g_reloaded_ready) {
+        str_init(&g_reloaded);
+        g_reloaded_ready = 1;
+    }
 }
 
 static void reloaded_add(const char *label) {
@@ -69,7 +72,7 @@ static int field_eq(const Line *line, int n, const char *name) {
     const char *p = line->start;
     const char *end = line->start + line->len;
     size_t want = strlen(name);
-    const char *fs = NULL;      /* the field that is current, once found */
+    const char *fs = NULL; /* the field that is current, once found */
     size_t flen = 0;
     int idx = 0;
 
@@ -83,7 +86,7 @@ static int field_eq(const Line *line, int n, const char *name) {
         if (n == 0 || idx == n) {
             fs = start;
             flen = (size_t)(p - start);
-            if (n != 0) break;  /* nth field: stop at it */
+            if (n != 0) break; /* nth field: stop at it */
         }
     }
     return fs != NULL && flen == want && memcmp(fs, name, want) == 0;
@@ -172,7 +175,8 @@ int osr_reload_x11(void) {
     if (running("polybar")) {
         Str launch;
         str_init(&launch);
-        str_addzz(&launch, home_of(), "/.config/polybar/launch.sh", (const char *)NULL);
+        str_addzz(&launch, home_of(), "/.config/polybar/launch.sh",
+                  (const char *)NULL);
         if (access(str_text(&launch), X_OK) == 0) {
             argv[0] = (char *)str_text(&launch);
             argv[1] = NULL;
@@ -281,10 +285,16 @@ int osr_reload_gtk(void) {
     argv[3] = (char *)"gtk-theme";
     argv[4] = NULL;
     str_init(&theme);
-    if (!osr_run_capture(argv, &theme)) { str_free(&theme); return 1; }
+    if (!osr_run_capture(argv, &theme)) {
+        str_free(&theme);
+        return 1;
+    }
     /* `$( )` dropped the trailing newline before the emptiness test. */
     str_trim_trailing(&theme, '\n');
-    if (theme.len == 0) { str_free(&theme); return 1; }
+    if (theme.len == 0) {
+        str_free(&theme);
+        return 1;
+    }
 
     /* Set it to something else and back: GTK only reacts to a CHANGE, and
      * after a theme swap the name is usually identical while the files behind
@@ -292,8 +302,8 @@ int osr_reload_gtk(void) {
      * spliced in unquoted for exactly that reason. */
     str_init(&cmd);
     str_addzz(&cmd, osr_gsettings(), " set ", iface, " gtk-theme 'Adwaita' && ",
-        osr_gsettings(), " set ", iface, " gtk-theme ", str_text(&theme),
-        (const char *)NULL);
+              osr_gsettings(), " set ", iface, " gtk-theme ", str_text(&theme),
+              (const char *)NULL);
 
     argv[0] = (char *)"sh";
     argv[1] = (char *)"-c";
@@ -313,8 +323,8 @@ int osr_reload_all(void) {
      * is nothing on screen to repaint. Returning here keeps a theme apply from
      * poking dbus/gsettings on a machine with no session behind it, which
      * would be both pointless and, for dconf, a mutation nobody asked for. */
-    if (env_str("DISPLAY", "")[0] == '\0' &&
-        env_str("WAYLAND_DISPLAY", "")[0] == '\0') {
+    if (env_str("DISPLAY", "")[0] == '\0'
+        && env_str("WAYLAND_DISPLAY", "")[0] == '\0') {
         osr_infof("no display server - layers are on disk for the next start");
         return 1;
     }
@@ -327,13 +337,15 @@ int osr_reload_all(void) {
     if (g_reloaded.len > 0)
         osr_infof("reloaded: %s", str_text(&g_reloaded));
     else
-        osr_infof("nothing running to reload (layers are on disk for the next start)");
+        osr_infof(
+            "nothing running to reload (layers are on disk for the next start)");
     return 1;
 }
 
 static int reload_usage(void) {
     fputs("usage: osr reload [all|x11|wayland|notify|gtk]\n\n", stderr);
-    fputs("  all       every reloader that applies to this session (default)\n", stderr);
+    fputs("  all       every reloader that applies to this session (default)\n",
+          stderr);
     fputs("  x11       X resources, the i3 stack, the X compositor\n", stderr);
     fputs("  wayland   the Hyprland stack\n", stderr);
     fputs("  notify    dunst / mako\n", stderr);
@@ -345,11 +357,26 @@ int osr_reload_main(int argc, char **argv) {
     const char *what = argc > 1 ? argv[1] : "all";
 
     if (argc > 2) return reload_usage();
-    if (strcmp(what, "all") == 0)     { osr_reload_all();     return 0; }
-    if (strcmp(what, "x11") == 0)     { osr_reload_x11();     return 0; }
-    if (strcmp(what, "wayland") == 0) { osr_reload_wayland(); return 0; }
-    if (strcmp(what, "notify") == 0)  { osr_reload_notify();  return 0; }
-    if (strcmp(what, "gtk") == 0)     { osr_reload_gtk();     return 0; }
+    if (strcmp(what, "all") == 0) {
+        osr_reload_all();
+        return 0;
+    }
+    if (strcmp(what, "x11") == 0) {
+        osr_reload_x11();
+        return 0;
+    }
+    if (strcmp(what, "wayland") == 0) {
+        osr_reload_wayland();
+        return 0;
+    }
+    if (strcmp(what, "notify") == 0) {
+        osr_reload_notify();
+        return 0;
+    }
+    if (strcmp(what, "gtk") == 0) {
+        osr_reload_gtk();
+        return 0;
+    }
     return reload_usage();
 }
 
@@ -364,17 +391,19 @@ int osr_reload_main(int argc, char **argv) {
 /* Nothing to signal -- see the file header. Each returns 1 because "there was
  * nothing to reload" is not a failure, and a caller that treated it as one
  * would report a theme apply as broken. */
-int osr_reload_x11(void)     { return 1; }
+int osr_reload_x11(void) { return 1; }
 int osr_reload_wayland(void) { return 1; }
-int osr_reload_notify(void)  { return 1; }
-int osr_reload_gtk(void)     { return 1; }
-int osr_reload_all(void)     { return 1; }
+int osr_reload_notify(void) { return 1; }
+int osr_reload_gtk(void) { return 1; }
+int osr_reload_all(void) { return 1; }
 
 int osr_reload_main(int argc, char **argv) {
     (void)argc;
     (void)argv;
-    fputs("osr reload: nothing here re-reads its config on a signal -- sign out "
-          "for Explorer and taskbar settings to take effect\n", stderr);
+    fputs(
+        "osr reload: nothing here re-reads its config on a signal -- sign out "
+        "for Explorer and taskbar settings to take effect\n",
+        stderr);
     return 0;
 }
 

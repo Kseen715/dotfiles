@@ -1,8 +1,10 @@
 #!/bin/sh
-# test/lint.sh — POSIX-sh lint for the harness (§9). Every lib/, module,
-# runner and bootstrap file must parse under `dash -n` (busybox ash compat) and,
-# when available, pass `shellcheck -s sh`. zsh rc.d layers are checked with
-# `zsh -n` when zsh is present.
+# test/lint.sh - lint for the harness (§9) and the code style (AGENTS.md).
+# Every lib/, module, runner and bootstrap file must parse under `dash -n`
+# (busybox ash compat) and, when available, pass `shellcheck -s sh`. C must
+# match .clang-format, Python must pass ruff (ruff.toml), no line runs past
+# 80 columns but a long string literal, and no file holds an em dash or a
+# middle dot. zsh rc.d layers are checked with `zsh -n` when zsh is present.
 set -eu
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 OSR_ROOT=$(cd -- "$HERE/.." && pwd)
@@ -25,7 +27,8 @@ p_fail() { printf '  %bFAIL%b %s\n' "$OSR_RED" "$OSR_NC" "$*" >&2; }
 
 sec "POSIX sh syntax ($SH_CHECKER -n):"
 SH_FILES="$OSR_ROOT/install.sh $OSR_ROOT/wallpaper.sh $OSR_ROOT/osr"
-SH_FILES="$SH_FILES $(find "$OSR_ROOT/lib" "$OSR_ROOT/modules" "$OSR_ROOT/test" -name '*.sh' 2>/dev/null)"
+SH_FILES="$SH_FILES $(find "$OSR_ROOT/lib" "$OSR_ROOT/modules" \
+    "$OSR_ROOT/test" -name '*.sh' 2>/dev/null)"
 for f in $SH_FILES; do
     if "$SH_CHECKER" -n "$f" 2>/dev/null; then
         p_ok "${f#"$REPO"/}"
@@ -45,7 +48,8 @@ if command -v shellcheck >/dev/null 2>&1; then
     # repo-controlled paths; SC2015 the `grep -q X && ok || fail` test idiom;
     # SC2329 module stubs called indirectly by the code under test; SC2163
     # lib/detect.sh's `export $*` over a caller-supplied list of names.
-    SC_EXCLUDE=SC1090,SC1091,SC1003,SC1087,SC2016,SC2034,SC2044,SC2015,SC2329,SC2163
+    SC_EXCLUDE=SC1090,SC1091,SC1003,SC1087,SC2016,SC2034,SC2044,SC2015
+    SC_EXCLUDE=$SC_EXCLUDE,SC2329,SC2163
     sec "shellcheck -s sh:"
     for f in $SH_FILES; do
         if shellcheck -s sh -e "$SC_EXCLUDE" "$f" >/dev/null 2>&1; then
@@ -56,6 +60,84 @@ if command -v shellcheck >/dev/null 2>&1; then
     done
 else
     p_warn "shellcheck: not installed - skipping"
+fi
+
+# Every first-party C file; .clang-format-ignore skips the vendored ones.
+C_FILES="$OSR_ROOT/osr.c $OSR_ROOT/nob.c $OSR_ROOT/nob89.h"
+C_FILES="$C_FILES $(find "$OSR_ROOT/lib" "$OSR_ROOT/modules" "$OSR_ROOT/test" \
+    -path "$OSR_ROOT/modules/src" -prune -o \
+    \( -name '*.c' -o -name '*.h' \) -print)"
+
+if command -v clang-format >/dev/null 2>&1; then
+    sec "clang-format (.clang-format):"
+    # shellcheck disable=SC2086  # intentional word-split into a file list
+    if clang-format --dry-run --Werror $C_FILES; then
+        p_ok "(C sources match .clang-format)"
+    else
+        p_fail "unformatted C above: clang-format -i <file>"
+        FAILED=1
+    fi
+else
+    p_warn "clang-format: not installed - skipping"
+fi
+
+# The formatter keeps code within 80 columns but leaves comments and string
+# literals whole. A comment wraps by hand; a literal of 20 characters or more
+# may run past, so its text stays one grep away (the Linux checkpatch rule).
+sec "line length (80 columns, C and sh):"
+_len_awk='
+function longest(line,   i, c, q, n, best) {
+    gsub(/\\./, "xx", line)
+    q = ""; n = 0; best = 0
+    for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (q == "" && (c == "\"" || c == "\047")) { q = c; n = 0 }
+        else if (c == q) { if (n > best) best = n; q = "" }
+        else if (q != "") n++
+    }
+    return best
+}
+length > 80 {
+    t = $0
+    sub(/^[ \t]+/, "", t)
+    if (FILENAME ~ /\.[ch]$/) comment = (t ~ /^(\/\*|\*)/)
+    else comment = (t ~ /^#/)
+    if (comment || longest($0) < 20)
+        printf "  FAIL %s:%d: over 80 columns\n", FILENAME, FNR
+}'
+# shellcheck disable=SC2086  # intentional word-split into a file list
+_long=$(awk "$_len_awk" $C_FILES $SH_FILES)
+if [ -n "$_long" ]; then
+    printf '%s\n' "$_long" >&2
+    FAILED=1
+else
+    p_ok "(no line past 80 columns but a long string literal)"
+fi
+
+if command -v ruff >/dev/null 2>&1; then
+    sec "ruff (ruff.toml):"
+    if (cd "$OSR_ROOT" && ruff check -q . && ruff format -q --check .); then
+        p_ok "(Python checked and formatted)"
+    else
+        p_fail "see above: ruff format . && ruff check --fix ."
+        FAILED=1
+    fi
+else
+    p_warn "ruff: not installed - skipping"
+fi
+
+sec "no em dashes or middle dots (AGENTS.md):"
+_dashes=$(find "$OSR_ROOT" \( -path "$OSR_ROOT/build" -o -name __pycache__ \
+    -o -path "$OSR_ROOT/.cache" \) -prune -o -type f \
+    ! -path "$OSR_ROOT/thirdparty/*.h" ! -path "$OSR_ROOT/nob.h" \
+    -exec grep -nI -e "$(printf '\342\200\224')" -e "$(printf '\302\267')" \
+    {} + 2>/dev/null) || :
+if [ -n "$_dashes" ]; then
+    printf '%s\n' "$_dashes" >&2
+    p_fail "use a comma, colon, period or a plain hyphen instead"
+    FAILED=1
+else
+    p_ok "(none)"
 fi
 
 # ASCII-only program output (D-2): every byte the installer writes to the
@@ -106,7 +188,10 @@ function quoted(line,   out, i, c, n, instr) {
 /^[[:space:]]*#/ { next }
 {
     lit = quoted($0)
-    if (lit ~ /[\200-\377]/) { printf "  FAIL %s:%d: %s\n", FILENAME, FNR, $0; next }
+    if (lit ~ /[\200-\377]/) {
+        printf "  FAIL %s:%d: %s\n", FILENAME, FNR, $0
+        next
+    }
     # ...and the escaped form: a high byte written as an octal escape reaches
     # the terminal exactly as if it had been typed, which is how a port carries
     # one across without anyone typing a non-ASCII character. ESC and SUB are

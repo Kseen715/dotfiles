@@ -1,11 +1,11 @@
-# arch-hyprland-glass — the Hyprland "glass" desktop, salvaged from the legacy
+# arch-hyprland-glass - the Hyprland "glass" desktop, salvaged from the legacy
 # linux-arch-x86_64-hyprland-glass bundle into the DRY os-rice framework.
 # One line per module; manifest order IS the dependency graph (§4): paru (the
 # AUR helper, built from source) comes before any aur: package, toolchains
 # before their consumers. Each module installs its package(s) via pkg_install
 # and copies its own rice-owned config from this rice's config/ dir (§5/§6).
 #
-# Arch/x86_64/systemd only — declared up front so a mismatched host fails clean
+# Arch/x86_64/systemd only - declared up front so a mismatched host fails clean
 # before any mutation (§10). gpu:present gates the Hyprland DE on a real GPU.
 
 # --- themes (§6a) -------------------------------------------------------------
@@ -72,7 +72,7 @@ proteus
 # --- audio --------------------------------------------------------------------
 # pipewire first: it swaps PulseAudio/JACK out, and the patchbay/EQ below are
 # PipeWire clients (manifest order is the dependency graph, §4). Its mirror,
-# `pulseaudio`, is the available alternative — never list both.
+# `pulseaudio`, is the available alternative - never list both.
 pipewire
 qpwgraph
 easyeffects

@@ -41,11 +41,15 @@
 
 /* --- the facts ------------------------------------------------------------ */
 
-const char *osr_mod_root(void)      { return env_str("OSR_ROOT", "."); }
-const char *osr_mod_dotfiles(void)  { return env_str("OSR_DOTFILES", "../config"); }
-const char *osr_mod_user(void)      { return env_str("OSR_USER", ""); }
-const char *osr_mod_home(void)      { return env_str("OSR_HOME", env_str("HOME", "")); }
-const char *osr_mod_theme(void)     { return env_str("OSR_THEME", ""); }
+const char *osr_mod_root(void) { return env_str("OSR_ROOT", "."); }
+const char *osr_mod_dotfiles(void) {
+    return env_str("OSR_DOTFILES", "../config");
+}
+const char *osr_mod_user(void) { return env_str("OSR_USER", ""); }
+const char *osr_mod_home(void) {
+    return env_str("OSR_HOME", env_str("HOME", ""));
+}
+const char *osr_mod_theme(void) { return env_str("OSR_THEME", ""); }
 const char *osr_mod_theme_dir(void) { return env_str("OSR_THEME_DIR", ""); }
 /* osr_mod_pkg -- the package manager, detected here when nothing exported it.
  *
@@ -70,8 +74,8 @@ const char *osr_mod_pkg(void) {
     }
     return env_str("OSR_PKG", "");
 }
-const char *osr_mod_distro(void)    { return env_str("OSR_DISTRO", ""); }
-const char *osr_mod_init(void)      { return env_str("OSR_INIT", ""); }
+const char *osr_mod_distro(void) { return env_str("OSR_DISTRO", ""); }
+const char *osr_mod_init(void) { return env_str("OSR_INIT", ""); }
 
 /* --- saying things --------------------------------------------------------
  * osr_infof and its four siblings are lib/common.c's now: both cores print
@@ -99,16 +103,20 @@ static char **escalate(char *const argv[], const char *want_user) {
 
     while (argv[n] != NULL) n++;
     if (want_user == NULL) {
-        need = getuid() != 0;                        /* as_root */
+        need = getuid() != 0; /* as_root */
         prefix = need ? 1 : 0;
     } else {
-        need = *want_user != '\0' && strcmp(whoami(), want_user) != 0;  /* as_user */
+        need = *want_user != '\0'
+               && strcmp(whoami(), want_user) != 0; /* as_user */
         prefix = need ? 3 : 0;
     }
     /* Termux has one uid and no sudo: it is never 0, and there is nothing to
      * switch to. Every command runs as us, which is already the owner of
      * everything os-rice touches there ($PREFIX and $HOME). */
-    if (osr_on_termux()) { need = 0; prefix = 0; }
+    if (osr_on_termux()) {
+        need = 0;
+        prefix = 0;
+    }
 
     out = (char **)malloc((n + prefix + 1) * sizeof(char *));
     if (out == NULL) osr_die_oom();
@@ -176,8 +184,13 @@ static int can_root(void) {
     char *argv[4];
 
     if (answer >= 0) return answer;
-    if (getuid() == 0 || osr_on_termux()) { answer = 1; return answer; }
-    argv[0] = (char *)"sudo"; argv[1] = (char *)"-n"; argv[2] = (char *)"true";
+    if (getuid() == 0 || osr_on_termux()) {
+        answer = 1;
+        return answer;
+    }
+    argv[0] = (char *)"sudo";
+    argv[1] = (char *)"-n";
+    argv[2] = (char *)"true";
     argv[3] = NULL;
     answer = osr_run_quiet(argv) == 0;
     return answer;
@@ -190,7 +203,8 @@ int osr_run_root(char *const argv[]) {
     int rc;
 
     if (osr_theme_only() && !can_root()) {
-        osr_debugf("theme-apply: no sudo ticket - skipped root step: %s", argv[0]);
+        osr_debugf("theme-apply: no sudo ticket - skipped root step: %s",
+                   argv[0]);
         return 0;
     }
     v = escalate(argv, NULL);
@@ -293,22 +307,30 @@ int osr_initramfs_regen(void) {
 
     if (osr_have_cmd("dracut")) {
         osr_info("Rebuilding the initramfs (dracut)");
-        argv[0] = (char *)"dracut"; argv[1] = (char *)"--force"; argv[2] = NULL;
+        argv[0] = (char *)"dracut";
+        argv[1] = (char *)"--force";
+        argv[2] = NULL;
         return osr_run_root(argv) == 0;
     }
     if (osr_have_cmd("mkinitcpio")) {
         osr_info("Rebuilding the initramfs (mkinitcpio)");
-        argv[0] = (char *)"mkinitcpio"; argv[1] = (char *)"-P"; argv[2] = NULL;
+        argv[0] = (char *)"mkinitcpio";
+        argv[1] = (char *)"-P";
+        argv[2] = NULL;
         return osr_run_root(argv) == 0;
     }
     if (osr_have_cmd("update-initramfs")) {
         osr_info("Rebuilding the initramfs (update-initramfs)");
-        argv[0] = (char *)"update-initramfs"; argv[1] = (char *)"-u";
-        argv[2] = (char *)"-k"; argv[3] = (char *)"all"; argv[4] = NULL;
+        argv[0] = (char *)"update-initramfs";
+        argv[1] = (char *)"-u";
+        argv[2] = (char *)"-k";
+        argv[3] = (char *)"all";
+        argv[4] = NULL;
         return osr_run_root(argv) == 0;
     }
-    osr_warn("no initramfs generator found (dracut/mkinitcpio/update-initramfs) - "
-             "skipping the rebuild");
+    osr_warn(
+        "no initramfs generator found (dracut/mkinitcpio/update-initramfs) - "
+        "skipping the rebuild");
     return 1;
 }
 
@@ -326,7 +348,8 @@ int osr_initramfs_regen(void) {
  * apt and pacman are the two managers with a drop-in for this. dnf needs a
  * Python plugin and xbps/apk/portage have no post-transaction hook at all, so
  * there the loss is reported and a module rerun is the fix. */
-static void persist_cap(const char *caps, const char *setcap, const char *path) {
+static void persist_cap(const char *caps, const char *setcap,
+                        const char *path) {
     const char *mgr = osr_mod_pkg();
     const char *base = strrchr(path, '/');
     Str file, body;
@@ -335,35 +358,42 @@ static void persist_cap(const char *caps, const char *setcap, const char *path) 
     str_initv(&file, &body, (Str *)NULL);
 
     if (strcmp(mgr, "apt") == 0) {
-        str_addzz(&file, env_str("OSR_APT_CONF_DIR", "/etc/apt/apt.conf.d"), "/99-osr-setcap-",
-            base, (const char *)NULL);
-        str_addz(&body, "// managed by os-rice: dpkg drops file capabilities on\n"
-                        "// every unpack, and the program stops working as itself\n"
-                        "// with no error anywhere. Reapplied after each dpkg run.\n"
-                        "DPkg::Post-Invoke { \"test -x ");
-        str_addzz(&body, path, " && ", setcap, " ", caps, " ", path, " || true\"; };\n",
-            (const char *)NULL);
+        str_addzz(&file, env_str("OSR_APT_CONF_DIR", "/etc/apt/apt.conf.d"),
+                  "/99-osr-setcap-", base, (const char *)NULL);
+        str_addz(&body,
+                 "// managed by os-rice: dpkg drops file capabilities on\n"
+                 "// every unpack, and the program stops working as itself\n"
+                 "// with no error anywhere. Reapplied after each dpkg run.\n"
+                 "DPkg::Post-Invoke { \"test -x ");
+        str_addzz(&body, path, " && ", setcap, " ", caps, " ", path,
+                  " || true\"; };\n", (const char *)NULL);
     } else if (strcmp(mgr, "pacman") == 0) {
         const char *dir = env_str("OSR_PACMAN_HOOK_DIR", "/etc/pacman.d/hooks");
         char *argv[4];
-        argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p";
-        argv[2] = (char *)dir; argv[3] = NULL;
+        argv[0] = (char *)"mkdir";
+        argv[1] = (char *)"-p";
+        argv[2] = (char *)dir;
+        argv[3] = NULL;
         (void)osr_run_root_quiet(argv);
-        str_addzz(&file, dir, "/99-osr-setcap-", base, ".hook", (const char *)NULL);
+        str_addzz(&file, dir, "/99-osr-setcap-", base, ".hook",
+                  (const char *)NULL);
         /* Type = Path, not Package: the target is the FILE whose capability is
          * being restored, so the hook needs no knowledge of which package ships
          * it (intel_gpu_top comes from intel-gpu-tools, btop from btop). */
-        str_addz(&body, "# managed by os-rice: pacman replaces the file on upgrade\n"
-                        "# and the replacement carries no capabilities.\n"
-                        "[Trigger]\nOperation = Install\nOperation = Upgrade\n"
-                        "Type = Path\nTarget = ");
+        str_addz(&body,
+                 "# managed by os-rice: pacman replaces the file on upgrade\n"
+                 "# and the replacement carries no capabilities.\n"
+                 "[Trigger]\nOperation = Install\nOperation = Upgrade\n"
+                 "Type = Path\nTarget = ");
         str_addzz(&body, path[0] == '/' ? path + 1 : path,
-            "\n\n[Action]\nDescription = Restoring ", caps, " on ", base,
-            "\nWhen = PostTransaction\nExec = ", setcap, " ", caps, " ", path, "\n",
-            (const char *)NULL);
+                  "\n\n[Action]\nDescription = Restoring ", caps, " on ", base,
+                  "\nWhen = PostTransaction\nExec = ", setcap, " ", caps, " ",
+                  path, "\n", (const char *)NULL);
     } else {
-        osr_warnf("%s has no package hook here - %s loses %s on its next upgrade, "
-                  "rerun the module to restore it", mgr, base, caps);
+        osr_warnf(
+            "%s has no package hook here - %s loses %s on its next upgrade, "
+            "rerun the module to restore it",
+            mgr, base, caps);
     }
 
     if (file.len > 0 && !osr_write_root(str_text(&file), str_text(&body)))
@@ -412,14 +442,21 @@ static int capture(char *const argv[], Str *out, int merge_err) {
     if (pipe(fds) != 0) return 0;
     fflush(stdout);
     pid = fork();
-    if (pid < 0) { close(fds[0]); close(fds[1]); return 0; }
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return 0;
+    }
     if (pid == 0) {
         dup2(fds[1], 1);
         if (merge_err) {
             dup2(fds[1], 2);
         } else {
             int devnull = open("/dev/null", O_WRONLY);
-            if (devnull >= 0) { dup2(devnull, 2); close(devnull); }
+            if (devnull >= 0) {
+                dup2(devnull, 2);
+                close(devnull);
+            }
         }
         close(fds[0]);
         close(fds[1]);
@@ -438,11 +475,15 @@ static int capture(char *const argv[], Str *out, int merge_err) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-int osr_run_capture(char *const argv[], Str *out) { return capture(argv, out, 0); }
+int osr_run_capture(char *const argv[], Str *out) {
+    return capture(argv, out, 0);
+}
 
 /* osr_run_capture_err -- `<cmd> 2>&1`, for a tool that reports on stderr and
  * whose report IS the answer (wget --spider prints headers there). */
-int osr_run_capture_err(char *const argv[], Str *out) { return capture(argv, out, 1); }
+int osr_run_capture_err(char *const argv[], Str *out) {
+    return capture(argv, out, 1);
+}
 
 /* osr_run_root_capture -- `as_root <cmd> 2>&1`: a privileged probe whose
  * DIAGNOSTICS are the answer, so stderr belongs in the captured text. */
@@ -507,7 +548,8 @@ int osr_run_step(const char *desc, char *const argv[]) {
     }
 
     str_init(&log_path);
-    str_addzz(&log_path, env_str("OSR_LOG", "/tmp/os-rice.log"), ".step", (const char *)NULL);
+    str_addzz(&log_path, env_str("OSR_LOG", "/tmp/os-rice.log"), ".step",
+              (const char *)NULL);
     fd = open(str_text(&log_path), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) {
         str_free(&log_path);
@@ -600,7 +642,8 @@ int osr_step(const char *desc, int (*fn)(void *ctx), void *ctx) {
     }
 
     str_init(&log_path);
-    str_addzz(&log_path, env_str("OSR_LOG", "/tmp/os-rice.log"), ".step", (const char *)NULL);
+    str_addzz(&log_path, env_str("OSR_LOG", "/tmp/os-rice.log"), ".step",
+              (const char *)NULL);
     fd = open(str_text(&log_path), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0) {
         str_free(&log_path);
@@ -650,9 +693,9 @@ int osr_step(const char *desc, int (*fn)(void *ctx), void *ctx) {
  * append to, a file this program OWNS at a path the calling identity can write
  * -- a .desktop entry, an apt source list, a PAM stack line.
  *
- * tee(1) and not a plain write because the escalation is the whole point, and the
- * heredoc becomes a temp file handed to tee on stdin: sh's heredoc was one too,
- * so this is the same shape and not an extra command in anybody's log. */
+ * tee(1) and not a plain write because the escalation is the whole point, and
+ * the heredoc becomes a temp file handed to tee on stdin: sh's heredoc was one
+ * too, so this is the same shape and not an extra command in anybody's log. */
 static int run_tee(const char *path, const char *text, int append,
                    int (*run)(char *const argv[], int in_fd)) {
     char *argv[4];
@@ -669,16 +712,24 @@ static int run_tee(const char *path, const char *text, int append,
     return rc == 0;
 }
 
-int osr_write_root(const char *path, const char *text)  { return run_tee(path, text, 0, osr_run_root_quiet_in); }
-int osr_append_root(const char *path, const char *text) { return run_tee(path, text, 1, osr_run_root_quiet_in); }
+int osr_write_root(const char *path, const char *text) {
+    return run_tee(path, text, 0, osr_run_root_quiet_in);
+}
+int osr_append_root(const char *path, const char *text) {
+    return run_tee(path, text, 1, osr_run_root_quiet_in);
+}
 
 /* The user half is the same command as the RICED ACCOUNT, for a file under its
  * own $HOME that this program owns and rewrites (a portal preference, a
  * generated fragment). Identity matters more than privilege there: a root-owned
  * dotfile is one the user's session cannot rewrite. Which is the whole
  * difference between the two, so it is the only thing passed in. */
-int osr_write_user(const char *path, const char *text)  { return run_tee(path, text, 0, osr_run_user_quiet_in); }
-int osr_append_user(const char *path, const char *text) { return run_tee(path, text, 1, osr_run_user_quiet_in); }
+int osr_write_user(const char *path, const char *text) {
+    return run_tee(path, text, 0, osr_run_user_quiet_in);
+}
+int osr_append_user(const char *path, const char *text) {
+    return run_tee(path, text, 1, osr_run_user_quiet_in);
+}
 
 int osr_mkdir_p_all(const char *const dirs[]) {
     char **argv;
@@ -699,7 +750,8 @@ int osr_mkdir_p_all(const char *const dirs[]) {
 
 int osr_mkdir_p(const char *dir) {
     const char *one[2];
-    one[0] = dir; one[1] = NULL;
+    one[0] = dir;
+    one[1] = NULL;
     return osr_mkdir_p_all(one);
 }
 
@@ -715,8 +767,14 @@ int osr_chmod(const char *mode, const char *path, int as_root) {
 /* dir_of -- `dirname`. */
 static void dir_of(Str *out, const char *path) {
     const char *slash = strrchr(path, '/');
-    if (slash == NULL) { str_addc(out, '.'); return; }
-    if (slash == path) { str_addc(out, '/'); return; }
+    if (slash == NULL) {
+        str_addc(out, '.');
+        return;
+    }
+    if (slash == path) {
+        str_addc(out, '/');
+        return;
+    }
     str_add(out, path, (size_t)(slash - path));
 }
 
@@ -729,14 +787,18 @@ int osr_install_file(const char *src, const char *dst) {
         osr_warnf("install: source not found: %s", src);
         return 0;
     }
-    if (file_exists(dst) && osr_files_equal(src, dst)) return 1;   /* §2: nothing to do */
+    if (file_exists(dst) && osr_files_equal(src, dst))
+        return 1; /* §2: nothing to do */
     if (file_exists(dst)) {
         Str bak;
         str_init(&bak);
         str_addzz(&bak, dst, ".bak", (const char *)NULL);
         if (!file_exists(str_text(&bak))) {
-            argv[0] = (char *)"cp"; argv[1] = (char *)"-f"; argv[2] = (char *)dst;
-            argv[3] = bak.p; argv[4] = NULL;
+            argv[0] = (char *)"cp";
+            argv[1] = (char *)"-f";
+            argv[2] = (char *)dst;
+            argv[3] = bak.p;
+            argv[4] = NULL;
             osr_run_user(argv);
         }
         str_free(&bak);
@@ -745,8 +807,11 @@ int osr_install_file(const char *src, const char *dst) {
     dir_of(&dir, dst);
     osr_mkdir_p(str_text(&dir));
     str_free(&dir);
-    argv[0] = (char *)"cp"; argv[1] = (char *)"-f"; argv[2] = (char *)src;
-    argv[3] = (char *)dst; argv[4] = NULL;
+    argv[0] = (char *)"cp";
+    argv[1] = (char *)"-f";
+    argv[2] = (char *)src;
+    argv[3] = (char *)dst;
+    argv[4] = NULL;
     ok = osr_run_user(argv) == 0;
     return ok;
 }
@@ -758,8 +823,8 @@ int osr_install_file(const char *src, const char *dst) {
  * riced user's home (and a user-owned one under /usr, which is worse).
  *
  * `as_root` selects the identity, `append` selects tee -a. A NULL trailer means
- * "text is already exactly what should be on disk"; otherwise trailer is written
- * after it, which is how the one-line append keeps its newline. */
+ * "text is already exactly what should be on disk"; otherwise trailer is
+ * written after it, which is how the one-line append keeps its newline. */
 static int tee_write(const char *file, const char *text, const char *trailer,
                      int as_root, int append) {
     char *argv[5];
@@ -775,25 +840,39 @@ static int tee_write(const char *file, const char *text, const char *trailer,
     argv[i] = NULL;
     v = escalate(argv, as_root ? NULL : osr_mod_user());
 
-    if (pipe(fds) != 0) { free(v); return 0; }
+    if (pipe(fds) != 0) {
+        free(v);
+        return 0;
+    }
     fflush(stdout);
     pid = fork();
-    if (pid < 0) { free(v); return 0; }
+    if (pid < 0) {
+        free(v);
+        return 0;
+    }
     if (pid == 0) {
         int devnull = open("/dev/null", O_WRONLY);
         dup2(fds[0], 0);
         close(fds[0]);
         close(fds[1]);
-        if (devnull >= 0) { dup2(devnull, 1); close(devnull); }
+        if (devnull >= 0) {
+            dup2(devnull, 1);
+            close(devnull);
+        }
         execvp(v[0], v);
         _exit(127);
     }
     close(fds[0]);
     {
         size_t len = strlen(text);
-        if (len > 0) { if (write(fds[1], text, len) < 0) { /* reported below */ } }
+        if (len > 0) {
+            if (write(fds[1], text, len) < 0) { /* reported below */
+            }
+        }
         if (trailer != NULL && *trailer != '\0') {
-            if (write(fds[1], trailer, strlen(trailer)) < 0) { /* reported below */ }
+            if (write(fds[1], trailer, strlen(trailer))
+                < 0) { /* reported below */
+            }
         }
     }
     close(fds[1]);
@@ -820,7 +899,10 @@ static int seed(const char *dst, const char *content, int as_root) {
     dir_of(&dir, dst);
     if (as_root) {
         char *argv[4];
-        argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p"; argv[2] = dir.p; argv[3] = NULL;
+        argv[0] = (char *)"mkdir";
+        argv[1] = (char *)"-p";
+        argv[2] = dir.p;
+        argv[3] = NULL;
         osr_run_root(argv);
     } else {
         osr_mkdir_p(str_text(&dir));
@@ -843,7 +925,8 @@ int osr_install_layer(const char *src, const char *dst) {
     return osr_install_file(src, dst);
 }
 
-int osr_install_theme_layer(const char *app, const char *name, const char *dst) {
+int osr_install_theme_layer(const char *app, const char *name,
+                            const char *dst) {
     Str src;
     int is_temp = 0;
     int ok;
@@ -875,7 +958,7 @@ int osr_ensure_line(const char *file, const char *line) {
         size_t nlen = strlen(line);
         size_t i;
         for (i = 0; i + nlen <= len && !present; i++) {
-            if (memcmp(buf + i, line, nlen) == 0) present = 1;   /* grep -F */
+            if (memcmp(buf + i, line, nlen) == 0) present = 1; /* grep -F */
         }
         free(buf);
     }
@@ -942,18 +1025,24 @@ int osr_ensure_line(const char *file, const char *line) {
  * there, and osr.c's startup resolves OSR_ROOT/OSR_DOTFILES from the
  * executable's own location when nothing else has.
  * ------------------------------------------------------------------------- */
-const char *osr_mod_root(void)      { return env_str("OSR_ROOT", "."); }
-const char *osr_mod_dotfiles(void)  { return env_str("OSR_DOTFILES", "../config"); }
-const char *osr_mod_user(void)      { return env_str("OSR_USER", env_str("USERNAME", "")); }
-const char *osr_mod_home(void)      { return env_str("OSR_HOME", env_str("USERPROFILE", "")); }
-const char *osr_mod_theme(void)     { return env_str("OSR_THEME", ""); }
+const char *osr_mod_root(void) { return env_str("OSR_ROOT", "."); }
+const char *osr_mod_dotfiles(void) {
+    return env_str("OSR_DOTFILES", "../config");
+}
+const char *osr_mod_user(void) {
+    return env_str("OSR_USER", env_str("USERNAME", ""));
+}
+const char *osr_mod_home(void) {
+    return env_str("OSR_HOME", env_str("USERPROFILE", ""));
+}
+const char *osr_mod_theme(void) { return env_str("OSR_THEME", ""); }
 const char *osr_mod_theme_dir(void) { return env_str("OSR_THEME_DIR", ""); }
-const char *osr_mod_pkg(void)       { return env_str("OSR_PKG", "windows"); }
-const char *osr_mod_distro(void)    { return env_str("OSR_DISTRO", "windows"); }
+const char *osr_mod_pkg(void) { return env_str("OSR_PKG", "windows"); }
+const char *osr_mod_distro(void) { return env_str("OSR_DISTRO", "windows"); }
 /* There is exactly one service manager here, and it has been the same one
  * since NT: the SCM, driven through sc.exe. lib/servicemap/ has no Windows
  * file for the same reason -- nothing to choose between. */
-const char *osr_mod_init(void)      { return env_str("OSR_INIT", "scm"); }
+const char *osr_mod_init(void) { return env_str("OSR_INIT", "scm"); }
 
 /* --- theme-only mode -------------------------------------------------------
  * The section 6a flag, and the same enumerated list the POSIX side keeps: the
@@ -970,7 +1059,8 @@ int osr_theme_only_skip(const char *verb) {
     return 1;
 }
 
-/* --- composing a command line ---------------------------------------------- */
+/* --- composing a command line ----------------------------------------------
+ */
 
 /* win_cmdline -- join argv into the single command line CreateProcess and the
  * C runtime's spawn family take.
@@ -999,23 +1089,38 @@ static int win_cmdline(char *out, unsigned long out_sz, char *const argv[]) {
         const char *p;
 
         if (i > 0) {
-            if (len + 1 >= out_sz) { out[0] = '\0'; return 0; }
+            if (len + 1 >= out_sz) {
+                out[0] = '\0';
+                return 0;
+            }
             out[len++] = ' ';
         }
         if (needs_quote) {
-            if (len + 1 >= out_sz) { out[0] = '\0'; return 0; }
+            if (len + 1 >= out_sz) {
+                out[0] = '\0';
+                return 0;
+            }
             out[len++] = '"';
         }
         for (p = a; *p != '\0'; p++) {
             if (*p == '"') {
-                if (len + 1 >= out_sz) { out[0] = '\0'; return 0; }
+                if (len + 1 >= out_sz) {
+                    out[0] = '\0';
+                    return 0;
+                }
                 out[len++] = '"';
             }
-            if (len + 1 >= out_sz) { out[0] = '\0'; return 0; }
+            if (len + 1 >= out_sz) {
+                out[0] = '\0';
+                return 0;
+            }
             out[len++] = *p;
         }
         if (needs_quote) {
-            if (len + 1 >= out_sz) { out[0] = '\0'; return 0; }
+            if (len + 1 >= out_sz) {
+                out[0] = '\0';
+                return 0;
+            }
             out[len++] = '"';
         }
     }
@@ -1037,13 +1142,16 @@ static int win_cmdline(char *out, unsigned long out_sz, char *const argv[]) {
  * to leave that stream alone. The saved descriptors are restored before
  * returning, so a caller's own streams survive.
  */
-static int spawn_redirected(char *const argv[], int in_fd, int out_fd, int err_fd) {
+static int spawn_redirected(char *const argv[], int in_fd, int out_fd,
+                            int err_fd) {
     int saved[3];
     int wants[3];
     intptr_t rc;
     int i;
 
-    wants[0] = in_fd; wants[1] = out_fd; wants[2] = err_fd;
+    wants[0] = in_fd;
+    wants[1] = out_fd;
+    wants[2] = err_fd;
 
     fflush(stdout);
     fflush(stderr);
@@ -1102,8 +1210,12 @@ static int run_quiet_in(char *const argv[], int in_fd) {
     return rc;
 }
 
-int osr_run_user_quiet_in(char *const argv[], int in_fd) { return run_quiet_in(argv, in_fd); }
-int osr_run_root_quiet_in(char *const argv[], int in_fd) { return run_quiet_in(argv, in_fd); }
+int osr_run_user_quiet_in(char *const argv[], int in_fd) {
+    return run_quiet_in(argv, in_fd);
+}
+int osr_run_root_quiet_in(char *const argv[], int in_fd) {
+    return run_quiet_in(argv, in_fd);
+}
 
 int osr_have_cmd(const char *name) { return osr_path_lookup(name, NULL); }
 
@@ -1148,10 +1260,18 @@ static int capture(char *const argv[], Str *out, int merge_err) {
     return rc == 0;
 }
 
-int osr_run_capture(char *const argv[], Str *out)      { return capture(argv, out, 0); }
-int osr_run_capture_err(char *const argv[], Str *out)  { return capture(argv, out, 1); }
-int osr_run_root_capture(char *const argv[], Str *out) { return capture(argv, out, 1); }
-int osr_run_user_capture(char *const argv[], Str *out) { return capture(argv, out, 0); }
+int osr_run_capture(char *const argv[], Str *out) {
+    return capture(argv, out, 0);
+}
+int osr_run_capture_err(char *const argv[], Str *out) {
+    return capture(argv, out, 1);
+}
+int osr_run_root_capture(char *const argv[], Str *out) {
+    return capture(argv, out, 1);
+}
+int osr_run_user_capture(char *const argv[], Str *out) {
+    return capture(argv, out, 0);
+}
 
 /* --- steps -----------------------------------------------------------------
  *
@@ -1164,13 +1284,18 @@ int osr_run_user_capture(char *const argv[], Str *out) { return capture(argv, ou
 int osr_run_step(const char *desc, char *const argv[]) {
     char cmd[OSR_WIN_CMD_MAX];
 
-    if (!win_cmdline(cmd, sizeof(cmd), argv)) osr_die("%s failed (command line too long)", desc);
+    if (!win_cmdline(cmd, sizeof(cmd), argv))
+        osr_die("%s failed (command line too long)", desc);
     if (osr_run_step_cmd(desc, cmd) != 0) osr_die("%s failed", desc);
     return 1;
 }
 
-int osr_run_step_root(const char *desc, char *const argv[]) { return osr_run_step(desc, argv); }
-int osr_run_step_user(const char *desc, char *const argv[]) { return osr_run_step(desc, argv); }
+int osr_run_step_root(const char *desc, char *const argv[]) {
+    return osr_run_step(desc, argv);
+}
+int osr_run_step_user(const char *desc, char *const argv[]) {
+    return osr_run_step(desc, argv);
+}
 
 /* osr_step -- the live window around a function of this program. With no fork
  * to isolate it in, the callback runs here and its output goes straight to the
@@ -1210,8 +1335,10 @@ static void dir_of(Str *out, const char *path) {
 
     if (back != NULL && (slash == NULL || back > slash)) slash = back;
     str_reset(out);
-    if (slash == NULL) str_addc(out, '.');
-    else str_add(out, path, (size_t)(slash - path));
+    if (slash == NULL)
+        str_addc(out, '.');
+    else
+        str_add(out, path, (size_t)(slash - path));
 }
 
 int osr_mkdir_p(const char *dir) {
@@ -1222,7 +1349,7 @@ int osr_mkdir_p(const char *dir) {
     if (dir == NULL || *dir == '\0') return 0;
 
     str_init(&part);
-    for (p = dir; ; p++) {
+    for (p = dir;; p++) {
         if (*p == '/' || *p == '\\' || *p == '\0') {
             /* Skip a bare drive letter ("C:") and the leading component of a
              * UNC path: neither is a directory that can be created. */
@@ -1273,10 +1400,18 @@ static int write_file(const char *path, const char *text, int append) {
     return ok;
 }
 
-int osr_write_root(const char *path, const char *text)  { return write_file(path, text, 0); }
-int osr_append_root(const char *path, const char *text) { return write_file(path, text, 1); }
-int osr_write_user(const char *path, const char *text)  { return write_file(path, text, 0); }
-int osr_append_user(const char *path, const char *text) { return write_file(path, text, 1); }
+int osr_write_root(const char *path, const char *text) {
+    return write_file(path, text, 0);
+}
+int osr_append_root(const char *path, const char *text) {
+    return write_file(path, text, 1);
+}
+int osr_write_user(const char *path, const char *text) {
+    return write_file(path, text, 0);
+}
+int osr_append_user(const char *path, const char *text) {
+    return write_file(path, text, 1);
+}
 
 /* osr_install_file -- backup_copy: back dst up to dst.bak once, then copy,
  * skipping the write entirely when the contents already match. The skip is
@@ -1309,7 +1444,9 @@ int osr_install_file(const char *src, const char *dst) {
     return ok;
 }
 
-int osr_install_layer(const char *src, const char *dst) { return osr_install_file(src, dst); }
+int osr_install_layer(const char *src, const char *dst) {
+    return osr_install_file(src, dst);
+}
 
 /* seed -- write once when absent, then never again: the "seeded, then yours"
  * contract (section 5). Already present counts as success. */
@@ -1318,8 +1455,12 @@ static int seed(const char *dst, const char *content) {
     return write_file(dst, content, 0);
 }
 
-int osr_seed_file(const char *dst, const char *content)      { return seed(dst, content); }
-int osr_seed_file_root(const char *dst, const char *content) { return seed(dst, content); }
+int osr_seed_file(const char *dst, const char *content) {
+    return seed(dst, content);
+}
+int osr_seed_file_root(const char *dst, const char *content) {
+    return seed(dst, content);
+}
 
 int osr_ensure_line(const char *file, const char *line) {
     char *buf;
@@ -1331,7 +1472,10 @@ int osr_ensure_line(const char *file, const char *line) {
     buf = slurp(file, &len);
     if (buf != NULL) {
         while (next_line(buf, len, &pos, &got)) {
-            if (got.len == want && memcmp(got.start, line, want) == 0) { present = 1; break; }
+            if (got.len == want && memcmp(got.start, line, want) == 0) {
+                present = 1;
+                break;
+            }
         }
         free(buf);
     }
@@ -1363,7 +1507,8 @@ int osr_ensure_line(const char *file, const char *line) {
  * way on both systems). Returns 0 when this theme has neither, which is the
  * caller's cue to fall back to the dotfiles default -- so a miss here is not a
  * failure. */
-int osr_install_theme_layer(const char *app, const char *name, const char *dst) {
+int osr_install_theme_layer(const char *app, const char *name,
+                            const char *dst) {
     Str src;
     int is_temp = 0;
     int ok;

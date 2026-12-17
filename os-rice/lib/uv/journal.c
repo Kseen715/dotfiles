@@ -19,9 +19,8 @@
 
 /* --- record kinds --------------------------------------------------------- */
 
-static const char *const kind_names[UV_J_KIND_MAX] = {
-    "TRY", "OK", "FAIL", "CRASH", "RESET"
-};
+static const char *const kind_names[UV_J_KIND_MAX] = { "TRY", "OK", "FAIL",
+                                                       "CRASH", "RESET" };
 
 const char *uv_jkind_name(UvJKind k) {
     if (k < 0 || k >= UV_J_KIND_MAX) return "?";
@@ -60,9 +59,7 @@ static void add_field(Str *out, const char *s) {
         str_addc(out, '-');
         return;
     }
-    for (; *s; s++) {
-        str_addc(out, (is_space(*s) || *s == '\n') ? '_' : *s);
-    }
+    for (; *s; s++) { str_addc(out, (is_space(*s) || *s == '\n') ? '_' : *s); }
 }
 
 void uv_jrec_format(Str *out, const UvJRec *r) {
@@ -84,7 +81,8 @@ void uv_jrec_format(Str *out, const UvJRec *r) {
 /* next_tok -- the next space-delimited token of a length-bounded line, copied
  * NUL-terminated into buf. Returns 0 when the line has run out, which is how a
  * half-written final record (a power cut mid-append) is rejected. */
-static int next_tok(const char *line, size_t len, size_t *pos, char *buf, size_t bufsz) {
+static int next_tok(const char *line, size_t len, size_t *pos, char *buf,
+                    size_t bufsz) {
     size_t start, n;
     while (*pos < len && is_space(line[*pos])) (*pos)++;
     if (*pos >= len) return 0;
@@ -116,7 +114,8 @@ int uv_jrec_parse(const char *line, size_t len, UvJRec *out) {
     out->kind = uv_jkind_parse(buf);
     if (out->kind == UV_J_KIND_MAX) return 0;
 
-    if (!next_tok(line, len, &pos, out->backend, sizeof(out->backend))) return 0;
+    if (!next_tok(line, len, &pos, out->backend, sizeof(out->backend)))
+        return 0;
 
     if (!next_tok(line, len, &pos, buf, sizeof(buf))) return 0;
     out->domain = uv_domain_parse(buf);
@@ -128,7 +127,8 @@ int uv_jrec_parse(const char *line, size_t len, UvJRec *out) {
     out->mv = (int)v;
 
     if (!next_tok(line, len, &pos, out->phase, sizeof(out->phase))) return 0;
-    if (!next_tok(line, len, &pos, out->boot_id, sizeof(out->boot_id))) return 0;
+    if (!next_tok(line, len, &pos, out->boot_id, sizeof(out->boot_id)))
+        return 0;
 
     if (!tok_long(line, len, &pos, &out->ts)) return 0;
     return 1;
@@ -198,11 +198,15 @@ static int mkdir_parents(const char *path) {
         if (p.p[i] != '/') continue;
         p.p[i] = '\0';
         if (!dir_exists(p.p) && mkdir(p.p, 0755) != 0) { /* EEXIST is fine */
-            if (!dir_exists(p.p)) { ok = 0; break; }
+            if (!dir_exists(p.p)) {
+                ok = 0;
+                break;
+            }
         }
         p.p[i] = '/';
     }
-    if (ok && !dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p)) ok = 0;
+    if (ok && !dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p))
+        ok = 0;
     str_free(&p);
     return ok;
 }
@@ -281,8 +285,8 @@ int uv_journal_load(UvJRec **recs, size_t *n) {
 
 /* --- analysis (pure) ------------------------------------------------------ */
 
-void uv_journal_analyze(const UvJRec *recs, size_t n,
-                        const char *cur_boot_id, UvRecovery *out) {
+void uv_journal_analyze(const UvJRec *recs, size_t n, const char *cur_boot_id,
+                        UvRecovery *out) {
     size_t i;
     int have_open = 0;
     UvJRec open_try;
@@ -304,9 +308,7 @@ void uv_journal_analyze(const UvJRec *recs, size_t n,
             out->last_good = *r;
             out->have_last_good = 1;
             break;
-        case UV_J_FAIL:
-            have_open = 0;
-            break;
+        case UV_J_FAIL: have_open = 0; break;
         case UV_J_CRASH:
             /* A crash already recorded on an earlier run. It closes the TRY it
              * refers to and counts toward the brakes. */
@@ -316,11 +318,11 @@ void uv_journal_analyze(const UvJRec *recs, size_t n,
         case UV_J_RESET:
             /* Back to stock: nothing is applied, and no TRY is outstanding.
              * Crash counters deliberately survive a reset -- they are about
-             * how much this machine has been hurt, not about what is applied. */
+             * how much this machine has been hurt, not about what is applied.
+             */
             have_open = 0;
             break;
-        default:
-            break;
+        default: break;
         }
     }
 
@@ -343,7 +345,8 @@ void uv_journal_analyze(const UvJRec *recs, size_t n,
     if (out->crashed) {
         out->crashes_at_step = 1;
         for (i = 0; i < n; i++) {
-            if (recs[i].kind == UV_J_CRASH && uv_jrec_same_step(&recs[i], &out->crash_rec)) {
+            if (recs[i].kind == UV_J_CRASH
+                && uv_jrec_same_step(&recs[i], &out->crash_rec)) {
                 out->crashes_at_step++;
             }
         }
@@ -351,7 +354,8 @@ void uv_journal_analyze(const UvJRec *recs, size_t n,
 
     if (out->crashes_at_step >= UV_BRAKE_SAME_STEP) {
         out->brake = 1;
-        out->brake_reason = "this exact offset has hard-locked the machine repeatedly";
+        out->brake_reason =
+            "this exact offset has hard-locked the machine repeatedly";
     } else if (out->crashes_total >= UV_BRAKE_TOTAL) {
         out->brake = 1;
         out->brake_reason = "too many hard lock-ups in this journal";

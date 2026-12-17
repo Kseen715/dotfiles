@@ -1,4 +1,4 @@
-# pacman.map — logical name -> real Arch package(s).
+# pacman.map - logical name -> real Arch package(s).
 # Only rows where the name differs (§1); unlisted names pass through unchanged.
 
 build = base-devel
@@ -16,7 +16,7 @@ multilib = lib32-glibc lib32-gcc-libs
 # headers in the main package, so these are the runtime names.
 chafa-build-deps = glib2 freetype2 libjpeg-turbo libwebp libtiff pkgconf
 
-# --- AUR method rows (§4) — hyprland-glass rice, Arch-only ---------------------
+# --- AUR method rows (§4) - hyprland-glass rice, Arch-only ---------------------
 # paru is the chicken/egg helper: built from source (source:provide_paru); list it
 # before any aur: package in the manifest (order is the dependency graph, §4).
 # Everything below installs via the detected helper (paru/yay) as OSR_USER; the
@@ -39,7 +39,7 @@ waydroid-image-gapps = aur:waydroid-image-gapps
 # the AUR: 570xx = Maxwell/Pascal/Volta, 470xx = Kepler, 390xx = Fermi,
 # 340xx = Tesla. Turing+ uses the repo nvidia-open-dkms and needs no row here.
 # When NVIDIA drops another generation from the current branch, the fix is one
-# new group of rows here plus one case arm in the module — nowhere else.
+# new group of rows here plus one case arm in the module - nowhere else.
 nvidia-570xx-dkms = aur:nvidia-570xx-dkms
 nvidia-570xx-utils = aur:nvidia-570xx-utils
 lib32-nvidia-570xx-utils = aur:lib32-nvidia-570xx-utils
@@ -64,7 +64,7 @@ lib32-nvidia-340xx-utils = aur:lib32-nvidia-340xx-utils
 nvidia-340xx-settings = aur:nvidia-340xx-settings
 opencl-nvidia-340xx = aur:opencl-nvidia-340xx
 
-# Arch split mesa's OpenCL out and renamed it rusticl (2024) — the logical name
+# Arch split mesa's OpenCL out and renamed it rusticl (2024) - the logical name
 # the modules use stays stable, the row absorbs the rename.
 opencl-mesa = opencl-rusticl-mesa
 
@@ -117,7 +117,7 @@ zramen =
 # session, so the second logical name resolves to the workspace itself rather
 # than to a separate package.
 # fancontrol (modules/fans.c) is a script inside the lm_sensors package, not a
-# package of its own — the same on Fedora, Void and Alpine.
+# package of its own - the same on Fedora, Void and Alpine.
 fancontrol = lm_sensors
 
 plasma-desktop = plasma-meta

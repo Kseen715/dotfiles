@@ -8,7 +8,8 @@
  * and what lives here now, is decide and print:
  *
  *   usage                     the help text
- *   list-rices|list-modules   the two directory listings (--list/--list-modules)
+ *   list-rices|list-modules   the two directory listings
+ *                             (--list/--list-modules)
  *   parse-args <argv...>      the option loop, as shell assignments to eval
  *   manifest <rice.list>      the manifest parser: modules + require: lines
  *   count <list>              the step denominator (§3), i.e. how many modules
@@ -78,7 +79,8 @@ static const char *osr_root(void) { return env_str("OSR_ROOT", "."); }
  * empty rather than an error when the directory is not there -- which is what
  * GLOB_NOCHECK plus the marker test amounted to.
  */
-static void list_dir(const char *dir, const char *marker, const char *strip_suffix) {
+static void list_dir(const char *dir, const char *marker,
+                     const char *strip_suffix) {
     Str path, names, out;
     size_t pos = 0;
     Line line;
@@ -164,7 +166,8 @@ static void cmd_list_modules(void) {
 static void usage_to(FILE *fp) {
     Str o;
     str_init(&o);
-    str_addzz(&o, "Usage:\n",
+    str_addzz(
+        &o, "Usage:\n",
         "  install.sh [--user <name>] [--verbose] [--theme <name>] <rice>\n",
         "                                                    install a rice\n",
         "  install.sh --module [--theme <name>] <name>...    install module(s), no rice\n",
@@ -172,15 +175,16 @@ static void usage_to(FILE *fp) {
         "                                                    packages, no sudo) - see osr\n",
         "  install.sh --list                                 list available rices\n",
         "  install.sh --list-themes                          list available themes\n",
-        "  install.sh --list-modules                         list available modules\n", "\n",
-        "  <rice>            name of a directory under os-rice/rices/\n",
+        "  install.sh --list-modules                         list available modules\n",
+        "\n", "  <rice>            name of a directory under os-rice/rices/\n",
         "  --module          treat positionals as module names, not a rice\n",
         "  --theme <name>    which theme supplies the 90-* appearance layers. In rice\n",
         "                    mode it overrides the manifest's own `theme:`; in --module\n",
         "                    mode it is the interactive picker's answer (default theme\n",
         "                    if no TTY)\n",
         "  --user <name>     account to install for (default: invoking user)\n",
-        "  --verbose         stream command output instead of spinners\n", (const char *)NULL);
+        "  --verbose         stream command output instead of spinners\n",
+        (const char *)NULL);
     fwrite(str_text(&o), 1, o.len, fp);
     fflush(fp);
     str_free(&o);
@@ -241,11 +245,14 @@ static void parse_args(Args *a, int argc, char **argv) {
             int is_user = (strcmp(arg, "--user") == 0);
             if (i + 1 >= argc || argv[i + 1][0] == '\0') {
                 action = "missing-arg";
-                action_arg = is_user ? "--user needs a name" : "--theme needs a theme name";
+                action_arg = is_user ? "--user needs a name"
+                                     : "--theme needs a theme name";
                 break;
             }
-            if (is_user) user = argv[i + 1];
-            else theme = argv[i + 1];
+            if (is_user)
+                user = argv[i + 1];
+            else
+                theme = argv[i + 1];
             i++;
         } else if (strcmp(arg, "--theme-only") == 0) {
             theme_only = "1";
@@ -368,7 +375,8 @@ static int read_manifest(Str *modules, Str *requires_, const char *path) {
             if (strncmp(text, "require:", 8) == 0) {
                 str_addc(requires_, ' ');
                 str_addz(requires_, text + 8);
-            } else if (strncmp(text, "theme:", 6) == 0 || strncmp(text, "themes:", 7) == 0) {
+            } else if (strncmp(text, "theme:", 6) == 0
+                       || strncmp(text, "themes:", 7) == 0) {
                 /* osr_rice_default_theme / osr_rice_themes read these */
             } else {
                 str_addc(modules, ' ');
@@ -459,17 +467,17 @@ static void report_base(Str *out) {
 
     str_reset(&l);
     opt(&l, "id_like=\"", "OSR_ID_LIKE", "\" ");
-    str_addzz(&l, "pkg=", env_str("OSR_PKG", ""), " init=", env_str("OSR_INIT", ""),
-        (const char *)NULL);
+    str_addzz(&l, "pkg=", env_str("OSR_PKG", ""),
+              " init=", env_str("OSR_INIT", ""), (const char *)NULL);
     info_line(out, str_text(&l));
 
     str_reset(&l);
     str_addz(&l, "kernel=");
-    kernel_release(&l);                          /* sh: $(uname -r) */
+    kernel_release(&l); /* sh: $(uname -r) */
     info_line(out, str_text(&l));
 
-    str_setz(&l, "user=", env_str("OSR_USER", ""), " home=", env_str("OSR_HOME", ""),
-        (const char *)NULL);
+    str_setz(&l, "user=", env_str("OSR_USER", ""),
+             " home=", env_str("OSR_HOME", ""), (const char *)NULL);
     info_line(out, str_text(&l));
 
     str_free(&l);
@@ -489,8 +497,14 @@ static void report_hw(Str *out) {
     str_init(&hw);
     opt(&hw, "cpu=", "OSR_CPU_MODEL", " ");
     str_addzz(&hw, "arch=", env_str("OSR_CPU_ARCH", ""), (const char *)NULL);
-    if (cores > 0) { str_addz(&hw, " cores="); str_addl(&hw, cores); }
-    if (threads > cores) { str_addz(&hw, " threads="); str_addl(&hw, threads); }
+    if (cores > 0) {
+        str_addz(&hw, " cores=");
+        str_addl(&hw, cores);
+    }
+    if (threads > cores) {
+        str_addz(&hw, " threads=");
+        str_addl(&hw, threads);
+    }
     if (strcmp(env_str("OSR_VIRT", ""), "none") != 0) {
         str_addzz(&hw, " virt=", env_str("OSR_VIRT", ""), (const char *)NULL);
     }
@@ -507,20 +521,29 @@ static void report_hw(Str *out) {
         if (ram.len > 0) str_addc(&ram, ' ');
         str_addz(&ram, env_str("OSR_RAM_SPEED", ""));
     }
-    if (sticks > 0) { str_addz(&ram, " sticks="); str_addl(&ram, sticks); }
-    if (channels > 0) { str_addz(&ram, " channels="); str_addl(&ram, channels); }
+    if (sticks > 0) {
+        str_addz(&ram, " sticks=");
+        str_addl(&ram, sticks);
+    }
+    if (channels > 0) {
+        str_addz(&ram, " channels=");
+        str_addl(&ram, channels);
+    }
     if (ram.len > 0) info_line(out, str_text(&ram));
     str_free(&ram);
 
     str_init(&accel);
     if (env_str("OSR_GPU_MODEL", NULL) != NULL) {
-        str_addzz(&accel, "gpu=", env_str("OSR_GPU_MODEL", ""), (const char *)NULL);
+        str_addzz(&accel, "gpu=", env_str("OSR_GPU_MODEL", ""),
+                  (const char *)NULL);
     } else if (env_str("OSR_GPU_VENDOR", NULL) != NULL) {
-        str_addzz(&accel, "gpu=", env_str("OSR_GPU_VENDOR", ""), (const char *)NULL);
+        str_addzz(&accel, "gpu=", env_str("OSR_GPU_VENDOR", ""),
+                  (const char *)NULL);
     }
     if (env_str("OSR_NPU_VENDOR", NULL) != NULL) {
         if (accel.len > 0) str_addc(&accel, ' ');
-        str_addzz(&accel, "npu=", env_str("OSR_NPU_VENDOR", ""), (const char *)NULL);
+        str_addzz(&accel, "npu=", env_str("OSR_NPU_VENDOR", ""),
+                  (const char *)NULL);
     }
     if (accel.len > 0) {
         Str line;
@@ -536,9 +559,14 @@ static void report_hw(Str *out) {
 static int cmd_report(const char *which) {
     Str out;
     str_init(&out);
-    if (strcmp(which, "base") == 0) report_base(&out);
-    else if (strcmp(which, "hw") == 0) report_hw(&out);
-    else { str_free(&out); return 2; }
+    if (strcmp(which, "base") == 0)
+        report_base(&out);
+    else if (strcmp(which, "hw") == 0)
+        report_hw(&out);
+    else {
+        str_free(&out);
+        return 2;
+    }
     out_flush(&out);
     str_free(&out);
     return 0;
@@ -556,7 +584,8 @@ static void final_line(const char *module_mode, const char *modules,
         str_addzz(&l, "module(s) installed:", modules, (const char *)NULL);
     } else if (strcmp(mode, "switch") == 0) {
         str_addzz(&l, "switched to rice '", rice,
-            "' (packages accreted, theme layers replaced)", (const char *)NULL);
+                  "' (packages accreted, theme layers replaced)",
+                  (const char *)NULL);
     } else {
         str_addzz(&l, "rice '", rice, "' installed", (const char *)NULL);
     }
@@ -611,7 +640,7 @@ static void list_themes(void) {
         str_add(&name, line.start, line.len);
         osr_theme_meta(&desc, str_text(&name), "description");
         str_addzz(&out, "  ", str_text(&name), (const char *)NULL);
-        for (pad = name.len; pad < 12; pad++) str_addc(&out, ' ');  /* %-12s */
+        for (pad = name.len; pad < 12; pad++) str_addc(&out, ' '); /* %-12s */
         str_addc(&out, ' ');
         str_addzz(&out, str_text(&desc), "\n", (const char *)NULL);
         out_flush(&out);
@@ -686,7 +715,9 @@ static void privilege_warmup(const char *modules) {
     if (warmed) return;
     warmed = 1;
     if (geteuid() == 0 || !osr_have_cmd("sudo") || !isatty(0)) return;
-    argv[0] = (char *)"sudo"; argv[1] = (char *)"-v"; argv[2] = NULL;
+    argv[0] = (char *)"sudo";
+    argv[1] = (char *)"-v";
+    argv[2] = NULL;
     if (osr_run_quiet(argv) != 0) return;
 
     /* The keep-alive: re-stamp the ticket every minute, and exit with the run.
@@ -707,10 +738,14 @@ static void privilege_warmup(const char *modules) {
         setsid();
         devnull = open("/dev/null", O_RDWR);
         if (devnull >= 0) {
-            dup2(devnull, 0); dup2(devnull, 1); dup2(devnull, 2);
+            dup2(devnull, 0);
+            dup2(devnull, 1);
+            dup2(devnull, 2);
             if (devnull > 2) close(devnull);
         }
-        keep[0] = (char *)"sudo"; keep[1] = (char *)"-n"; keep[2] = (char *)"true";
+        keep[0] = (char *)"sudo";
+        keep[1] = (char *)"-n";
+        keep[2] = (char *)"true";
         keep[3] = NULL;
         /* Polled once a second rather than slept a whole minute: the ticket
          * only needs re-stamping every 60s, but the parent's death has to be
@@ -752,7 +787,10 @@ static void ram_retry(void) {
         fflush(stdout);
         pid = fork();
         if (pid == 0) _exit(osr_pkg_install(dmi) ? 0 : 1);
-        if (pid > 0) { int st; (void)waitpid(pid, &st, 0); }
+        if (pid > 0) {
+            int st;
+            (void)waitpid(pid, &st, 0);
+        }
     }
     osr_detect_export("ram");
 #endif
@@ -768,7 +806,8 @@ static int run_sh_module(const char *path) {
      * PowerShell dependency this core exists to remove. A module here is a
      * registry row or it is nothing. */
     osr_warnf("module not found: %s -- a module is a C unit registered in "
-              "lib/modules.c, and there is no shell tier on this system", path);
+              "lib/modules.c, and there is no shell tier on this system",
+              path);
     return 0;
 #else
     char *argv[4];
@@ -815,7 +854,8 @@ static void run_one(const char *mod, long *n) {
 }
 
 /* each_word -- `for x in $list` over an IFS-split string. */
-static void each_word(const char *list, void (*fn)(const char *, void *), void *ctx) {
+static void each_word(const char *list, void (*fn)(const char *, void *),
+                      void *ctx) {
     const char *p = list;
     while (*p != '\0') {
         const char *start;
@@ -851,7 +891,8 @@ static void run_word(const char *m, void *ctx) { run_one(m, (long *)ctx); }
 static void one_rice(const char *p, void *ctx) {
     Str *rice = (Str *)ctx;
     if (rice->len > 0)
-        osr_die("only one rice may be given (got '%s' and '%s')", str_text(rice), p);
+        osr_die("only one rice may be given (got '%s' and '%s')",
+                str_text(rice), p);
     str_addz(rice, p);
 }
 
@@ -908,12 +949,14 @@ static void install_self_shim(void) {
     else
         str_addz(&dst, "/usr/local/bin/osr");
 
-    str_addzz(&text,
+    str_addzz(
+        &text,
         "#!/bin/sh\n"
         "# Generated by os-rice - do not edit, every install rewrites it.\n"
         "# `osr` on PATH for the callers that have no login shell to find it\n"
         "# with: i3 bindings, proteus, .desktop files. Edit the checkout.\n"
-        "exec \"", str_text(&launcher), "\" \"$@\"\n", (const char *)NULL);
+        "exec \"",
+        str_text(&launcher), "\" \"$@\"\n", (const char *)NULL);
 
     /* Termux is one uid with no root at all; everywhere else this is a system
      * path, so it is written as root and owned by root - a shim on every
@@ -939,16 +982,28 @@ static int cmd_run(int argc, char **argv) {
     parse_args(&a, argc, argv);
     if (a.verbose) osr_setenv("OSR_VERBOSE", "1");
 
-    if (strcmp(a.action, "usage") == 0)        { cmd_usage(); return 0; }
-    if (strcmp(a.action, "list") == 0)         { printf("Available rices:\n");
-                                                 list_dir("rices", "rice.list", NULL);
-                                                 return 0; }
-    if (strcmp(a.action, "list-themes") == 0)  { printf("Available themes:\n");
-                                                 list_themes(); return 0; }
-    if (strcmp(a.action, "list-modules") == 0) { printf("Available modules:\n");
-                                                 cmd_list_modules(); return 0; }
-    if (strcmp(a.action, "error") == 0)        osr_die("unknown option: %s", a.action_arg);
-    if (strcmp(a.action, "missing-arg") == 0)  osr_die("%s", a.action_arg);
+    if (strcmp(a.action, "usage") == 0) {
+        cmd_usage();
+        return 0;
+    }
+    if (strcmp(a.action, "list") == 0) {
+        printf("Available rices:\n");
+        list_dir("rices", "rice.list", NULL);
+        return 0;
+    }
+    if (strcmp(a.action, "list-themes") == 0) {
+        printf("Available themes:\n");
+        list_themes();
+        return 0;
+    }
+    if (strcmp(a.action, "list-modules") == 0) {
+        printf("Available modules:\n");
+        cmd_list_modules();
+        return 0;
+    }
+    if (strcmp(a.action, "error") == 0)
+        osr_die("unknown option: %s", a.action_arg);
+    if (strcmp(a.action, "missing-arg") == 0) osr_die("%s", a.action_arg);
 
     /* --- detection + identity ------------------------------------------- */
     osr_detect_export("all");
@@ -968,7 +1023,7 @@ static int cmd_run(int argc, char **argv) {
             Str msg;
             str_init(&msg);
             str_addzz(&msg, "theme '", env_str("OSR_THEME", ""), "' applied",
-                (const char *)NULL);
+                      (const char *)NULL);
             osr_success_line(str_text(&msg));
             str_free(&msg);
         }
@@ -987,7 +1042,8 @@ static int cmd_run(int argc, char **argv) {
     ram_retry();
     (void)cmd_report("hw");
 
-    /* --- resolve what to run: a rice manifest, or explicit --module names -- */
+    /* --- resolve what to run: a rice manifest, or explicit --module names --
+     */
     str_initv(&modules, &requires_, &rice, (Str *)NULL);
     if (a.module_mode[0] != '\0') {
         int themable = 0;
@@ -1020,20 +1076,27 @@ static int cmd_run(int argc, char **argv) {
             Str dir;
             osr_state_get(&want, "theme");
             str_init(&dir);
-            str_addzz(&dir, osr_root(), "/themes/", str_text(&want), (const char *)NULL);
+            str_addzz(&dir, osr_root(), "/themes/", str_text(&want),
+                      (const char *)NULL);
             if (want.len == 0 || !dir_exists(str_text(&dir))) str_reset(&want);
             str_free(&dir);
         }
-        if (a.theme[0] != '\0' || themable) osr_resolve_theme(str_text(&want));
-        else                                 osr_unset_theme();
+        if (a.theme[0] != '\0' || themable)
+            osr_resolve_theme(str_text(&want));
+        else
+            osr_unset_theme();
         str_free(&want);
     } else {
         Str list, want;
 
         each_word(str_text(&a.pos), one_rice, &rice);
-        if (rice.len == 0) { usage_to(stderr); osr_die("no rice specified"); }
+        if (rice.len == 0) {
+            usage_to(stderr);
+            osr_die("no rice specified");
+        }
         str_init(&list);
-        str_addzz(&list, osr_root(), "/rices/", str_text(&rice), (const char *)NULL);
+        str_addzz(&list, osr_root(), "/rices/", str_text(&rice),
+                  (const char *)NULL);
         osr_setenv("OSR_RICE_DIR", str_text(&list));
         str_addz(&list, "/rice.list");
         if (!file_exists(str_text(&list)))
@@ -1045,7 +1108,8 @@ static int cmd_run(int argc, char **argv) {
 
         /* The theme that owns this run's 90-* layers: --theme wins, else the
          * manifest's `theme:`, else the default. Overriding it is supported on
-         * purpose - a rice is a package set, and any theme paints any of them. */
+         * purpose - a rice is a package set, and any theme paints any of them.
+         */
         str_init(&want);
         str_addz(&want, a.theme);
         if (want.len == 0) osr_rice_default_theme(&want, str_text(&rice));
@@ -1068,8 +1132,8 @@ static int cmd_run(int argc, char **argv) {
 
             str_init(&copy);
             str_addz(&copy, str_text(&requires_));
-            want_list = (const char **)malloc((count_words(str_text(&requires_)) + 1)
-                                              * sizeof *want_list);
+            want_list = (const char **)malloc(
+                (count_words(str_text(&requires_)) + 1) * sizeof *want_list);
             if (want_list == NULL) osr_die_oom();
             p = copy.p;
             while (*p != '\0') {
@@ -1133,13 +1197,20 @@ static int cmd_run(int argc, char **argv) {
 static int usage_err(void) {
     fputs("usage: osr install <subcommand> [args]\n\n", stderr);
     fputs("  usage                        the install.sh help text\n", stderr);
-    fputs("  list-rices | list-modules    the two directory listings\n", stderr);
-    fputs("  parse-args <argv...>         option loop -> shell assignments\n", stderr);
-    fputs("  manifest <rice.list>         manifest parser -> shell assignments\n", stderr);
-    fputs("  count <list>                 how many modules (the step total)\n", stderr);
+    fputs("  list-rices | list-modules    the two directory listings\n",
+          stderr);
+    fputs("  parse-args <argv...>         option loop -> shell assignments\n",
+          stderr);
+    fputs(
+        "  manifest <rice.list>         manifest parser -> shell assignments\n",
+        stderr);
+    fputs("  count <list>                 how many modules (the step total)\n",
+          stderr);
     fputs("  report base | hw             the detected-facts lines\n", stderr);
-    fputs("  final <mode> <mods> <verb> <rice>   the closing [DONE] line\n", stderr);
-    fputs("  run <argv...>                the whole installer (install.sh)\n", stderr);
+    fputs("  final <mode> <mods> <verb> <rice>   the closing [DONE] line\n",
+          stderr);
+    fputs("  run <argv...>                the whole installer (install.sh)\n",
+          stderr);
     return 2;
 }
 
@@ -1158,8 +1229,10 @@ int osr_install_main(int argc, char **argv) {
         cmd_list_modules();
         return 0;
     }
-    if (strcmp(argv[1], "parse-args") == 0) return cmd_parse_args(argc - 2, argv + 2);
-    if (strcmp(argv[1], "manifest") == 0 && argc == 3) return cmd_manifest(argv[2]);
+    if (strcmp(argv[1], "parse-args") == 0)
+        return cmd_parse_args(argc - 2, argv + 2);
+    if (strcmp(argv[1], "manifest") == 0 && argc == 3)
+        return cmd_manifest(argv[2]);
     if (strcmp(argv[1], "count") == 0 && argc == 3) return cmd_count(argv[2]);
     if (strcmp(argv[1], "report") == 0 && argc == 3) return cmd_report(argv[2]);
     if (strcmp(argv[1], "final") == 0 && argc == 6) {

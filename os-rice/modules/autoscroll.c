@@ -52,21 +52,19 @@ static const char *const moz_roots[] = {
 static const char *const moz_prefs[] = {
     "user_pref(\"general.autoScroll\", true);",
     "user_pref(\"middlemouse.paste\", false);",
-    "user_pref(\"middlemouse.contentLoadURL\", false);",
-    NULL
+    "user_pref(\"middlemouse.contentLoadURL\", false);", NULL
 };
 
 /* Chromium-family launchers. Patterns rather than names: the same browser ships
- * as chromium.desktop on one distro and chromium-browser.desktop on the next. */
-static const char *const chromium_desktops[] = {
-    "*chromium*.desktop",
-    "google-chrome*.desktop",
-    "*vivaldi*.desktop",
-    "*brave*.desktop",
-    "*microsoft-edge*.desktop",
-    "*yandex*browser*.desktop",
-    NULL
-};
+ * as chromium.desktop on one distro and chromium-browser.desktop on the next.
+ */
+static const char *const chromium_desktops[] = { "*chromium*.desktop",
+                                                 "google-chrome*.desktop",
+                                                 "*vivaldi*.desktop",
+                                                 "*brave*.desktop",
+                                                 "*microsoft-edge*.desktop",
+                                                 "*yandex*browser*.desktop",
+                                                 NULL };
 
 int osrm_autoscroll(void) {
     Str root, js, profiles;
@@ -98,18 +96,22 @@ int osrm_autoscroll(void) {
     str_freev(&root, &js, &profiles, (Str *)NULL);
 
     for (i = 0; chromium_desktops[i] != NULL; i++)
-        chrome += osr_desktop_add_flags("autoscroll", chromium_desktops[i], AS_BLINK);
+        chrome +=
+            osr_desktop_add_flags("autoscroll", chromium_desktops[i], AS_BLINK);
     if (chrome > 0)
-        osr_infof("middle-click autoscroll: %d Chromium-family launcher(s)", chrome);
+        osr_infof("middle-click autoscroll: %d Chromium-family launcher(s)",
+                  chrome);
 
     /* Both halves found nothing: no browser is installed yet, or Firefox has
      * never been launched and so has no profile to write into. Say it, because
      * the module otherwise reports success having changed nothing. */
     if (moz == 0 && chrome == 0)
-        osr_warn("no browser profile or launcher found - middle-click autoscroll "
-                 "is not applied anywhere (install a browser, launch it once, "
-                 "then rerun this module)");
-    /* An already-running browser reads neither its launcher nor user.js again. */
+        osr_warn(
+            "no browser profile or launcher found - middle-click autoscroll "
+            "is not applied anywhere (install a browser, launch it once, "
+            "then rerun this module)");
+    /* An already-running browser reads neither its launcher nor user.js again.
+     */
     osr_warn("restart the browser for middle-click autoscroll to take effect");
     return 1;
 }

@@ -1,9 +1,9 @@
-# runit.map — logical service name -> the unit name runit uses. Rows only where
+# runit.map - logical service name -> the unit name runit uses. Rows only where
 # a name actually differs from the logical one (§8); unlisted names pass through
 # unchanged.
 #
 # Format:  <logical> = <real unit>
-#   The init is the FILE, not a qualifier on the row — the same split pkgmap
+#   The init is the FILE, not a qualifier on the row - the same split pkgmap
 #   uses for the package manager (§1a). A row here applies to runit only; a row
 #   that should apply to every init goes in any.map, which is read second.
 #

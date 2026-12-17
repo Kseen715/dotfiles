@@ -1,8 +1,9 @@
 #!/bin/sh
-# wallpaper.sh — set or query the wallpaper of the current theme (§6a).
+# wallpaper.sh - set or query the wallpaper of the current theme (§6a).
 #
 #   wallpaper.sh                 print the wallpaper in use
-#   wallpaper.sh --list          print the library (theme images + ~/Pictures/Wallpapers)
+#   wallpaper.sh --list          print the library (theme images +
+#                                ~/Pictures/Wallpapers)
 #   wallpaper.sh <path>          make <path> the wallpaper of the current theme
 #   wallpaper.sh --next          step to the next image in the library
 #

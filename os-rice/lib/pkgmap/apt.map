@@ -1,4 +1,4 @@
-# apt.map — logical name -> real Debian/Ubuntu package(s).
+# apt.map - logical name -> real Debian/Ubuntu package(s).
 # Only rows where the name actually differs from the logical name (§1); anything
 # not listed passes through unchanged.
 
@@ -179,7 +179,7 @@ nerd-fonts-symbols =
 # Soname-versioned Debian library packages (libpoppler-glib8, libjxl0.11, ...) are
 # never mapped to a versioned name: it changes every release and the thumbnailers
 # / pixbuf loaders pull the right one in as a dependency anyway. They still need a
-# row, because an unmapped name passes through and fails the whole apt-get batch —
+# row, because an unmapped name passes through and fails the whole apt-get batch -
 # see the empty-RHS block in the third pass below.
 
 # --- i3 desktop, second pass (name mapping only) ------------------------------
@@ -201,7 +201,7 @@ gvfs-afc = gvfs-backends
 # in Debian main (bullseye through trixie, jammy through resolute), so only the
 # two support packages need rows.
 #
-# There is no binary package called `dconf` on Debian — the source package splits
+# There is no binary package called `dconf` on Debian - the source package splits
 # into dconf-cli (the tool) and dconf-gsettings-backend (the settings backend the
 # module's `gsettings set` calls need in order to persist anything).
 dconf = dconf-cli dconf-gsettings-backend

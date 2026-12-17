@@ -18,9 +18,9 @@ A DRY, declarative, POSIX-portable installer for unix-like apps, configs and
 whole rices. One module written **once** installs across package managers; a
 rice is a plain list of what to install.
 
-**Read next:** [[os-rice/DESIGN|DESIGN]] (the rationale) ·
-[[PLAN_UNIVERSAL]] (the Windows/legacy C core) ·
-[[os-rice/modules/WINDOWS|the win- modules]] · [[archive-decisions]]
+**Read next:** [[os-rice/DESIGN|DESIGN]] (the rationale),
+[[PLAN_UNIVERSAL]] (the Windows/legacy C core),
+[[os-rice/modules/WINDOWS|the win- modules]], [[archive-decisions]]
 
 > [!success] The backbone is C
 > The port is finished. Every lib, every module, the runner and the test
@@ -157,6 +157,13 @@ The module also installs the Exchange quota bar add-on
 against its quota at the bottom of the folder pane. Usage comes from EWS. The
 limit comes from the LDAPS directory, because Exchange does not return it over
 EWS. Both use the logins already saved in Thunderbird.
+
+Where a profile has TbSync's Exchange ActiveSync provider, the module patches it
+to retry a rejected login once, 10 seconds later, before pausing the account.
+On-prem Exchange sometimes rejects a correct password once, and the stock
+add-on then keeps the account paused until you sign in again. An update of
+the add-on undoes the patch until the next run. If its code has changed,
+os-rice warns and leaves it as shipped.
 
 On a barebone box with no clone yet:
 

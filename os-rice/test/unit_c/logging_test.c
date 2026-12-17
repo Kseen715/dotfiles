@@ -55,20 +55,24 @@ int main(void) {
     osr_sb_env(&sb, "OSR_PKG", "xbps");
     osr_sb_stub_body(&sb, "xbps-query", "exit 1\n");
     osr_sb_stub_body(&sb, "xbps-install",
-        "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
-    osr_sb_stub_body(&sb, "sv", "printf 'sv %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
-    osr_sb_stub_body(&sb, "ln", "printf 'ln %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "sv",
+                     "printf 'sv %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+    osr_sb_stub_body(&sb, "ln",
+                     "printf 'ln %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
 
     /* ================================================================
      * 1. runit: the package and both readers
      * ================================================================ */
     run_on("runit");
-    osr_assert_log(&sb, "socklog-void",
+    osr_assert_log(
+        &sb, "socklog-void",
         "runit: the socklog package is installed -- Void runs no syslog daemon "
         "at all without it");
     osr_assert_log(&sb, "socklog-unix",
-        "runit: the /dev/log reader is enabled");
-    osr_assert_log(&sb, "nanoklogd",
+                   "runit: the /dev/log reader is enabled");
+    osr_assert_log(
+        &sb, "nanoklogd",
         "runit: and the KERNEL ring reader -- the one that carries the GPU and "
         "ACPI lines a crash investigation needs");
 
@@ -79,24 +83,29 @@ int main(void) {
     osr_sb_env(&sb, "OSR_ID_LIKE", "debian");
     osr_sb_env(&sb, "OSR_PKG", "apt");
     osr_sb_stub_body(&sb, "systemctl",
-        "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
+                     "printf 'systemctl %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
     run_on("systemd");
-    osr_assert_log(&sb, "/var/log/journal",
+    osr_assert_log(
+        &sb, "/var/log/journal",
         "systemd: the journal directory is created -- its existence IS the "
         "switch from volatile to persistent");
-    osr_assert_log(&sb, "journald.conf.d",
+    osr_assert_log(
+        &sb, "journald.conf.d",
         "systemd: and the intent is written down, so the directory does not "
         "look accidental to the next reader");
-    osr_refute_log(&sb, "socklog",
+    osr_refute_log(
+        &sb, "socklog",
         "systemd: no second syslog daemon is installed next to journald");
 
     /* ================================================================
      * 3. Any other init: say what was not done
      * ================================================================ */
     run_on("openrc");
-    osr_assert_log_empty(&sb,
+    osr_assert_log_empty(
+        &sb,
         "openrc: nothing is installed over the syslog daemon the init ships");
-    osr_assert_true(strstr(osr_sb_capture_both(&sb), "openrc") != NULL,
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "openrc") != NULL,
         "openrc: and the skip names the init, rather than passing silently");
 
     hs_free(&p);

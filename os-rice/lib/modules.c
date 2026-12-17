@@ -47,7 +47,7 @@
 typedef struct {
     const char *name;
     const char *session;
-    int themable;              /* does it read the resolved theme at all? */
+    int themable; /* does it read the resolved theme at all? */
     int (*run)(void);
 } ModuleRow;
 
@@ -67,158 +67,158 @@ typedef struct {
  * not exist. Keep each list alphabetical: it is also the listing order.
  *
  * Rows appearing in both lists are the modules both systems have. */
-#define OSR_MODULES_WIN(X) \
-    X("fastfetch",   fastfetch,   "windows", 1) \
-    X("oh-my-posh",  oh_my_posh,  "windows", 1) \
-    X("osrvv",       osrvv,       "windows", 0) \
-    X("pwsh",        pwsh,        "windows", 0) \
-    X("starship",    starship,    "windows", 1) \
-    X("wezterm",     wezterm,     "windows", 1) \
+#define OSR_MODULES_WIN(X)                      \
+    X("fastfetch", fastfetch, "windows", 1)     \
+    X("oh-my-posh", oh_my_posh, "windows", 1)   \
+    X("osrvv", osrvv, "windows", 0)             \
+    X("pwsh", pwsh, "windows", 0)               \
+    X("starship", starship, "windows", 1)       \
+    X("wezterm", wezterm, "windows", 1)         \
     X("win-debloat", win_debloat, "windows", 0) \
-    X("win-tweaks",  win_tweaks,  "windows", 0) \
-    X("win-update",  win_update,  "windows", 0) \
+    X("win-tweaks", win_tweaks, "windows", 0)   \
+    X("win-update", win_update, "windows", 0)   \
     X("win-winutil", win_winutil, "windows", 0)
 
-#define OSR_MODULES_POSIX(X) \
-    X("alacritty",       alacritty,       "x11+wayland", 1) \
-    X("amacc",           amacc,           "x11+wayland", 0) \
-    X("amnezia-vpn",     amnezia_vpn,     "x11+wayland", 0) \
-    X("arandr",          arandr,          "x11",         0) \
-    X("archives",        archives,        "x11+wayland", 0) \
-    X("arocc",           arocc,           "x11+wayland", 0) \
-    X("audio",           audio,           "x11+wayland", 0) \
-    X("autoscroll",      autoscroll,      "x11+wayland", 0) \
-    X("avahi",           avahi,           "x11+wayland", 0) \
-    X("benchmark",       benchmark,       "x11+wayland", 0) \
-    X("blueman",         blueman,         "x11+wayland", 0) \
-    X("brightnessctl",   brightnessctl,   "x11+wayland", 0) \
-    X("btop",            btop,            "x11+wayland", 1) \
-    X("celluloid",       celluloid,       "x11+wayland", 0) \
-    X("cliphist",        cliphist,        "wayland",     1) \
-    X("codecs",          codecs,          "x11+wayland", 0) \
-    X("copyq",           copyq,           "x11",         1) \
-    X("cproc",           cproc,           "x11+wayland", 0) \
-    X("cpu-microcodes",  cpu_microcodes,  "x11+wayland", 0) \
-    X("cuik",            cuik,            "x11+wayland", 0) \
-    X("curseforge",      curseforge,      "x11+wayland", 0) \
-    X("datagrip",        datagrip,        "x11+wayland", 0) \
-    X("discord",         discord,         "x11+wayland", 0) \
-    X("disks",           disks,           "x11+wayland", 0) \
-    X("dkms",            dkms,            "x11+wayland", 0) \
-    X("dnscrypt",        dnscrypt,        "x11+wayland", 0) \
-    X("docker",          docker,          "x11+wayland", 0) \
-    X("dunst",           dunst,           "x11+wayland", 1) \
-    X("easyeffects",     easyeffects,     "x11+wayland", 0) \
-    X("evolution",       evolution,       "x11+wayland", 1) \
-    X("fans",            fans,            "x11+wayland", 0) \
-    X("fastfetch",       fastfetch,       "x11+wayland", 1) \
-    X("fcitx5",          fcitx5,          "x11+wayland", 1) \
-    X("feh",             feh,             "x11",         0) \
-    X("firefox",         firefox,         "x11+wayland", 1) \
-    X("flameshot",       flameshot,       "x11",         0) \
-    X("flatpak",         flatpak,         "x11+wayland", 0) \
-    X("foot",            foot,            "wayland",     1) \
-    X("fuzzel",          fuzzel,          "wayland",     1) \
-    X("gh",              gh,              "x11+wayland", 0) \
-    X("ghostty",         ghostty,         "x11+wayland", 1) \
-    X("git-base",        git_base,        "x11+wayland", 0) \
-    X("gnome-focus",     gnome_focus,     "wayland",     0) \
-    X("gnome-layout",    gnome_layout,    "x11+wayland", 0) \
-    X("gnome-overview",  gnome_overview,  "x11+wayland", 0) \
-    X("gnome-panel",     gnome_panel,     "x11+wayland", 1) \
-    X("go",              go,              "x11+wayland", 0) \
-    X("gpaste",          gpaste,          "x11+wayland", 0) \
-    X("gpu-drivers",     gpu_drivers,     "x11+wayland", 0) \
-    X("gtklock",         gtklock,         "wayland",     1) \
-    X("gvfs",            gvfs,            "x11+wayland", 0) \
-    X("helpers",         helpers,         "x11+wayland", 0) \
-    X("helvum",          helvum,          "x11+wayland", 0) \
-    X("htop",            htop,            "x11+wayland", 0) \
-    X("hyprcursor",      hyprcursor,      "wayland",     0) \
-    X("hypridle",        hypridle,        "wayland",     1) \
-    X("hyprland",        hyprland,        "wayland",     1) \
-    X("hyprlock",        hyprlock,        "wayland",     1) \
-    X("hyprpaper",       hyprpaper,       "wayland",     1) \
-    X("hyprpicker",      hyprpicker,      "wayland",     0) \
-    X("i3",              i3,              "x11",         1) \
-    X("i3lock",          i3lock,          "x11",         1) \
-    X("input",           input,           "x11",         0) \
-    X("inxi",            inxi,            "x11+wayland", 0) \
-    X("kate",            kate,            "x11+wayland", 1) \
-    X("kdeconnect",      kdeconnect,      "x11+wayland", 0) \
-    X("keyring",         keyring,         "x11+wayland", 0) \
-    X("lacc",            lacc,            "x11+wayland", 0) \
-    X("lcc",             lcc,             "x11+wayland", 0) \
-    X("lightdm",         lightdm,         "x11",         1) \
-    X("logging",         logging,         "x11+wayland", 0) \
-    X("loupe",           loupe,           "x11+wayland", 0) \
-    X("luminance",       luminance,       "wayland",     0) \
-    X("mako",            mako,            "wayland",     1) \
-    X("micro",           micro,           "x11+wayland", 1) \
-    X("mirrors",         mirrors,         "x11+wayland", 0) \
-    X("nautilus",        nautilus,        "x11+wayland", 0) \
-    X("ncdu",            ncdu,            "x11+wayland", 0) \
-    X("networkmanager",  networkmanager,  "x11+wayland", 0) \
-    X("nwg-displays",    nwg_displays,    "wayland",     0) \
-    X("obs-studio",      obs_studio,      "x11+wayland", 0) \
-    X("onlyoffice",      onlyoffice,      "x11+wayland", 0) \
-    X("openssh",         openssh,         "x11+wayland", 0) \
-    X("osrvv",           osrvv,           "x11+wayland", 0) \
+#define OSR_MODULES_POSIX(X)                                \
+    X("alacritty", alacritty, "x11+wayland", 1)             \
+    X("amacc", amacc, "x11+wayland", 0)                     \
+    X("amnezia-vpn", amnezia_vpn, "x11+wayland", 0)         \
+    X("arandr", arandr, "x11", 0)                           \
+    X("archives", archives, "x11+wayland", 0)               \
+    X("arocc", arocc, "x11+wayland", 0)                     \
+    X("audio", audio, "x11+wayland", 0)                     \
+    X("autoscroll", autoscroll, "x11+wayland", 0)           \
+    X("avahi", avahi, "x11+wayland", 0)                     \
+    X("benchmark", benchmark, "x11+wayland", 0)             \
+    X("blueman", blueman, "x11+wayland", 0)                 \
+    X("brightnessctl", brightnessctl, "x11+wayland", 0)     \
+    X("btop", btop, "x11+wayland", 1)                       \
+    X("celluloid", celluloid, "x11+wayland", 0)             \
+    X("cliphist", cliphist, "wayland", 1)                   \
+    X("codecs", codecs, "x11+wayland", 0)                   \
+    X("copyq", copyq, "x11", 1)                             \
+    X("cproc", cproc, "x11+wayland", 0)                     \
+    X("cpu-microcodes", cpu_microcodes, "x11+wayland", 0)   \
+    X("cuik", cuik, "x11+wayland", 0)                       \
+    X("curseforge", curseforge, "x11+wayland", 0)           \
+    X("datagrip", datagrip, "x11+wayland", 0)               \
+    X("discord", discord, "x11+wayland", 0)                 \
+    X("disks", disks, "x11+wayland", 0)                     \
+    X("dkms", dkms, "x11+wayland", 0)                       \
+    X("dnscrypt", dnscrypt, "x11+wayland", 0)               \
+    X("docker", docker, "x11+wayland", 0)                   \
+    X("dunst", dunst, "x11+wayland", 1)                     \
+    X("easyeffects", easyeffects, "x11+wayland", 0)         \
+    X("evolution", evolution, "x11+wayland", 1)             \
+    X("fans", fans, "x11+wayland", 0)                       \
+    X("fastfetch", fastfetch, "x11+wayland", 1)             \
+    X("fcitx5", fcitx5, "x11+wayland", 1)                   \
+    X("feh", feh, "x11", 0)                                 \
+    X("firefox", firefox, "x11+wayland", 1)                 \
+    X("flameshot", flameshot, "x11", 0)                     \
+    X("flatpak", flatpak, "x11+wayland", 0)                 \
+    X("foot", foot, "wayland", 1)                           \
+    X("fuzzel", fuzzel, "wayland", 1)                       \
+    X("gh", gh, "x11+wayland", 0)                           \
+    X("ghostty", ghostty, "x11+wayland", 1)                 \
+    X("git-base", git_base, "x11+wayland", 0)               \
+    X("gnome-focus", gnome_focus, "wayland", 0)             \
+    X("gnome-layout", gnome_layout, "x11+wayland", 0)       \
+    X("gnome-overview", gnome_overview, "x11+wayland", 0)   \
+    X("gnome-panel", gnome_panel, "x11+wayland", 1)         \
+    X("go", go, "x11+wayland", 0)                           \
+    X("gpaste", gpaste, "x11+wayland", 0)                   \
+    X("gpu-drivers", gpu_drivers, "x11+wayland", 0)         \
+    X("gtklock", gtklock, "wayland", 1)                     \
+    X("gvfs", gvfs, "x11+wayland", 0)                       \
+    X("helpers", helpers, "x11+wayland", 0)                 \
+    X("helvum", helvum, "x11+wayland", 0)                   \
+    X("htop", htop, "x11+wayland", 0)                       \
+    X("hyprcursor", hyprcursor, "wayland", 0)               \
+    X("hypridle", hypridle, "wayland", 1)                   \
+    X("hyprland", hyprland, "wayland", 1)                   \
+    X("hyprlock", hyprlock, "wayland", 1)                   \
+    X("hyprpaper", hyprpaper, "wayland", 1)                 \
+    X("hyprpicker", hyprpicker, "wayland", 0)               \
+    X("i3", i3, "x11", 1)                                   \
+    X("i3lock", i3lock, "x11", 1)                           \
+    X("input", input, "x11", 0)                             \
+    X("inxi", inxi, "x11+wayland", 0)                       \
+    X("kate", kate, "x11+wayland", 1)                       \
+    X("kdeconnect", kdeconnect, "x11+wayland", 0)           \
+    X("keyring", keyring, "x11+wayland", 0)                 \
+    X("lacc", lacc, "x11+wayland", 0)                       \
+    X("lcc", lcc, "x11+wayland", 0)                         \
+    X("lightdm", lightdm, "x11", 1)                         \
+    X("logging", logging, "x11+wayland", 0)                 \
+    X("loupe", loupe, "x11+wayland", 0)                     \
+    X("luminance", luminance, "wayland", 0)                 \
+    X("mako", mako, "wayland", 1)                           \
+    X("micro", micro, "x11+wayland", 1)                     \
+    X("mirrors", mirrors, "x11+wayland", 0)                 \
+    X("nautilus", nautilus, "x11+wayland", 0)               \
+    X("ncdu", ncdu, "x11+wayland", 0)                       \
+    X("networkmanager", networkmanager, "x11+wayland", 0)   \
+    X("nwg-displays", nwg_displays, "wayland", 0)           \
+    X("obs-studio", obs_studio, "x11+wayland", 0)           \
+    X("onlyoffice", onlyoffice, "x11+wayland", 0)           \
+    X("openssh", openssh, "x11+wayland", 0)                 \
+    X("osrvv", osrvv, "x11+wayland", 0)                     \
     X("pacman-multilib", pacman_multilib, "x11+wayland", 0) \
-    X("paru",            paru,            "x11+wayland", 0) \
-    X("picom",           picom,           "x11",         1) \
-    X("pipewire",        pipewire,        "x11+wayland", 0) \
-    X("plasma",          plasma,          "x11+wayland", 0) \
-    X("polkit-agent",    polkit_agent,    "x11+wayland", 0) \
-    X("polybar",         polybar,         "x11",         1) \
-    X("power",           power,           "x11+wayland", 0) \
-    X("printer",         printer,         "x11+wayland", 0) \
-    X("proteus",         proteus,         "x11+wayland", 0) \
-    X("pulseaudio",      pulseaudio,      "x11+wayland", 0) \
-    X("qbittorrent",     qbittorrent,     "x11+wayland", 0) \
-    X("qpwgraph",        qpwgraph,        "x11+wayland", 0) \
-    X("redshift",        redshift,        "x11",         0) \
-    X("rofi",            rofi,            "x11+wayland", 1) \
-    X("rust",            rust,            "x11+wayland", 0) \
-    X("sddm",            sddm,            "x11+wayland", 1) \
-    X("serie",           serie,           "x11+wayland", 1) \
-    X("shecc",           shecc,           "x11+wayland", 0) \
-    X("smallerc",        smallerc,        "x11+wayland", 0) \
-    X("sqldeveloper",    sqldeveloper,    "x11+wayland", 0) \
-    X("starship",        starship,        "x11+wayland", 1) \
-    X("steam",           steam,           "x11+wayland", 0) \
-    X("swap",            swap,            "x11+wayland", 0) \
-    X("swaylock",        swaylock,        "wayland",     1) \
-    X("tcc",             tcc,             "x11+wayland", 0) \
-    X("telegram",        telegram,        "x11+wayland", 1) \
-    X("theming",         theming,         "x11",         1) \
-    X("thumbnails",      thumbnails,      "x11+wayland", 0) \
-    X("thunar",          thunar,          "x11+wayland", 0) \
-    X("thunderbird",     thunderbird,     "x11+wayland", 1) \
-    X("ufw",             ufw,             "x11+wayland", 0) \
-    X("viewers",         viewers,         "x11+wayland", 1) \
-    X("vlc",             vlc,             "x11+wayland", 1) \
-    X("vmware-init",     vmware_init,     "x11",         0) \
-    X("vscode",          vscode,          "x11+wayland", 0) \
+    X("paru", paru, "x11+wayland", 0)                       \
+    X("picom", picom, "x11", 1)                             \
+    X("pipewire", pipewire, "x11+wayland", 0)               \
+    X("plasma", plasma, "x11+wayland", 0)                   \
+    X("polkit-agent", polkit_agent, "x11+wayland", 0)       \
+    X("polybar", polybar, "x11", 1)                         \
+    X("power", power, "x11+wayland", 0)                     \
+    X("printer", printer, "x11+wayland", 0)                 \
+    X("proteus", proteus, "x11+wayland", 0)                 \
+    X("pulseaudio", pulseaudio, "x11+wayland", 0)           \
+    X("qbittorrent", qbittorrent, "x11+wayland", 0)         \
+    X("qpwgraph", qpwgraph, "x11+wayland", 0)               \
+    X("redshift", redshift, "x11", 0)                       \
+    X("rofi", rofi, "x11+wayland", 1)                       \
+    X("rust", rust, "x11+wayland", 0)                       \
+    X("sddm", sddm, "x11+wayland", 1)                       \
+    X("serie", serie, "x11+wayland", 1)                     \
+    X("shecc", shecc, "x11+wayland", 0)                     \
+    X("smallerc", smallerc, "x11+wayland", 0)               \
+    X("sqldeveloper", sqldeveloper, "x11+wayland", 0)       \
+    X("starship", starship, "x11+wayland", 1)               \
+    X("steam", steam, "x11+wayland", 0)                     \
+    X("swap", swap, "x11+wayland", 0)                       \
+    X("swaylock", swaylock, "wayland", 1)                   \
+    X("tcc", tcc, "x11+wayland", 0)                         \
+    X("telegram", telegram, "x11+wayland", 1)               \
+    X("theming", theming, "x11", 1)                         \
+    X("thumbnails", thumbnails, "x11+wayland", 0)           \
+    X("thunar", thunar, "x11+wayland", 0)                   \
+    X("thunderbird", thunderbird, "x11+wayland", 1)         \
+    X("ufw", ufw, "x11+wayland", 0)                         \
+    X("viewers", viewers, "x11+wayland", 1)                 \
+    X("vlc", vlc, "x11+wayland", 1)                         \
+    X("vmware-init", vmware_init, "x11", 0)                 \
+    X("vscode", vscode, "x11+wayland", 0)                   \
     X("vscode-insiders", vscode_insiders, "x11+wayland", 0) \
-    X("waybar",          waybar,          "wayland",     1) \
-    X("waydroid",        waydroid,        "wayland",     0) \
-    X("wayland",         wayland,         "wayland",     0) \
-    X("waylock",         waylock,         "wayland",     1) \
-    X("weston-rdp",      weston_rdp,      "wayland",     0) \
-    X("wezterm",         wezterm,         "x11+wayland", 1) \
-    X("wleave",          wleave,          "wayland",     1) \
-    X("wlogout",         wlogout,         "wayland",     1) \
-    X("wofi",            wofi,            "wayland",     1) \
-    X("xcc",             xcc,             "x11+wayland", 0) \
-    X("xdg",             xdg,             "x11+wayland", 0) \
-    X("xorg",            xorg,            "x11",         1) \
-    X("yandex-browser",  yandex_browser,  "x11+wayland", 0) \
-    X("yazi",            yazi,            "x11+wayland", 1) \
-    X("zen-browser",     zen_browser,     "x11+wayland", 1) \
-    X("zig",             zig,             "x11+wayland", 0) \
-    X("zip",             zip,             "x11+wayland", 0) \
-    X("zsh",             zsh,             "x11+wayland", 1)
+    X("waybar", waybar, "wayland", 1)                       \
+    X("waydroid", waydroid, "wayland", 0)                   \
+    X("wayland", wayland, "wayland", 0)                     \
+    X("waylock", waylock, "wayland", 1)                     \
+    X("weston-rdp", weston_rdp, "wayland", 0)               \
+    X("wezterm", wezterm, "x11+wayland", 1)                 \
+    X("wleave", wleave, "wayland", 1)                       \
+    X("wlogout", wlogout, "wayland", 1)                     \
+    X("wofi", wofi, "wayland", 1)                           \
+    X("xcc", xcc, "x11+wayland", 0)                         \
+    X("xdg", xdg, "x11+wayland", 0)                         \
+    X("xorg", xorg, "x11", 1)                               \
+    X("yandex-browser", yandex_browser, "x11+wayland", 0)   \
+    X("yazi", yazi, "x11+wayland", 1)                       \
+    X("zen-browser", zen_browser, "x11+wayland", 1)         \
+    X("zig", zig, "x11+wayland", 0)                         \
+    X("zip", zip, "x11+wayland", 0)                         \
+    X("zsh", zsh, "x11+wayland", 1)
 
 #ifdef _WIN32
 #define OSR_MODULES(X) OSR_MODULES_WIN(X)
@@ -231,7 +231,8 @@ OSR_MODULES(X)
 #undef X
 
 static const ModuleRow modules[] = {
-#define X(name, fn, session, themable) { name, session, themable, MODULE_RUN(osrm_##fn) },
+#define X(name, fn, session, themable) \
+    { name, session, themable, MODULE_RUN(osrm_##fn) },
     OSR_MODULES(X)
 #undef X
 };
@@ -317,7 +318,8 @@ int osr_module_themable(const char *name) {
     if (m != NULL) return m->themable;
 
     str_init(&path);
-    str_addzz(&path, env_str("OSR_ROOT", "."), "/modules/", name, ".sh", (const char *)NULL);
+    str_addzz(&path, env_str("OSR_ROOT", "."), "/modules/", name, ".sh",
+              (const char *)NULL);
     buf = slurp(str_text(&path), &len);
     str_free(&path);
     if (buf == NULL) return 0;
@@ -329,7 +331,10 @@ int osr_module_themable(const char *name) {
         if (line.len > 11 && memcmp(line.start, "# themable:", 11) == 0) {
             const char *v = line.start + 11;
             size_t n = line.len - 11;
-            while (n > 0 && is_space(*v)) { v++; n--; }
+            while (n > 0 && is_space(*v)) {
+                v++;
+                n--;
+            }
             themable = (n >= 3 && memcmp(v, "yes", 3) == 0);
             break;
         }
@@ -360,10 +365,13 @@ static int usage(void) {
     fputs("  list              every module this tier implements\n", stderr);
     fputs("  has <name>        exit 0 when it does implement <name>\n", stderr);
     fputs("  session <name>    its `# session:` marker\n", stderr);
-    fputs("  themable <name>   exit 0 when it consumes the resolved theme\n", stderr);
+    fputs("  themable <name>   exit 0 when it consumes the resolved theme\n",
+          stderr);
     fputs("  run <name>        install it\n", stderr);
-    fputs("  run --theme-only <name>  only its theme layer, no installs\n", stderr);
-    fputs("  pkgmap <name>     what lib/pkgmap resolves that name to\n", stderr);
+    fputs("  run --theme-only <name>  only its theme layer, no installs\n",
+          stderr);
+    fputs("  pkgmap <name>     what lib/pkgmap resolves that name to\n",
+          stderr);
     return 2;
 }
 

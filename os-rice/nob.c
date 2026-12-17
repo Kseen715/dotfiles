@@ -70,19 +70,19 @@
  * which is exactly when nob.h (a C99 header) cannot be used. NOB89 forces
  * the fallback regardless. */
 #if defined(NOB89) || !defined(__STDC_VERSION__) || (__STDC_VERSION__ < 199901L)
-#  define NOB89_IMPLEMENTATION
-#  include "nob89.h"
+#define NOB89_IMPLEMENTATION
+#include "nob89.h"
 #else
-#  define NOB_IMPLEMENTATION
-#  include "nob.h"
+#define NOB_IMPLEMENTATION
+#include "nob.h"
 #endif
 
 #include <ctype.h>
 #include <stdarg.h>
 #include <string.h>
 #ifndef _WIN32
-#include <sys/time.h>   /* gettimeofday, for `nob -t`; see now_secs() */
-#include <sys/ioctl.h>  /* TIOCGWINSZ, for the test readout; see term_cols() */
+#include <sys/time.h>  /* gettimeofday, for `nob -t`; see now_secs() */
+#include <sys/ioctl.h> /* TIOCGWINSZ, for the test readout; see term_cols() */
 #endif
 
 /* HOST_EXE -- the executable suffix of the machine nob itself runs on. It
@@ -102,8 +102,8 @@
  * install.c/wallpaper.c know about this layout too -- being one level down
  * from the os-rice root is exactly why they resolve rices/themes/modules
  * from their exe's *parent* directory (see install.c's main). */
-#define BUILD_DIR "build"
-#define OBJ_DIR BUILD_DIR "/obj"
+#define BUILD_DIR    "build"
+#define OBJ_DIR      BUILD_DIR "/obj"
 #define TEST_BIN_DIR BUILD_DIR "/test"
 
 /* The vendored TLS stack and the trust store it needs, both of which exist
@@ -160,9 +160,7 @@ static char timed_bin[512];
  * units here. nob.h has nob_nanos_since_unspecified_epoch(), but nob89.h
  * (the C89 backend) does not, and this file has to build against both. */
 #ifdef _WIN32
-static double now_secs(void) {
-    return (double)GetTickCount() / 1000.0;
-}
+static double now_secs(void) { return (double)GetTickCount() / 1000.0; }
 #else
 static double now_secs(void) {
     struct timeval tv;
@@ -188,7 +186,10 @@ static long file_size(const char *path) {
     long n;
     FILE *f = fopen(path, "rb");
     if (f == NULL) return -1;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return -1;
+    }
     n = ftell(f);
     fclose(f);
     return n;
@@ -202,9 +203,14 @@ static void human_size(char *buf, long bytes) {
     static const char units[] = "BKMG";
     double v = (double)bytes;
     int u = 0;
-    while (v >= 1024.0 && units[u + 1] != '\0') { v /= 1024.0; u++; }
-    if (u == 0) sprintf(buf, "%ldB", bytes);
-    else sprintf(buf, "%.1f%c", v, units[u]);
+    while (v >= 1024.0 && units[u + 1] != '\0') {
+        v /= 1024.0;
+        u++;
+    }
+    if (u == 0)
+        sprintf(buf, "%ldB", bytes);
+    else
+        sprintf(buf, "%.1f%c", v, units[u]);
 }
 
 static void report_timed_total(void) {
@@ -233,9 +239,9 @@ static bool run_timed(Nob_Cmd *cmd, const char *what) {
         size_t len = what != NULL ? strlen(what) : 0;
         timed_total += secs;
         /* remember the program, not the object it was made of */
-        if (ok && len >= 2 && len < sizeof(timed_bin) &&
-            strcmp(what + len - 2, ".o") != 0 &&
-            (len < 4 || strcmp(what + len - 4, ".obj") != 0)) {
+        if (ok && len >= 2 && len < sizeof(timed_bin)
+            && strcmp(what + len - 2, ".o") != 0
+            && (len < 4 || strcmp(what + len - 4, ".obj") != 0)) {
             strcpy(timed_bin, what);
         }
         if (pending_echo[0] != '\0') {
@@ -528,19 +534,17 @@ static const char *tls_srcs[] = {
 #define TLS_SRCS_COUNT (sizeof(tls_srcs) / sizeof(tls_srcs[0]))
 
 static const char *win_srcs[] = {
-    "modules/oh-my-posh.c",
-    "modules/pwsh.c",
-    "modules/win-debloat.c",
-    "modules/win-tweaks.c",
-    "modules/win-update.c",
+    "modules/oh-my-posh.c", "modules/pwsh.c",       "modules/win-debloat.c",
+    "modules/win-tweaks.c", "modules/win-update.c",
 };
 #define WIN_SRCS_COUNT (sizeof(win_srcs) / sizeof(win_srcs[0]))
 
 /* MAX_HOST_SRCS -- the bound for a stack array holding what target_srcs()
  * hands back. The pick is a runtime one (see target_windows), so the array
  * has to fit either list, plus the TLS units either may carry. */
-#define MAX_HOST_SRCS ((POSIX_SRCS_COUNT > WIN_SRCS_COUNT ? POSIX_SRCS_COUNT : WIN_SRCS_COUNT) \
-                       + TLS_SRCS_COUNT)
+#define MAX_HOST_SRCS                                                        \
+    ((POSIX_SRCS_COUNT > WIN_SRCS_COUNT ? POSIX_SRCS_COUNT : WIN_SRCS_COUNT) \
+     + TLS_SRCS_COUNT)
 
 /* The runtime host (D-4a) compiles every unit EXCEPT the modules, plus
  * lib/module_runtime.c, and loads a module's object on demand instead. So the
@@ -553,7 +557,7 @@ static const char *win_srcs[] = {
  * link error naming whatever osr.c dispatches to it. */
 #define CORE_NO_MODULES_COUNT  (CORE_SRCS_COUNT - 3)
 #define POSIX_NO_MODULES_COUNT (POSIX_SRCS_COUNT - 119)
-#define POSIX_RUNTIME_SRC "lib/module_runtime.c"
+#define POSIX_RUNTIME_SRC      "lib/module_runtime.c"
 
 /* test_names -- tests that LINK against the built objects, and so run on
  * whichever host builds. Everything here is a pure unit reached through a
@@ -566,14 +570,18 @@ static const char *win_srcs[] = {
  * linking them against the object built from the same source would define it
  * twice. */
 static const char *test_names[] = {
-    "net_parse_test", "artifact_test", "tls_url_test", "archive_test",
+    "net_parse_test",
+    "artifact_test",
+    "tls_url_test",
+    "archive_test",
 };
 #define TEST_COUNT (sizeof(test_names) / sizeof(test_names[0]))
 
 static const char *unity_test_names[] = {
     "wintweak_test",
 };
-#define UNITY_TEST_COUNT (sizeof(unity_test_names) / sizeof(unity_test_names[0]))
+#define UNITY_TEST_COUNT \
+    (sizeof(unity_test_names) / sizeof(unity_test_names[0]))
 
 /* posix_test_names -- tests of the POSIX-only units, which cannot be linked
  * the way the ones above are.
@@ -591,9 +599,17 @@ static const char *posix_test_names[] = {
      * box -- which is why they belong here rather than with the tests that
      * link the lib objects: a black-box test of what a unit must do should
      * not break when the unit is renamed or split. */
-    "service_test", "preflight_test", "apply_test", "pkg_test", "nerdfont_test", "net_test", "git_test", "reload_test", "migrate_test", "zsh_test", "gnome_test", "gnome_modules_test", "logging_test", "detect_test", "gpu_drivers_test", "audio_test", "swap_test", "fans_test", "log_test", "ui_test", "state_test", "testrun_test", "user_test", "theme_test", "theme_layers_test", "wallpaper_test", "config_test", "terminals_test", "build_test", "apps_test", "desktop_test", "weston_rdp_test", "install_test", "modules_test", "yaml_test", "update_test"
+    "service_test", "preflight_test", "apply_test", "pkg_test", "nerdfont_test",
+    "net_test", "git_test", "reload_test", "migrate_test", "zsh_test",
+    "gnome_test", "gnome_modules_test", "logging_test", "detect_test",
+    "gpu_drivers_test", "audio_test", "swap_test", "fans_test", "log_test",
+    "ui_test", "state_test", "testrun_test", "user_test", "theme_test",
+    "theme_layers_test", "wallpaper_test", "config_test", "terminals_test",
+    "build_test", "apps_test", "desktop_test", "weston_rdp_test",
+    "install_test", "modules_test", "yaml_test", "update_test"
 };
-#define POSIX_TEST_COUNT (sizeof(posix_test_names) / sizeof(posix_test_names[0]))
+#define POSIX_TEST_COUNT \
+    (sizeof(posix_test_names) / sizeof(posix_test_names[0]))
 
 /* --- picking the compiler --------------------------------------------
  *
@@ -632,11 +648,12 @@ static const char *posix_test_names[] = {
  * host where none of the names ahead of it resolve -- an MSVC-only Windows
  * box, say: whatever compiled nob demonstrably exists here, so it is the
  * one candidate that cannot leave us with nothing. */
-static const char *cc_ladder[] = {"tcc", "clang", "gcc", "zig cc", "cc", DEFAULT_CC};
+static const char *cc_ladder[] = { "tcc",    "clang", "gcc",
+                                   "zig cc", "cc",    DEFAULT_CC };
 #define CC_LADDER_COUNT (sizeof(cc_ladder) / sizeof(cc_ladder[0]))
 
-#define CC_DETECTED BUILD_DIR "/cc.detected"
-#define CC_STAMP BUILD_DIR "/cc.stamp"
+#define CC_DETECTED  BUILD_DIR "/cc.detected"
+#define CC_STAMP     BUILD_DIR "/cc.stamp"
 #define CC_PROBE_SRC BUILD_DIR "/cc_probe.c"
 #define CC_PROBE_OBJ BUILD_DIR "/cc_probe.o"
 #define CC_PROBE_BIN BUILD_DIR "/cc_probe" HOST_EXE
@@ -696,20 +713,21 @@ static bool cc_probe(const char *candidate) {
     const char *words[CC_MAX_WORDS];
     size_t n = split_words(candidate, words, CC_MAX_WORDS);
     Nob_Log_Level saved = nob_minimal_log_level;
-    Nob_Cmd cmd = {0};
+    Nob_Cmd cmd = { 0 };
     bool ok;
     size_t i;
     if (n == 0) return false;
     for (i = 0; i < n; i++) nob_cmd_append(&cmd, words[i]);
     if (is_msvc_name(words[0])) {
-        cmd_append_args(&cmd, "/nologo", CC_PROBE_SRC, "/Fo" CC_PROBE_OBJ, "/Fe" CC_PROBE_BIN, NULL);
+        cmd_append_args(&cmd, "/nologo", CC_PROBE_SRC, "/Fo" CC_PROBE_OBJ,
+                        "/Fe" CC_PROBE_BIN, NULL);
     } else {
         cmd_append_args(&cmd, CC_PROBE_SRC, "-o", CC_PROBE_BIN, NULL);
     }
     /* the "CMD: ..." line for a candidate we are only trying out is noise */
     nob_minimal_log_level = NOB_WARNING;
     {
-        Nob_Cmd_Opt opt = {0};
+        Nob_Cmd_Opt opt = { 0 };
         opt.stdout_path = DEV_NULL;
         opt.stderr_path = DEV_NULL;
         ok = nob_cmd_run_opt(&cmd, opt);
@@ -734,11 +752,13 @@ static void cc_probe_cleanup(void) {
 /* cc_detect -- the cached ladder walk. Returns a string that lives for the
  * rest of the run. */
 static const char *cc_detect(void) {
-    Nob_String_Builder sb = {0};
+    Nob_String_Builder sb = { 0 };
     size_t i;
 
-    if (nob_file_exists(CC_DETECTED) > 0 && nob_read_entire_file(CC_DETECTED, &sb) && sb.count > 0) {
-        while (sb.count > 0 && (unsigned char)sb.items[sb.count - 1] <= ' ') sb.count--;
+    if (nob_file_exists(CC_DETECTED) > 0
+        && nob_read_entire_file(CC_DETECTED, &sb) && sb.count > 0) {
+        while (sb.count > 0 && (unsigned char)sb.items[sb.count - 1] <= ' ')
+            sb.count--;
         nob_sb_append_null(&sb);
         if (sb.count > 1) return sb.items; /* leaked on purpose, as above */
     }
@@ -747,16 +767,22 @@ static const char *cc_detect(void) {
     /* the probe writes a source file and a binary, so it needs build/ --
      * which on a first-ever run does not exist yet. */
     if (!mkdir_if_needed(BUILD_DIR)) return DEFAULT_CC;
-    if (!nob_write_entire_file(CC_PROBE_SRC, "int main(void) { return 0; }\n", 29)) return DEFAULT_CC;
+    if (!nob_write_entire_file(CC_PROBE_SRC, "int main(void) { return 0; }\n",
+                               29))
+        return DEFAULT_CC;
 
     for (i = 0; i < CC_LADDER_COUNT; i++) {
         if (!cc_probe(cc_ladder[i])) continue;
         cc_probe_cleanup();
-        nob_log(NOB_INFO, "compiler: %s (set $CC to override, `nob clean` to re-detect)", cc_ladder[i]);
+        nob_log(NOB_INFO,
+                "compiler: %s (set $CC to override, `nob clean` to re-detect)",
+                cc_ladder[i]);
         return cc_ladder[i];
     }
     cc_probe_cleanup();
-    nob_log(NOB_WARNING, "no compiler on the preferred list works here; trying %s anyway", DEFAULT_CC);
+    nob_log(NOB_WARNING,
+            "no compiler on the preferred list works here; trying %s anyway",
+            DEFAULT_CC);
     return DEFAULT_CC;
 }
 
@@ -828,7 +854,8 @@ static bool target_windows(void) {
     if (env != NULL && *env != '\0') return strcmp(env, "windows") == 0;
     if (is_msvc()) return true;
     prog = cc_prog();
-    if (strstr(prog, "mingw") != NULL || strstr(prog, "cygwin") != NULL) return true;
+    if (strstr(prog, "mingw") != NULL || strstr(prog, "cygwin") != NULL)
+        return true;
 #ifdef _WIN32
     return true;
 #else
@@ -906,7 +933,10 @@ static const char **target_srcs(size_t *count) {
     size_t n = target_windows() ? WIN_SRCS_COUNT : POSIX_SRCS_COUNT;
     size_t i;
 
-    if (!target_needs_own_tls()) { *count = n; return base; }
+    if (!target_needs_own_tls()) {
+        *count = n;
+        return base;
+    }
     for (i = 0; i < TLS_SRCS_COUNT; i++) with_tls[i] = tls_srcs[i];
     for (i = 0; i < n; i++) with_tls[TLS_SRCS_COUNT + i] = base[i];
     *count = n + TLS_SRCS_COUNT;
@@ -982,18 +1012,22 @@ static bool is_tcc(void) { return cc_basename_is("tcc"); }
  * one thing here that silently produces a garbage command line if wrong. */
 static void check_cc_detection(void) {
     if (is_chibicc()) {
-        nob_log(NOB_WARNING,
-                "CC=%s: chibicc cannot compile this tree against glibc/GCC headers "
-                "(no include path to stddef.h; cannot parse GCC's stdarg.h). "
-                "Use tcc, gcc or clang.", cc());
+        nob_log(
+            NOB_WARNING,
+            "CC=%s: chibicc cannot compile this tree against glibc/GCC headers "
+            "(no include path to stddef.h; cannot parse GCC's stdarg.h). "
+            "Use tcc, gcc or clang.",
+            cc());
     }
     if (is_faucc()) {
-        nob_log(NOB_WARNING,
-                "CC=%s: faucc is 32-bit-only (-b i386) and its cc1 cannot consume "
-                "this host's glibc/GCC headers (no __builtin_bswap*/__builtin_expect, "
-                "no casts in constant expressions). The flags below are faucc-correct, "
-                "but any TU that includes a system header still fails at cc1. "
-                "Use tcc, gcc or clang for a full build.", cc());
+        nob_log(
+            NOB_WARNING,
+            "CC=%s: faucc is 32-bit-only (-b i386) and its cc1 cannot consume "
+            "this host's glibc/GCC headers (no __builtin_bswap*/__builtin_expect, "
+            "no casts in constant expressions). The flags below are faucc-correct, "
+            "but any TU that includes a system header still fails at cc1. "
+            "Use tcc, gcc or clang for a full build.",
+            cc());
     }
     NOB_ASSERT(is_msvc_name("cl"));
     NOB_ASSERT(is_msvc_name("cl.exe"));
@@ -1005,7 +1039,8 @@ static void check_cc_detection(void) {
     {
         const char *w[CC_MAX_WORDS];
         NOB_ASSERT(split_words("gcc", w, CC_MAX_WORDS) == 1);
-        NOB_ASSERT(split_words("  zig   cc ", w, CC_MAX_WORDS) == 2 && strcmp(w[1], "cc") == 0);
+        NOB_ASSERT(split_words("  zig   cc ", w, CC_MAX_WORDS) == 2
+                   && strcmp(w[1], "cc") == 0);
         NOB_ASSERT(split_words("", w, CC_MAX_WORDS) == 0);
     }
 }
@@ -1028,8 +1063,9 @@ static void check_cc_detection(void) {
  * faucc documents -O as accepted-and-ignored) are unaffected either way.
  */
 static bool unoptimized_src(const char *src) {
-    return src != NULL &&
-           (strcmp(src, "lib/yaml.c") == 0 || strcmp(src, "lib/bearssl.c") == 0);
+    return src != NULL
+           && (strcmp(src, "lib/yaml.c") == 0
+               || strcmp(src, "lib/bearssl.c") == 0);
 }
 
 /* vendored_src -- the units that carry an amalgamated thirdparty header.
@@ -1041,7 +1077,7 @@ static bool unoptimized_src(const char *src) {
 static bool vendored_src(const char *src) {
     static const char *units[] = {
         "lib/bearssl.c", "lib/lzmasdk.c", "lib/miniz.c",
-        "lib/bzip2.c", "lib/zstd.c", "lib/rar.c",
+        "lib/bzip2.c",   "lib/zstd.c",    "lib/rar.c",
     };
     size_t i;
     if (src == NULL) return false;
@@ -1079,7 +1115,8 @@ static void append_common_flags_for(Nob_Cmd *cmd, const char *src) {
         cmd_append_args(cmd, "/wd4505", "/D_CRT_SECURE_NO_WARNINGS", NULL);
         cmd_append_args(cmd, "/DWINVER=0x0501", "/D_WIN32_WINNT=0x0501", NULL);
         if (target_needs_own_tls()) nob_cmd_append(cmd, "/DOSR_HAVE_BEARSSL");
-        if (target_needs_own_archive()) nob_cmd_append(cmd, "/DOSR_HAVE_ARCHIVE");
+        if (target_needs_own_archive())
+            nob_cmd_append(cmd, "/DOSR_HAVE_ARCHIVE");
         return;
     }
     if (is_faucc()) {
@@ -1142,7 +1179,8 @@ static void append_common_flags_for(Nob_Cmd *cmd, const char *src) {
         if (is_pcc()) nob_cmd_append(cmd, "-Wno-attributes");
         cmd_append_args(cmd, o0 ? "-O0" : "-O2", NULL);
         if (target_windows())
-            cmd_append_args(cmd, "-DWINVER=0x0501", "-D_WIN32_WINNT=0x0501", NULL);
+            cmd_append_args(cmd, "-DWINVER=0x0501", "-D_WIN32_WINNT=0x0501",
+                            NULL);
         return;
     }
     cmd_append_args(cmd, "-std=c89", "-Wall", "-Wextra", "-pedantic",
@@ -1153,8 +1191,9 @@ static void append_common_flags_for(Nob_Cmd *cmd, const char *src) {
     /* lib/archive.c is ours and is warned about like the rest of the tree,
      * but it includes the vendored decoder headers, and thirdparty/zstd.h
      * spells its API with `long long` while thirdparty/lzmasdk.h has a
-     * commented-out line with an unterminated comment opener inside it. Those two diagnostics are
-     * upstream's, from headers -w already covers everywhere else. */
+     * commented-out line with an unterminated comment opener inside it. Those
+     * two diagnostics are upstream's, from headers -w already covers everywhere
+     * else. */
     if (src != NULL && strcmp(src, "lib/archive.c") == 0)
         cmd_append_args(cmd, "-Wno-long-long", "-Wno-comment", NULL);
     /* pcc turns on -Wshadow under -Wall and has no diagnostic pragma to
@@ -1169,7 +1208,6 @@ static void append_common_flags_for(Nob_Cmd *cmd, const char *src) {
     if (target_needs_own_tls()) nob_cmd_append(cmd, "-DOSR_HAVE_BEARSSL");
     if (target_needs_own_archive()) nob_cmd_append(cmd, "-DOSR_HAVE_ARCHIVE");
 }
-
 
 static void append_common_flags(Nob_Cmd *cmd) {
     append_common_flags_for(cmd, NULL);
@@ -1192,7 +1230,8 @@ static const char *bin_path(const char *name) {
  */
 static const char *build_path_of(const char *src, const char *ext) {
     size_t len = strlen(src);
-    char *out = nob_temp_sprintf("%s/%.*s%s", OBJ_DIR, (int)(len - 2), src, ext); /* strip ".c" */
+    char *out = nob_temp_sprintf("%s/%.*s%s", OBJ_DIR, (int)(len - 2), src,
+                                 ext); /* strip ".c" */
     char *p;
     for (p = out + sizeof(OBJ_DIR); *p; p++) {
         if (*p == '/' || *p == '\\') *p = '_';
@@ -1200,16 +1239,12 @@ static const char *build_path_of(const char *src, const char *ext) {
     return out;
 }
 
-static const char *obj_of(const char *src) {
-    return build_path_of(src, ".o");
-}
+static const char *obj_of(const char *src) { return build_path_of(src, ".o"); }
 
 /* dep_of -- "lib/net.c" -> "build/obj/lib_net.d", the make-syntax list of
  * headers the compiler saw the last time it built that object. Next to the
  * object on purpose: the two are made together and thrown away together. */
-static const char *dep_of(const char *src) {
-    return build_path_of(src, ".d");
-}
+static const char *dep_of(const char *src) { return build_path_of(src, ".d"); }
 
 /* --- incremental builds ---------------------------------------------
  *
@@ -1228,7 +1263,7 @@ static const char *dep_of(const char *src) {
  * and under-building is the failure mode that silently links a stale
  * object and costs an afternoon.
  */
-static Nob_File_Paths deps = {0};
+static Nob_File_Paths deps = { 0 };
 static bool deps_collected = false;
 static bool deps_usable = false;
 
@@ -1269,10 +1304,10 @@ static bool collect_dep(Nob_Walk_Entry entry) {
  * compiled is the obvious place to look when it does.
  */
 static const char *unity_srcs[] = {
-    "test/harness.c",       /* every test that #includes the harness */
-    "lib/common.c",         /* uv_journal_test, bench_test */
-    "lib/uv/journal.c", "lib/uv/backend.c", "lib/uv/generic_opp.c",
-    "lib/bench/cpu.c", "lib/bench/power.c", "lib/bench/util.c",
+    "test/harness.c", /* every test that #includes the harness */
+    "lib/common.c",   /* uv_journal_test, bench_test */
+    "lib/uv/journal.c", "lib/uv/backend.c",  "lib/uv/generic_opp.c",
+    "lib/bench/cpu.c",  "lib/bench/power.c", "lib/bench/util.c",
 };
 #define UNITY_SRCS_COUNT (sizeof(unity_srcs) / sizeof(unity_srcs[0]))
 
@@ -1310,7 +1345,7 @@ static void collect_deps(void) {
  * object there is nothing to read yet, and "no record" must never be read as
  * "no dependencies".
  */
-#define CC_DEPS BUILD_DIR "/cc.deps"
+#define CC_DEPS      BUILD_DIR "/cc.deps"
 #define CC_PROBE_DEP BUILD_DIR "/cc_probe.d"
 
 /* dep_flag_probe -- does $CC write a dep file when handed `flag -MF path`?
@@ -1318,16 +1353,18 @@ static void collect_deps(void) {
  * proved the link works. */
 static bool dep_flag_probe(const char *flag) {
     Nob_Log_Level saved = nob_minimal_log_level;
-    Nob_Cmd cmd = {0};
+    Nob_Cmd cmd = { 0 };
     bool ok;
-    if (!nob_write_entire_file(CC_PROBE_SRC, "int main(void) { return 0; }\n", 29)) return false;
+    if (!nob_write_entire_file(CC_PROBE_SRC, "int main(void) { return 0; }\n",
+                               29))
+        return false;
     if (nob_file_exists(CC_PROBE_DEP) > 0) nob_delete_file(CC_PROBE_DEP);
     append_cc(&cmd);
-    cmd_append_args(&cmd, flag, "-MF", CC_PROBE_DEP, "-c", CC_PROBE_SRC,
-                    "-o", CC_PROBE_OBJ, NULL);
+    cmd_append_args(&cmd, flag, "-MF", CC_PROBE_DEP, "-c", CC_PROBE_SRC, "-o",
+                    CC_PROBE_OBJ, NULL);
     nob_minimal_log_level = NOB_WARNING;
     {
-        Nob_Cmd_Opt opt = {0};
+        Nob_Cmd_Opt opt = { 0 };
         opt.stdout_path = DEV_NULL;
         opt.stderr_path = DEV_NULL;
         ok = nob_cmd_run_opt(&cmd, opt);
@@ -1354,12 +1391,14 @@ static bool dep_flag_probe(const char *flag) {
 static const char *dep_flag(void) {
     static char cached[8] = "";
     static bool probed = false;
-    Nob_String_Builder sb = {0};
+    Nob_String_Builder sb = { 0 };
     if (probed) return cached[0] == '-' ? cached : NULL;
     probed = true;
     if (is_msvc() || is_lcc() || is_faucc()) return NULL;
-    if (nob_file_exists(CC_DEPS) > 0 && nob_read_entire_file(CC_DEPS, &sb) && sb.count > 0) {
-        size_t n = sb.count < sizeof(cached) - 1 ? sb.count : sizeof(cached) - 1;
+    if (nob_file_exists(CC_DEPS) > 0 && nob_read_entire_file(CC_DEPS, &sb)
+        && sb.count > 0) {
+        size_t n =
+            sb.count < sizeof(cached) - 1 ? sb.count : sizeof(cached) - 1;
         memcpy(cached, sb.items, n);
         cached[n] = '\0';
         nob_sb_free(sb);
@@ -1367,9 +1406,12 @@ static const char *dep_flag(void) {
     }
     nob_sb_free(sb);
     if (!mkdir_if_needed(BUILD_DIR)) return NULL;
-    if (dep_flag_probe("-MMD")) strcpy(cached, "-MMD");
-    else if (dep_flag_probe("-MD")) strcpy(cached, "-MD");
-    else strcpy(cached, "no");
+    if (dep_flag_probe("-MMD"))
+        strcpy(cached, "-MMD");
+    else if (dep_flag_probe("-MD"))
+        strcpy(cached, "-MD");
+    else
+        strcpy(cached, "no");
     nob_write_entire_file(CC_DEPS, cached, strlen(cached));
     return cached[0] == '-' ? cached : NULL;
 }
@@ -1388,23 +1430,31 @@ static const char *dep_flag(void) {
  * done with them before the next call -- needs_compile() is, immediately.
  */
 static bool read_dep_file(const char *path, Nob_File_Paths *out) {
-    static Nob_String_Builder sb = {0};
+    static Nob_String_Builder sb = { 0 };
     char *p;
     if (nob_file_exists(path) <= 0) return false;
     sb.count = 0;
     if (!nob_read_entire_file(path, &sb)) return false;
     nob_sb_append_null(&sb);
     p = sb.items;
-    while (*p != '\0' && !(*p == ':' && (p[1] == ' ' || p[1] == '\t' || p[1] == '\n' || p[1] == '\0'))) p++;
+    while (
+        *p != '\0'
+        && !(*p == ':'
+             && (p[1] == ' ' || p[1] == '\t' || p[1] == '\n' || p[1] == '\0')))
+        p++;
     if (*p == '\0') return false;
     p++;
     out->count = 0;
     while (*p != '\0') {
         char *tok;
-        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == '\\') p++;
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r'
+               || *p == '\\')
+            p++;
         if (*p == '\0') break;
         tok = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') p++;
+        while (*p != '\0' && *p != ' ' && *p != '\t' && *p != '\n'
+               && *p != '\r')
+            p++;
         if (*p != '\0') *p++ = '\0';
         nob_da_append(out, tok);
     }
@@ -1417,7 +1467,7 @@ static bool read_dep_file(const char *path, Nob_File_Paths *out) {
  *
  * nob.c is checked by hand because no .d will ever list it: the flags live
  * in this file, so editing it has to invalidate every object. */
-static Nob_File_Paths dep_items = {0};
+static Nob_File_Paths dep_items = { 0 };
 
 static bool needs_compile(const char *src) {
     const char *obj = obj_of(src);
@@ -1441,8 +1491,8 @@ static bool needs_compile(const char *src) {
  * point is "a C compiler is enough" would be a poor trade.
  */
 static bool gen_cacert(void) {
-    Nob_String_Builder pem = {0};
-    Nob_String_Builder out = {0};
+    Nob_String_Builder pem = { 0 };
+    Nob_String_Builder out = { 0 };
     size_t i;
     bool ok;
 
@@ -1450,17 +1500,22 @@ static bool gen_cacert(void) {
     if (!mkdir_if_needed(BUILD_DIR)) return false;
     if (!nob_read_entire_file(CACERT_PEM, &pem)) return false;
 
-    nob_sb_append_cstr(&out,
+    nob_sb_append_cstr(
+        &out,
         "/* Generated by nob.c from " CACERT_PEM " -- do not edit.\n"
         " * The Mozilla CA bundle lib/tls.c decodes into trust anchors; see\n"
         " * thirdparty/VENDOR.md for where it comes from and how to refresh it. */\n"
         "const unsigned char osr_cacert_pem[] = {\n");
     for (i = 0; i < pem.count; i++) {
-        nob_sb_append_cstr(&out, nob_temp_sprintf("%u,%s",
-            (unsigned)(unsigned char)pem.items[i], (i % 20 == 19) ? "\n" : ""));
+        nob_sb_append_cstr(
+            &out,
+            nob_temp_sprintf("%u,%s", (unsigned)(unsigned char)pem.items[i],
+                             (i % 20 == 19) ? "\n" : ""));
     }
-    nob_sb_append_cstr(&out, nob_temp_sprintf("\n};\nconst unsigned long osr_cacert_pem_len = %luUL;\n",
-                                              (unsigned long)pem.count));
+    nob_sb_append_cstr(
+        &out, nob_temp_sprintf(
+                  "\n};\nconst unsigned long osr_cacert_pem_len = %luUL;\n",
+                  (unsigned long)pem.count));
 
     nob_log(NOB_INFO, "GEN      %s", CACERT_SRC);
     actions++;
@@ -1497,8 +1552,8 @@ static bool needs_link(const char *bin, const char *main_src) {
 /* compile_objs -- one gcc -c per source, all started at once (nob caps the
  * batch at nob_nprocs()), waited on together. */
 static bool compile_objs(const char **srcs, size_t count) {
-    Nob_Procs procs = {0};
-    Nob_Cmd cmd = {0};
+    Nob_Procs procs = { 0 };
+    Nob_Cmd cmd = { 0 };
     size_t i;
     if (!mkdir_if_needed(BUILD_DIR)) return false;
     if (!mkdir_if_needed(OBJ_DIR)) return false;
@@ -1506,20 +1561,22 @@ static bool compile_objs(const char **srcs, size_t count) {
         if (!needs_compile(srcs[i])) continue;
         actions++;
         append_common_flags_for(&cmd, srcs[i]);
-        if (dep_flag()) cmd_append_args(&cmd, dep_flag(), "-MF", dep_of(srcs[i]), NULL);
+        if (dep_flag())
+            cmd_append_args(&cmd, dep_flag(), "-MF", dep_of(srcs[i]), NULL);
         if (is_msvc()) {
             /* /Fo takes its path glued on, no separate argument. The .o
              * name (rather than MSVC's usual .obj) is fine and keeps
              * obj_of()/clean() single-dialect. */
-            cmd_append_args(&cmd, "/c", srcs[i], nob_temp_sprintf("/Fo%s", obj_of(srcs[i])), NULL);
+            cmd_append_args(&cmd, "/c", srcs[i],
+                            nob_temp_sprintf("/Fo%s", obj_of(srcs[i])), NULL);
         } else {
             cmd_append_args(&cmd, "-c", srcs[i], "-o", obj_of(srcs[i]), NULL);
         }
         if (timing) {
             if (!run_timed(&cmd, obj_of(srcs[i]))) return false;
         } else {
-            Nob_Cmd_Opt opt = {0};
-            opt.async = &procs;   /* nob89 runs this synchronously */
+            Nob_Cmd_Opt opt = { 0 };
+            opt.async = &procs; /* nob89 runs this synchronously */
             if (!nob_cmd_run_opt(&cmd, opt)) return false;
         }
     }
@@ -1529,7 +1586,8 @@ static bool compile_objs(const char **srcs, size_t count) {
 static void append_lib_objs(Nob_Cmd *cmd) {
     size_t i, n;
     const char **host = target_srcs(&n);
-    for (i = 0; i < CORE_SRCS_COUNT; i++) nob_cmd_append(cmd, obj_of(core_srcs[i]));
+    for (i = 0; i < CORE_SRCS_COUNT; i++)
+        nob_cmd_append(cmd, obj_of(core_srcs[i]));
     for (i = 0; i < n; i++) nob_cmd_append(cmd, obj_of(host[i]));
 }
 
@@ -1548,8 +1606,8 @@ static void append_lib_objs(Nob_Cmd *cmd) {
 static void append_common_libs(Nob_Cmd *cmd) {
     if (is_msvc()) {
         /* cl hands plain .lib arguments straight to the linker. */
-        cmd_append_args(cmd, "wininet.lib", "advapi32.lib", "user32.lib", "shell32.lib",
-                        NULL);
+        cmd_append_args(cmd, "wininet.lib", "advapi32.lib", "user32.lib",
+                        "shell32.lib", NULL);
         if (target_needs_own_tls()) nob_cmd_append(cmd, "ws2_32.lib");
         return;
     }
@@ -1566,23 +1624,28 @@ static void append_common_libs(Nob_Cmd *cmd) {
  * in build/obj while leaving the ordinary static build unchanged. POSIX only:
  * it dlopens what it compiles. */
 static bool link_runtime(const char *bin) {
-    Nob_Cmd cmd = {0};
-    const char *inputs[CORE_NO_MODULES_COUNT + POSIX_NO_MODULES_COUNT + TLS_SRCS_COUNT + 2];
+    Nob_Cmd cmd = { 0 };
+    const char *inputs[CORE_NO_MODULES_COUNT + POSIX_NO_MODULES_COUNT
+                       + TLS_SRCS_COUNT + 2];
     size_t count = 0;
     size_t i;
     /* The host links what lib/tls.c calls into, the same as the single binary
-     * does: with OSR_HAVE_BEARSSL defined, that unit has a TLS stack under it. */
+     * does: with OSR_HAVE_BEARSSL defined, that unit has a TLS stack under it.
+     */
     bool own_tls = target_needs_own_tls();
 
     if (own_tls && !gen_cacert()) return false;
     inputs[count++] = "osr.c";
     for (i = 0; i < CORE_NO_MODULES_COUNT; i++) inputs[count++] = core_srcs[i];
-    for (i = 0; i < POSIX_NO_MODULES_COUNT; i++) inputs[count++] = posix_srcs[i];
-    if (own_tls) for (i = 0; i < TLS_SRCS_COUNT; i++) inputs[count++] = tls_srcs[i];
+    for (i = 0; i < POSIX_NO_MODULES_COUNT; i++)
+        inputs[count++] = posix_srcs[i];
+    if (own_tls)
+        for (i = 0; i < TLS_SRCS_COUNT; i++) inputs[count++] = tls_srcs[i];
     inputs[count++] = POSIX_RUNTIME_SRC;
     collect_deps();
-    if (nob_needs_rebuild(bin, inputs, count) == 0 &&
-        nob_needs_rebuild(bin, deps.items, deps.count) == 0) return true;
+    if (nob_needs_rebuild(bin, inputs, count) == 0
+        && nob_needs_rebuild(bin, deps.items, deps.count) == 0)
+        return true;
 
     actions++;
     append_common_flags(&cmd);
@@ -1592,9 +1655,12 @@ static bool link_runtime(const char *bin) {
      * options (-Wl takes the flags with no comma: -Wl,arg is a lone token). */
     cmd_append_args(&cmd, "-DOSR_RUNTIME_MODULES=1",
                     is_lcc() ? "-Wl-E" : "-rdynamic", "-o", bin, "osr.c", NULL);
-    for (i = 0; i < CORE_NO_MODULES_COUNT; i++) nob_cmd_append(&cmd, core_srcs[i]);
-    for (i = 0; i < POSIX_NO_MODULES_COUNT; i++) nob_cmd_append(&cmd, posix_srcs[i]);
-    if (own_tls) for (i = 0; i < TLS_SRCS_COUNT; i++) nob_cmd_append(&cmd, tls_srcs[i]);
+    for (i = 0; i < CORE_NO_MODULES_COUNT; i++)
+        nob_cmd_append(&cmd, core_srcs[i]);
+    for (i = 0; i < POSIX_NO_MODULES_COUNT; i++)
+        nob_cmd_append(&cmd, posix_srcs[i]);
+    if (own_tls)
+        for (i = 0; i < TLS_SRCS_COUNT; i++) nob_cmd_append(&cmd, tls_srcs[i]);
     cmd_append_args(&cmd, POSIX_RUNTIME_SRC, "-ldl", NULL);
     if (timing) return run_timed(&cmd, bin);
     return nob_cmd_run(&cmd);
@@ -1603,7 +1669,7 @@ static bool link_runtime(const char *bin) {
 /* link_exe -- main_src's own object + every shared object. Async when procs
  * is given, so the binaries of one batch link in parallel too. */
 static bool link_exe(const char *bin, const char *main_src, Nob_Procs *procs) {
-    Nob_Cmd cmd = {0};
+    Nob_Cmd cmd = { 0 };
     if (!needs_link(bin, main_src)) return true;
     actions++;
     append_common_flags(&cmd);
@@ -1617,8 +1683,8 @@ static bool link_exe(const char *bin, const char *main_src, Nob_Procs *procs) {
     append_common_libs(&cmd);
     if (timing) return run_timed(&cmd, bin);
     {
-        Nob_Cmd_Opt opt = {0};
-        opt.async = procs;   /* nob89 runs this synchronously */
+        Nob_Cmd_Opt opt = { 0 };
+        opt.async = procs; /* nob89 runs this synchronously */
         return nob_cmd_run_opt(&cmd, opt);
     }
 }
@@ -1627,8 +1693,9 @@ static bool link_exe(const char *bin, const char *main_src, Nob_Procs *procs) {
  * which include their subject rather than linking it. The system link
  * libraries still go on, because a unity that includes a unit calling
  * RegCreateKeyEx needs them as much as the real binary does. */
-static bool link_standalone(const char *bin, const char *main_src, Nob_Procs *procs) {
-    Nob_Cmd cmd = {0};
+static bool link_standalone(const char *bin, const char *main_src,
+                            Nob_Procs *procs) {
+    Nob_Cmd cmd = { 0 };
     const char *obj = obj_of(main_src);
     if (nob_needs_rebuild(bin, &obj, 1) == 0) return true;
     actions++;
@@ -1642,8 +1709,8 @@ static bool link_standalone(const char *bin, const char *main_src, Nob_Procs *pr
     append_common_libs(&cmd);
     if (timing) return run_timed(&cmd, bin);
     {
-        Nob_Cmd_Opt opt = {0};
-        opt.async = procs;   /* nob89 runs this synchronously */
+        Nob_Cmd_Opt opt = { 0 };
+        opt.async = procs; /* nob89 runs this synchronously */
         return nob_cmd_run_opt(&cmd, opt);
     }
 }
@@ -1717,8 +1784,8 @@ static size_t jobs_cap(void) {
  * which is the mode for WRITING an expectation rather than reading a result.
  */
 
-#define TEST_NAME_COL 18   /* the narrowest the name column may be */
-#define TEST_PCT_COL   8   /* room the trailing "[ NN%]" needs */
+#define TEST_NAME_COL 18 /* the narrowest the name column may be */
+#define TEST_PCT_COL  8  /* room the trailing "[ NN%]" needs */
 
 /* name_col -- where the dots start, measured from the longest name actually
  * in the run rather than picked. A fixed field silently overflows for the
@@ -1731,7 +1798,7 @@ static int name_col = TEST_NAME_COL;
 static void measure_name_col(const char *const *names, size_t count) {
     size_t i;
     for (i = 0; i < count; i++) {
-        int want = (int)strlen(names[i]) + 3;   /* 2 of indent, 1 of gap */
+        int want = (int)strlen(names[i]) + 3; /* 2 of indent, 1 of gap */
         if (want > name_col) name_col = want;
     }
 }
@@ -1754,14 +1821,12 @@ static int failed_count = 0;
 #ifdef _WIN32
 static int use_color(void) { return 0; }
 #else
-static int use_color(void) {
-    return isatty(1) && getenv("NO_COLOR") == NULL;
-}
+static int use_color(void) { return isatty(1) && getenv("NO_COLOR") == NULL; }
 #endif
 static const char *c_green(void) { return use_color() ? "\033[0;32m" : ""; }
-static const char *c_red(void)   { return use_color() ? "\033[0;31m" : ""; }
-static const char *c_dim(void)   { return use_color() ? "\033[2m"    : ""; }
-static const char *c_nc(void)    { return use_color() ? "\033[0m"    : ""; }
+static const char *c_red(void) { return use_color() ? "\033[0;31m" : ""; }
+static const char *c_dim(void) { return use_color() ? "\033[2m" : ""; }
+static const char *c_nc(void) { return use_color() ? "\033[0m" : ""; }
 
 /* export_readout_env -- the two knobs the test binaries read. Set once in this
  * process so every child inherits them; there is no per-command environment
@@ -1817,12 +1882,13 @@ static const char *test_err_at(const char *prefix, const char *name) {
 }
 
 static void note_failure(const char *name) {
-    if (failed_count < FAILED_MAX) failed_names[failed_count++] = nob_temp_strdup(name);
+    if (failed_count < FAILED_MAX)
+        failed_names[failed_count++] = nob_temp_strdup(name);
 }
 
 /* print_file -- one captured stream, verbatim. */
 static void print_file(const char *path) {
-    Nob_String_Builder sb = {0};
+    Nob_String_Builder sb = { 0 };
     if (nob_file_exists(path) <= 0) return;
     if (!nob_read_entire_file(path, &sb)) return;
     if (sb.count > 0) fwrite(sb.items, 1, sb.count, stdout);
@@ -1848,11 +1914,16 @@ static void put_marks(const char *marks, size_t len, int avail) {
             printf("\n%*s", name_col, "");
             col = 0;
         }
-        if (marks[i] == 'F') printf("%sF%s", c_red(), c_nc());
-        else                 printf("%s.%s", c_green(), c_nc());
+        if (marks[i] == 'F')
+            printf("%sF%s", c_red(), c_nc());
+        else
+            printf("%s.%s", c_green(), c_nc());
         col++;
     }
-    while (col < avail) { putchar(' '); col++; }
+    while (col < avail) {
+        putchar(' ');
+        col++;
+    }
 }
 
 /* render -- one finished test as its readout line.
@@ -1867,7 +1938,7 @@ static void put_marks(const char *marks, size_t len, int avail) {
  * it here named every test that happened to share a wave with a failing one.
  */
 static void render(const char *prefix, const char *name) {
-    Nob_String_Builder sb = {0};
+    Nob_String_Builder sb = { 0 };
     const char *path = test_out_at(prefix, name);
     char marks[4096];
     size_t nmarks = 0;
@@ -1888,7 +1959,9 @@ static void render(const char *prefix, const char *name) {
                 i++;
                 if (i < sb.count && sb.items[i] == '[') {
                     i++;
-                    while (i < sb.count && !(sb.items[i] >= '@' && sb.items[i] <= '~')) i++;
+                    while (i < sb.count
+                           && !(sb.items[i] >= '@' && sb.items[i] <= '~'))
+                        i++;
                 }
                 continue;
             }
@@ -1912,26 +1985,30 @@ static void render(const char *prefix, const char *name) {
     } else {
         put_marks(marks, nmarks, avail);
     }
-    printf(" [%3d%%]\n", tests_total > 0 ? tests_done * 100 / tests_total : 100);
+    printf(" [%3d%%]\n",
+           tests_total > 0 ? tests_done * 100 / tests_total : 100);
     fflush(stdout);
     nob_sb_free(sb);
 }
 
 /* run_test_wave -- names[from..to) at once, then their lines in list order. */
 static bool run_test_wave(const char *const *names, size_t from, size_t to) {
-    Nob_Procs procs = {0};
-    Nob_Cmd cmd = {0};
+    Nob_Procs procs = { 0 };
+    Nob_Cmd cmd = { 0 };
     size_t i;
     bool ok;
 
     for (i = from; i < to; i++) {
-        Nob_Cmd_Opt opt = {0};
+        Nob_Cmd_Opt opt = { 0 };
         nob_cmd_append(&cmd, test_bin_at("../../", names[i]));
         opt.async = &procs;
         opt.max_procs = jobs_cap();
         opt.stdout_path = test_out_at("../../", names[i]);
         opt.stderr_path = test_err_at("../../", names[i]);
-        if (!nob_cmd_run_opt(&cmd, opt)) { nob_procs_flush(&procs); return false; }
+        if (!nob_cmd_run_opt(&cmd, opt)) {
+            nob_procs_flush(&procs);
+            return false;
+        }
     }
     ok = nob_procs_flush(&procs);
 
@@ -1965,16 +2042,18 @@ static bool build_tests(void) {
     const char *srcs[TEST_COUNT];
     const char *usrcs[UNITY_TEST_COUNT];
     const char *psrcs[POSIX_TEST_COUNT];
-    Nob_Procs procs = {0};
+    Nob_Procs procs = { 0 };
     size_t i;
     /* The test binaries link the same objects the program does, the vendored
      * TLS stack among them on a Windows target. */
     if (target_needs_own_tls() && !gen_cacert()) return false;
-    for (i = 0; i < TEST_COUNT; i++) srcs[i] = nob_temp_sprintf("test/unit_c/%s.c", test_names[i]);
+    for (i = 0; i < TEST_COUNT; i++)
+        srcs[i] = nob_temp_sprintf("test/unit_c/%s.c", test_names[i]);
     if (!compile_objs(srcs, TEST_COUNT)) return false;
     if (!mkdir_if_needed(TEST_BIN_DIR)) return false;
     for (i = 0; i < TEST_COUNT; i++) {
-        const char *bin = nob_temp_sprintf(TEST_BIN_DIR "/%s%s", test_names[i], exe());
+        const char *bin =
+            nob_temp_sprintf(TEST_BIN_DIR "/%s%s", test_names[i], exe());
         if (!link_exe(bin, srcs[i], &procs)) return false;
     }
     if (!nob_procs_flush(&procs)) return false;
@@ -1984,18 +2063,21 @@ static bool build_tests(void) {
     }
     if (!compile_objs(usrcs, UNITY_TEST_COUNT)) return false;
     for (i = 0; i < UNITY_TEST_COUNT; i++) {
-        const char *bin = nob_temp_sprintf(TEST_BIN_DIR "/%s%s", unity_test_names[i], exe());
+        const char *bin =
+            nob_temp_sprintf(TEST_BIN_DIR "/%s%s", unity_test_names[i], exe());
         if (!link_standalone(bin, usrcs[i], &procs)) return false;
     }
     if (!nob_procs_flush(&procs)) return false;
 
     if (!target_windows()) {
         for (i = 0; i < POSIX_TEST_COUNT; i++) {
-            psrcs[i] = nob_temp_sprintf("test/unit_c/%s.c", posix_test_names[i]);
+            psrcs[i] =
+                nob_temp_sprintf("test/unit_c/%s.c", posix_test_names[i]);
         }
         if (!compile_objs(psrcs, POSIX_TEST_COUNT)) return false;
         for (i = 0; i < POSIX_TEST_COUNT; i++) {
-            const char *bin = nob_temp_sprintf(TEST_BIN_DIR "/%s%s", posix_test_names[i], exe());
+            const char *bin = nob_temp_sprintf(TEST_BIN_DIR "/%s%s",
+                                               posix_test_names[i], exe());
             if (!link_standalone(bin, psrcs[i], &procs)) return false;
         }
     } else {
@@ -2008,8 +2090,8 @@ static bool build_tests(void) {
  * about dots: they pass or they do not. One mark each, so they take their
  * place in the same readout instead of printing underneath it. */
 static bool run_script_test(const char *name, const char *script) {
-    Nob_Cmd cmd = {0};
-    Nob_Cmd_Opt opt = {0};
+    Nob_Cmd cmd = { 0 };
+    Nob_Cmd_Opt opt = { 0 };
     bool ok;
 
     cmd_append_args(&cmd, "sh", script, NULL);
@@ -2022,11 +2104,15 @@ static bool run_script_test(const char *name, const char *script) {
     ok = nob_cmd_run_opt(&cmd, opt);
 
     tests_done++;
-    if (ok) asserts_pass++; else { asserts_fail++; note_failure(name); }
+    if (ok)
+        asserts_pass++;
+    else {
+        asserts_fail++;
+        note_failure(name);
+    }
     printf("  %s%-*s%s%s%c%s", c_dim(), name_col - 2, name, c_nc(),
            ok ? c_green() : c_red(), ok ? '.' : 'F', c_nc());
-    printf("%*s [%3d%%]\n",
-           term_cols() - name_col - TEST_PCT_COL - 1, "",
+    printf("%*s [%3d%%]\n", term_cols() - name_col - TEST_PCT_COL - 1, "",
            tests_total > 0 ? tests_done * 100 / tests_total : 100);
     fflush(stdout);
     return ok;
@@ -2062,7 +2148,8 @@ static void report(double elapsed) {
     }
     printf("\n  %s==== ", failed_count == 0 ? c_green() : c_red());
     if (asserts_fail > 0) printf("%ld failed, ", asserts_fail);
-    if (failed_count > 0 && asserts_fail == 0) printf("%d crashed, ", failed_count);
+    if (failed_count > 0 && asserts_fail == 0)
+        printf("%d crashed, ", failed_count);
     printf("%ld passed in %.2fs ====%s\n", asserts_pass, elapsed, c_nc());
     fflush(stdout);
 }
@@ -2076,13 +2163,14 @@ static bool run_all_tests(void) {
      * Linux). Building them is still the point -- that is the compile check
      * for the target -- so stop here rather than fail on the first exec. */
     if (!target_runnable()) {
-        nob_log(NOB_INFO, "cross build: test binaries built, not run (no %s host here)",
+        nob_log(NOB_INFO,
+                "cross build: test binaries built, not run (no %s host here)",
                 target_windows() ? "Windows" : "POSIX");
         return true;
     }
     NOB_UNUSED(i);
     tests_total = (int)(TEST_COUNT + UNITY_TEST_COUNT)
-                + (target_windows() ? 0 : (int)POSIX_TEST_COUNT + 2);
+                  + (target_windows() ? 0 : (int)POSIX_TEST_COUNT + 2);
     started = now_secs();
     if (!verbose_mode) {
         export_readout_env();
@@ -2094,7 +2182,8 @@ static bool run_all_tests(void) {
     measure_name_col(test_names, TEST_COUNT);
     measure_name_col(unity_test_names, UNITY_TEST_COUNT);
     if (!target_windows()) {
-        static const char *const scripts[] = { "runtime_modules", "standalone_tree" };
+        static const char *const scripts[] = { "runtime_modules",
+                                               "standalone_tree" };
         measure_name_col(posix_test_names, POSIX_TEST_COUNT);
         measure_name_col(scripts, 2);
     }
@@ -2105,7 +2194,8 @@ static bool run_all_tests(void) {
     if (!nob_set_current_dir("test/unit_c")) return false;
     if (!run_tests(test_names, TEST_COUNT)) ok = false;
     if (!run_tests(unity_test_names, UNITY_TEST_COUNT)) ok = false;
-    if (!target_windows() && !run_tests(posix_test_names, POSIX_TEST_COUNT)) ok = false;
+    if (!target_windows() && !run_tests(posix_test_names, POSIX_TEST_COUNT))
+        ok = false;
     if (!nob_set_current_dir("../..")) return false;
 
     /* The two integration tests stay serial and stay last: they are scripts
@@ -2145,21 +2235,30 @@ static bool clean(void) {
     for (i = 0; i < TLS_SRCS_COUNT; i++) delete_built(tls_srcs[i]);
     delete_if_exists(CACERT_SRC);
     for (i = 0; i < TEST_COUNT; i++) {
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s%s", test_names[i], exe()));
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s.log", test_names[i]));
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s.err.log", test_names[i]));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s%s", test_names[i], exe()));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s.log", test_names[i]));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s.err.log", test_names[i]));
         delete_built(nob_temp_sprintf("test/unit_c/%s.c", test_names[i]));
     }
     for (i = 0; i < UNITY_TEST_COUNT; i++) {
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s%s", unity_test_names[i], exe()));
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s.log", unity_test_names[i]));
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s.err.log", unity_test_names[i]));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s%s", unity_test_names[i], exe()));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s.log", unity_test_names[i]));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s.err.log", unity_test_names[i]));
         delete_built(nob_temp_sprintf("test/unit_c/%s.c", unity_test_names[i]));
     }
     for (i = 0; i < POSIX_TEST_COUNT; i++) {
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s%s", posix_test_names[i], exe()));
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s.log", posix_test_names[i]));
-        delete_if_exists(nob_temp_sprintf(TEST_BIN_DIR "/%s.err.log", posix_test_names[i]));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s%s", posix_test_names[i], exe()));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s.log", posix_test_names[i]));
+        delete_if_exists(
+            nob_temp_sprintf(TEST_BIN_DIR "/%s.err.log", posix_test_names[i]));
         delete_built(nob_temp_sprintf("test/unit_c/%s.c", posix_test_names[i]));
     }
     /* the compiler bookkeeping goes too: with no objects left there is no
@@ -2189,7 +2288,7 @@ static bool clean(void) {
  */
 static bool cc_toolchain_check(void) {
     const char *current = cc();
-    Nob_String_Builder sb = {0};
+    Nob_String_Builder sb = { 0 };
     bool same = false;
 
     if (nob_file_exists(CC_STAMP) > 0 && nob_read_entire_file(CC_STAMP, &sb)) {
@@ -2205,11 +2304,13 @@ static bool cc_toolchain_check(void) {
      * a cc.deps that would hand tcc gcc's -MMD ("invalid option"). */
     delete_if_exists(CC_DEPS);
     if (nob_file_exists(OBJ_DIR) > 0) {
-        nob_log(NOB_INFO, "compiler is now %s -- rebuilding everything", current);
+        nob_log(NOB_INFO, "compiler is now %s -- rebuilding everything",
+                current);
         if (!clean()) return false;
     }
     if (!mkdir_if_needed(BUILD_DIR)) return false;
-    if (cc_autodetected) nob_write_entire_file(CC_DETECTED, current, strlen(current));
+    if (cc_autodetected)
+        nob_write_entire_file(CC_DETECTED, current, strlen(current));
     nob_write_entire_file(CC_STAMP, current, strlen(current));
     return true;
 }
@@ -2221,7 +2322,7 @@ static bool cc_toolchain_check(void) {
 static bool build_all(void) {
     const char *srcs[CORE_SRCS_COUNT + MAX_HOST_SRCS + 1];
     size_t count = 0;
-    Nob_Procs procs = {0};
+    Nob_Procs procs = { 0 };
     size_t i, n;
     const char **host;
 
@@ -2240,7 +2341,8 @@ static bool build_all(void) {
 
 static bool build_runtime(void) {
     if (target_windows()) {
-        nob_log(NOB_ERROR, "runtime C modules are supported only by the POSIX build");
+        nob_log(NOB_ERROR,
+                "runtime C modules are supported only by the POSIX build");
         return false;
     }
     if (!cc_toolchain_check()) return false;
@@ -2403,27 +2505,54 @@ static void brief_cmd(const char *line, Cmd_Brief *out) {
 
         while (line[i] == ' ') i++;
         if (line[i] == '\0') break;
-        if (line[i] == '\'') { quote = '\''; i++; }
+        if (line[i] == '\'') {
+            quote = '\'';
+            i++;
+        }
         tok = line + i;
         while (line[i] != '\0' && line[i] != (quote != '\0' ? quote : ' ')) i++;
         n = (size_t)(line + i - tok);
         if (quote != '\0' && line[i] == quote) i++;
 
-        if (argi++ == 0) { prog = tok; prog_len = n; continue; }
-        if (sub == NULL) { sub = tok; sub_len = n; }
+        if (argi++ == 0) {
+            prog = tok;
+            prog_len = n;
+            continue;
+        }
+        if (sub == NULL) {
+            sub = tok;
+            sub_len = n;
+        }
 
-        if (want_path) { path = tok; path_len = n; want_path = false; continue; }
-        if (tok_eq(tok, n, "-c") || tok_eq(tok, n, "/c")) { compiling = true; continue; }
-        if (tok_eq(tok, n, "-o")) { want_path = true; continue; }
+        if (want_path) {
+            path = tok;
+            path_len = n;
+            want_path = false;
+            continue;
+        }
+        if (tok_eq(tok, n, "-c") || tok_eq(tok, n, "/c")) {
+            compiling = true;
+            continue;
+        }
+        if (tok_eq(tok, n, "-o")) {
+            want_path = true;
+            continue;
+        }
         if (tok_starts_with(tok, n, "/Fo") || tok_starts_with(tok, n, "/Fe")) {
             path = tok + 3;
             path_len = n - 3;
             continue;
         }
-        if (tok_ends_with(tok, n, ".c")) has_src = true;
-        else if (tok_ends_with(tok, n, ".o") || tok_ends_with(tok, n, ".obj")) has_obj = true;
-        else continue;
-        if (first_in == NULL) { first_in = tok; first_in_len = n; }
+        if (tok_ends_with(tok, n, ".c"))
+            has_src = true;
+        else if (tok_ends_with(tok, n, ".o") || tok_ends_with(tok, n, ".obj"))
+            has_obj = true;
+        else
+            continue;
+        if (first_in == NULL) {
+            first_in = tok;
+            first_in_len = n;
+        }
     }
 
     if (path == NULL && !has_src && !has_obj) {
@@ -2444,7 +2573,8 @@ static void brief_cmd(const char *line, Cmd_Brief *out) {
     out->name_len = path != NULL ? path_len : first_in_len;
 }
 
-static void brief_log_handler(Nob_Log_Level level, const char *fmt, va_list args) {
+static void brief_log_handler(Nob_Log_Level level, const char *fmt,
+                              va_list args) {
     /* While the readout is drawing, nob's own commentary on the pool is
      * redundant with it: the per-command echo names binaries the readout is
      * about to list, and "command exited with exit code 1" restates a failure
@@ -2467,7 +2597,8 @@ static void brief_log_handler(Nob_Log_Level level, const char *fmt, va_list args
             sprintf(pending_echo, "  %-8s %.*s", brief.tag, (int)n, brief.name);
             return;
         }
-        fprintf(stderr, "  %-8s %.*s\n", brief.tag, (int)brief.name_len, brief.name);
+        fprintf(stderr, "  %-8s %.*s\n", brief.tag, (int)brief.name_len,
+                brief.name);
         return;
     }
     nob_default_log_handler(level, fmt, args);
@@ -2519,10 +2650,14 @@ static int drop_verbose_flags(int argc, char **argv) {
     int n = 0;
     bool drop_next = false;
     for (i = 0; i < argc; i++) {
-        if (i > 0 && drop_next) { drop_next = false; continue; }
-        if (i > 0 && (is_verbose_flag(argv[i]) || is_time_flag(argv[i]))) continue;
+        if (i > 0 && drop_next) {
+            drop_next = false;
+            continue;
+        }
+        if (i > 0 && (is_verbose_flag(argv[i]) || is_time_flag(argv[i])))
+            continue;
         if (i > 0 && is_any_jobs_flag(argv[i])) {
-            drop_next = is_jobs_flag(argv[i]);   /* the separate-value spelling */
+            drop_next = is_jobs_flag(argv[i]); /* the separate-value spelling */
             continue;
         }
         argv[n++] = argv[i];
@@ -2550,7 +2685,8 @@ int main(int argc, char **argv) {
     NOB_UNUSED(program);
     subcommand = argc > 0 ? nob_shift(argv, argc) : NULL;
 
-    if (subcommand == NULL || strcmp(subcommand, "all") == 0 || strcmp(subcommand, "static") == 0) {
+    if (subcommand == NULL || strcmp(subcommand, "all") == 0
+        || strcmp(subcommand, "static") == 0) {
         if (!build_all()) return 1;
         if (actions == 0) nob_log(NOB_INFO, "everything up to date");
         return 0;
@@ -2573,10 +2709,11 @@ int main(int argc, char **argv) {
         if (!target_windows() && !build_runtime()) return 1;
         return run_all_tests() ? 0 : 1;
     }
-    if (strcmp(subcommand, "clean") == 0) {
-        return clean() ? 0 : 1;
-    }
+    if (strcmp(subcommand, "clean") == 0) { return clean() ? 0 : 1; }
 
-    nob_log(NOB_ERROR, "unknown subcommand '%s' (try: static, runtime, both, test, clean; -v for full command lines, -j N for test parallelism)", subcommand);
+    nob_log(
+        NOB_ERROR,
+        "unknown subcommand '%s' (try: static, runtime, both, test, clean; -v for full command lines, -j N for test parallelism)",
+        subcommand);
     return 1;
 }

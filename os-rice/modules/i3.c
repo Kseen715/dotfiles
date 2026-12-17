@@ -9,7 +9,8 @@
  *                                    rice-owned (90-layer) -- colors, gaps,
  *                                    font, bar. Swapped on rice switch (§6).
  *   ~/.config/i3/config.d/99-local.conf
- *                                    machine-owned, seeded empty, never touched.
+ *                                    machine-owned, seeded empty, never
+ * touched.
  *
  * The base config ends with an `include` of the *.conf files under
  * ~/.config/i3/config.d/, so the theme
@@ -17,13 +18,14 @@
  * glob-expands the path).
  *
  * Companions installed here are the ones the shipped config actually invokes:
- * i3status (fallback bar if polybar dies), dex (XDG autostart -- i3 runs none of
- * it by itself, §3.8), numlockx, autotiling (dwindle-style splits), xclip (every
- * screenshot/clipboard binding).
+ * i3status (fallback bar if polybar dies), dex (XDG autostart -- i3 runs none
+ * of it by itself, §3.8), numlockx, autotiling (dwindle-style splits), xclip
+ * (every screenshot/clipboard binding).
  *
- * unclutter-xfixes, not unclutter: they are different programs with incompatible
- * flags, and BOTH are packaged on Void and on Debian/Ubuntu. The config runs
- * `unclutter --timeout 3`, which is the xfixes fork's syntax; the original wants
+ * unclutter-xfixes, not unclutter: they are different programs with
+ * incompatible flags, and BOTH are packaged on Void and on Debian/Ubuntu. The
+ * config runs `unclutter --timeout 3`, which is the xfixes fork's syntax; the
+ * original wants
  * `-idle 3` and would exit with a usage error nobody sees, leaving the pointer
  * sitting in the middle of the text you are reading.
  *
@@ -39,12 +41,14 @@
 #include <unistd.h>
 
 int osrm_i3(void) {
-    static const char *const pkgs[] = {
-        "i3", "i3status", "dex", "numlockx", "autotiling", "unclutter-xfixes",
-        "xclip", NULL
-    };
-    /* The helper scripts the bindings call: power menu, volume/brightness OSD. */
-    static const char *const scripts[] = { "rofi-powermenu.sh", "osd.sh", "layout.sh", "min-tile.py", NULL };
+    static const char *const pkgs[] = { "i3",         "i3status",
+                                        "dex",        "numlockx",
+                                        "autotiling", "unclutter-xfixes",
+                                        "xclip",      NULL };
+    /* The helper scripts the bindings call: power menu, volume/brightness OSD.
+     */
+    static const char *const scripts[] = { "rofi-powermenu.sh", "osd.sh",
+                                           "layout.sh", "min-tile.py", NULL };
     Str dir, src, dst, layer;
     char *argv[6];
     size_t i;
@@ -58,7 +62,8 @@ int osrm_i3(void) {
     ok = osr_mkdir_p(str_text(&dir)) && ok;
 
     str_initv(&src, &dst, (Str *)NULL);
-    str_addzz(&src, osr_mod_dotfiles(), "/i3/.config/i3/config", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/i3/.config/i3/config",
+              (const char *)NULL);
     str_addzz(&dst, osr_mod_home(), "/.config/i3/config", (const char *)NULL);
     if (file_exists(str_text(&src)))
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
@@ -66,9 +71,10 @@ int osrm_i3(void) {
     for (i = 0; scripts[i] != NULL; i++) {
         str_reset(&src);
         str_reset(&dst);
-        str_addzz(&src, osr_mod_dotfiles(), "/i3/.config/i3/scripts/", scripts[i],
-            (const char *)NULL);
-        str_addzz(&dst, osr_mod_home(), "/.config/i3/scripts/", scripts[i], (const char *)NULL);
+        str_addzz(&src, osr_mod_dotfiles(), "/i3/.config/i3/scripts/",
+                  scripts[i], (const char *)NULL);
+        str_addzz(&dst, osr_mod_home(), "/.config/i3/scripts/", scripts[i],
+                  (const char *)NULL);
         if (!file_exists(str_text(&src))) continue;
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
         (void)osr_chmod("+x", dst.p, 0);
@@ -80,11 +86,18 @@ int osrm_i3(void) {
      * "open in terminal" in rofi dies silently. One name every consumer can
      * spell -- i3's $term, rofi, and the xfce4 helpers.rc that helpers.c
      * seeds -- beats three paths. */
-    str_setz(&src, osr_mod_dotfiles(), "/i3/.config/i3/scripts/term.sh", (const char *)NULL);
+    str_setz(&src, osr_mod_dotfiles(), "/i3/.config/i3/scripts/term.sh",
+             (const char *)NULL);
     if (file_exists(str_text(&src))) {
-        argv[0] = (char *)"install"; argv[1] = (char *)"-m"; argv[2] = (char *)"0755";
-        argv[3] = src.p; argv[4] = (char *)"/usr/local/bin/osr-term"; argv[5] = NULL;
-        ok = osr_run_step_root("Installing the terminal launcher (osr-term)", argv) && ok;
+        argv[0] = (char *)"install";
+        argv[1] = (char *)"-m";
+        argv[2] = (char *)"0755";
+        argv[3] = src.p;
+        argv[4] = (char *)"/usr/local/bin/osr-term";
+        argv[5] = NULL;
+        ok = osr_run_step_root("Installing the terminal launcher (osr-term)",
+                               argv)
+             && ok;
     }
 
     /* Theme layer (rice-owned, swapped on switch §6). Two substitutions, in
@@ -93,7 +106,8 @@ int osrm_i3(void) {
     str_init(&layer);
     if (osr_theme_source(&layer, "i3", "90-theme.conf", &is_temp)) {
         str_setz(&dst, str_text(&dir), "/90-theme.conf", (const char *)NULL);
-        ok = osr_install_wallpaper_layer(str_text(&layer), str_text(&dst)) && ok;
+        ok =
+            osr_install_wallpaper_layer(str_text(&layer), str_text(&dst)) && ok;
         if (is_temp) (void)unlink(str_text(&layer));
     }
     str_free(&layer);

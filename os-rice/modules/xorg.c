@@ -3,13 +3,14 @@
  * Arch's `xorg-*` spelling and pkgmap translates (Void drops the prefix, Debian
  * bundles most of them into x11-xserver-utils/x11-utils).
  *
- * Three things happen here, and skipping any one of them is a classic "i3 starts
- * but nothing works" bug:
+ * Three things happen here, and skipping any one of them is a classic "i3
+ * starts but nothing works" bug:
  *
  *   1. server + client utils + input/video drivers   (a session at all)
  *   2. dbus + elogind                                (polkit, udisks, lid/idle,
  *                                                     portals -- all D-Bus)
- *   3. ~/.xprofile as a layered loader (§5)          (env every GUI app inherits)
+ *   3. ~/.xprofile as a layered loader (§5)          (env every GUI app
+ *                                                     inherits)
  *
  * ~/.xinitrc is seeded once (00-env semantics) so `startx` works without a
  * display manager; a DM user simply never reads it. It is user territory after
@@ -56,11 +57,13 @@ static const char *const INPUT_CONF =
     "    Option \"DisableWhileTyping\" \"true\"\n"
     "EndSection\n";
 
-#define QUIRKS_HEADER "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
-#define QUIRKS_FILE   "/20-gpu-quirks.conf"
-#define INPUT_FILE    "/30-input.conf"
-#define NOUVEAU_HEADER "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
-#define NOUVEAU_FILE   "/blacklist-nouveau.conf"
+#define QUIRKS_HEADER \
+    "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
+#define QUIRKS_FILE "/20-gpu-quirks.conf"
+#define INPUT_FILE  "/30-input.conf"
+#define NOUVEAU_HEADER \
+    "# Managed by os-rice (modules/xorg.c) - GPU stability quirks.\n"
+#define NOUVEAU_FILE "/blacklist-nouveau.conf"
 
 /* log_has -- `grep -qs <needle> <file>`: a missing file is simply no match. */
 static int log_has(const char *path, const char *needle) {
@@ -148,7 +151,7 @@ static int glamor_old_gl(const char *path) {
  * overridable ($OSR_XORGCONF_DIR) so a test asserts on its own tree. */
 static void xorg_conf_path(Str *out, const char *file) {
     str_addzz(out, env_str("OSR_XORGCONF_DIR", "/etc/X11/xorg.conf.d"), file,
-        (const char *)NULL);
+              (const char *)NULL);
 }
 
 /* glamor_gpu_hang -- the kernel's own record of the crash this option
@@ -163,12 +166,9 @@ static void xorg_conf_path(Str *out, const char *file) {
  * server does not know it hung - so this signature exists because the other
  * three cannot see this failure at all. */
 static int glamor_gpu_hang(void) {
-    static const char *const fixed[] = {
-        "/var/log/dmesg.log",
-        "/var/log/socklog/kernel/current",
-        "/var/log/kern.log",
-        NULL
-    };
+    static const char *const fixed[] = { "/var/log/dmesg.log",
+                                         "/var/log/socklog/kernel/current",
+                                         "/var/log/kern.log", NULL };
     const char *named[2];
     const char *const *logs = fixed;
     size_t i;
@@ -207,7 +207,7 @@ static int glamor_gpu_hang(void) {
  * elsewhere is then not a special case either. */
 static void nouveau_conf(Str *out) {
     str_addzz(out, env_str("OSR_MODPROBE_DIR", "/etc/modprobe.d"), NOUVEAU_FILE,
-        (const char *)NULL);
+              (const char *)NULL);
 }
 
 /* nvidia_module_loaded -- is the proprietary driver the one in charge? sysfs
@@ -217,7 +217,8 @@ static int nvidia_module_loaded(void) {
     Str path;
     int loaded;
     str_init(&path);
-    str_addzz(&path, env_str("OSR_SYSMOD", "/sys/module"), "/nvidia", (const char *)NULL);
+    str_addzz(&path, env_str("OSR_SYSMOD", "/sys/module"), "/nvidia",
+              (const char *)NULL);
     loaded = dir_exists(str_text(&path));
     str_free(&path);
     return loaded;
@@ -239,10 +240,9 @@ static int nvidia_module_loaded(void) {
 static int nouveau_old_chip(void) {
     /* Fermi (GF/NVC), Tesla (G8x/G9x/GT2xx/NV5x), Curie (G7x/NV4x) and the
      * NV3x..NV0x generations behind them. */
-    static const char *const old[] = {
-        "GF*", "NVC*", "G8*", "G9*", "GT2*", "NV5*", "G7*", "NV4*",
-        "NV3*", "NV2*", "NV1*", "NV0*", NULL
-    };
+    static const char *const old[] = { "GF*",  "NVC*", "G8*",  "G9*",  "GT2*",
+                                       "NV5*", "G7*",  "NV4*", "NV3*", "NV2*",
+                                       "NV1*", "NV0*", NULL };
     Str chip;
     size_t i;
     int hit = 0;
@@ -294,9 +294,8 @@ static int drm_card_of_nouveau(void) {
  *
  * which is the only place the pairing is written down. */
 static int drm_card_of_x(void) {
-    static const char *const fixed[] = {
-        "/var/log/Xorg.0.log", "/var/log/Xorg.0.log.old", NULL
-    };
+    static const char *const fixed[] = { "/var/log/Xorg.0.log",
+                                         "/var/log/Xorg.0.log.old", NULL };
     const char *named[2];
     const char *const *logs = fixed;
     size_t i;
@@ -327,10 +326,11 @@ static int drm_card_of_x(void) {
  * driver. */
 static int x_is_elsewhere(Str *why) {
     int nv = drm_card_of_nouveau();
-    int x  = drm_card_of_x();
+    int x = drm_card_of_x();
 
     if (nv < 0) {
-        osr_info("nouveau is not bound to any DRM card here - nothing to blacklist");
+        osr_info(
+            "nouveau is not bound to any DRM card here - nothing to blacklist");
         return 0;
     }
     if (x < 0) {
@@ -338,7 +338,9 @@ static int x_is_elsewhere(Str *why) {
         return 0;
     }
     if (nv == x) {
-        osr_infof("X is running on card%d, which nouveau drives - leaving it alone", nv);
+        osr_infof(
+            "X is running on card%d, which nouveau drives - leaving it alone",
+            nv);
         return 0;
     }
     str_addz(why, "X runs on another card and ");
@@ -348,24 +350,22 @@ static int x_is_elsewhere(Str *why) {
 static int nouveau_evidence(Str *why) {
     /* Both strings are nouveau's own; neither can come from another driver.
      * Three log locations, because which one exists depends on the init: Void's
-     * boot copy, socklog's kernel stream, dracut/other distros' rotated file. */
-    static const char *const fixed[] = {
-        "/var/log/dmesg.log",
-        "/var/log/socklog/kernel/current",
-        "/var/log/kern.log",
-        NULL
-    };
+     * boot copy, socklog's kernel stream, dracut/other distros' rotated file.
+     */
+    static const char *const fixed[] = { "/var/log/dmesg.log",
+                                         "/var/log/socklog/kernel/current",
+                                         "/var/log/kern.log", NULL };
     const char *named[2];
     const char *const *logs = fixed;
     static const char *const signs[] = {
         "failed to create ce channel",
-        "failed to evaluate ROM got AE_AML_BUFFER_LIMIT",
-        NULL
+        "failed to evaluate ROM got AE_AML_BUFFER_LIMIT", NULL
     };
     size_t i, j;
 
     /* One named log wins over the three guesses: a box that keeps its kernel
-     * log somewhere else says so once, instead of this growing a fourth path. */
+     * log somewhere else says so once, instead of this growing a fourth path.
+     */
     named[0] = env_str("OSR_KERNEL_LOG", "");
     named[1] = NULL;
     if (named[0][0] != '\0') logs = named;
@@ -373,7 +373,8 @@ static int nouveau_evidence(Str *why) {
     for (i = 0; logs[i] != NULL; i++) {
         for (j = 0; signs[j] != NULL; j++) {
             if (log_has(logs[i], signs[j])) {
-                str_addzz(why, "the kernel log has \"", signs[j], "\"", (const char *)NULL);
+                str_addzz(why, "the kernel log has \"", signs[j], "\"",
+                          (const char *)NULL);
                 return 1;
             }
         }
@@ -394,8 +395,7 @@ static void nouveau_quirk(void) {
         str_addz(&why, "OSR_BLACKLIST_NOUVEAU=1 was set");
     } else if (env_long("OSR_GPU_COUNT", 1) > 1
                && strstr(env_str("OSR_GPU_VENDOR", ""), "NVIDIA") != NULL
-               && !nvidia_module_loaded()
-               && nouveau_old_chip()
+               && !nvidia_module_loaded() && nouveau_old_chip()
                && x_is_elsewhere(&why)) {
         want = nouveau_evidence(&why);
     }
@@ -408,13 +408,14 @@ static void nouveau_quirk(void) {
         str_initv(&text, &conf, (Str *)NULL);
         nouveau_conf(&conf);
         str_addz(&text, NOUVEAU_HEADER);
-        str_addz(&text,
-                 "# The discrete GPU is not driving the panel here (AutoAddGPU off) and\n"
-                 "# nouveau failed to initialise it - see modules/xorg.c.\n"
-                 "blacklist nouveau\n"
-                 "# The blacklist alone is advisory for a modalias autoload; this is what\n"
-                 "# makes udev and dracut refuse to load it at all.\n"
-                 "install nouveau /bin/false\n");
+        str_addz(
+            &text,
+            "# The discrete GPU is not driving the panel here (AutoAddGPU off) and\n"
+            "# nouveau failed to initialise it - see modules/xorg.c.\n"
+            "blacklist nouveau\n"
+            "# The blacklist alone is advisory for a modalias autoload; this is what\n"
+            "# makes udev and dracut refuse to load it at all.\n"
+            "install nouveau /bin/false\n");
 
         have = slurp(str_text(&conf), &hlen);
         if (have != NULL && hlen == text.len
@@ -426,8 +427,10 @@ static void nouveau_quirk(void) {
         }
         free(have);
 
-        osr_warnf("blacklisting nouveau: %s (an unused, half-initialised GPU driver "
-                  "is a hard-lock risk)", str_text(&why));
+        osr_warnf(
+            "blacklisting nouveau: %s (an unused, half-initialised GPU driver "
+            "is a hard-lock risk)",
+            str_text(&why));
         (void)osr_write_root(str_text(&conf), str_text(&text));
         /* Without this the module is still autoloaded from the initramfs, where
          * the on-disk blacklist has not been read yet. */
@@ -449,15 +452,17 @@ static void nouveau_quirk(void) {
          * be there: the operator asked (=0), the proprietary driver took over,
          * or the box has no NVIDIA GPU at all any more. A hand-written file
          * with no header of ours is the user's and is never touched. */
-        unwarranted = strcmp(force, "0") == 0
-                      || nvidia_module_loaded()
-                      || strstr(env_str("OSR_GPU_VENDOR", ""), "NVIDIA") == NULL;
+        unwarranted =
+            strcmp(force, "0") == 0 || nvidia_module_loaded()
+            || strstr(env_str("OSR_GPU_VENDOR", ""), "NVIDIA") == NULL;
         if (unwarranted && file_exists(str_text(&conf))
             && log_has(str_text(&conf), NOUVEAU_HEADER)) {
             char *argv[4];
             osr_infof("nouveau no longer needs blacklisting - removing %s",
                       str_text(&conf));
-            argv[0] = (char *)"rm"; argv[1] = (char *)"-f"; argv[2] = conf.p;
+            argv[0] = (char *)"rm";
+            argv[1] = (char *)"-f";
+            argv[2] = conf.p;
             argv[3] = NULL;
             (void)osr_run_root(argv);
             (void)osr_initramfs_regen();
@@ -467,17 +472,30 @@ static void nouveau_quirk(void) {
     str_free(&why);
 }
 
-
 int osrm_xorg(void) {
-    static const char *const pkgs[] = {
-        "xorg-server", "xorg-xinit", "xorg-xauth",
-        "xorg-xrandr", "xorg-xset", "xorg-xsetroot", "xorg-xprop", "xorg-xev",
-        "xorg-xkill", "xorg-xdpyinfo", "xorg-xinput", "xdotool",
-        "xkeyboard-config", "setxkbmap",
-        "xf86-input-libinput", "mesa-dri",
-        "xorg-fonts-misc", "fontconfig",
-        "dbus", "dbus-x11", "polkit", "libnotify", NULL
-    };
+    static const char *const pkgs[] = { "xorg-server",
+                                        "xorg-xinit",
+                                        "xorg-xauth",
+                                        "xorg-xrandr",
+                                        "xorg-xset",
+                                        "xorg-xsetroot",
+                                        "xorg-xprop",
+                                        "xorg-xev",
+                                        "xorg-xkill",
+                                        "xorg-xdpyinfo",
+                                        "xorg-xinput",
+                                        "xdotool",
+                                        "xkeyboard-config",
+                                        "setxkbmap",
+                                        "xf86-input-libinput",
+                                        "mesa-dri",
+                                        "xorg-fonts-misc",
+                                        "fontconfig",
+                                        "dbus",
+                                        "dbus-x11",
+                                        "polkit",
+                                        "libnotify",
+                                        NULL };
     static const char *const elogind[] = { "elogind", NULL };
     Str dir, src, dst, body, why, quirks;
     char *argv[5];
@@ -486,24 +504,28 @@ int osrm_xorg(void) {
     ok = osr_pkg_install_step("Installing X server + session core", pkgs);
 
     /* D-Bus and a seat/login manager must be up before any graphical session:
-     * without them polkit has no authority to talk to, udisks never auto-mounts,
-     * and xss-lock gets no suspend/lid signal to hook (§8). */
-    if (!osr_service_enable("dbus")) osr_warn("could not enable dbus (needs a real init)");
+     * without them polkit has no authority to talk to, udisks never
+     * auto-mounts, and xss-lock gets no suspend/lid signal to hook (§8). */
+    if (!osr_service_enable("dbus"))
+        osr_warn("could not enable dbus (needs a real init)");
 
     /* elogind is systemd-logind carved out for the inits that have no systemd.
      * On a systemd host it is not merely redundant: apt resolves `elogind` by
      * REMOVING systemd-sysv (they both own /run/systemd/seats and Provides:
-     * logind), which takes the running init with it. So the package is chosen by
-     * init, not by distro. */
+     * logind), which takes the running init with it. So the package is chosen
+     * by init, not by distro. */
     if (strcmp(osr_mod_init(), "systemd") == 0) {
         osr_info("systemd provides logind - skipping elogind");
     } else {
-        ok = osr_pkg_install_step("Installing elogind (seat/login manager)", elogind) && ok;
+        ok = osr_pkg_install_step("Installing elogind (seat/login manager)",
+                                  elogind)
+             && ok;
         if (!osr_service_enable("elogind"))
             osr_warn("could not enable elogind (needs a real init)");
     }
 
-    /* --- ~/.xprofile: loader block + layered drop-ins (§5) ------------------ */
+    /* --- ~/.xprofile: loader block + layered drop-ins (§5) ------------------
+     */
     str_initv(&dir, &src, &dst, (Str *)NULL);
     str_addzz(&dir, osr_mod_home(), "/.config/xprofile.d", (const char *)NULL);
     ok = osr_mkdir_p(str_text(&dir)) && ok;
@@ -512,7 +534,8 @@ int osrm_xorg(void) {
 
     /* 10-session.sh -- dotfiles-owned, rice-independent (toolkit workarounds,
      * XDG ids). */
-    str_addzz(&src, osr_mod_dotfiles(), "/xprofile/10-session.sh", (const char *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/xprofile/10-session.sh",
+              (const char *)NULL);
     if (file_exists(str_text(&src))) {
         str_setz(&dst, str_text(&dir), "/10-session.sh", (const char *)NULL);
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
@@ -526,7 +549,8 @@ int osrm_xorg(void) {
     str_setz(&dst, str_text(&dir), "/99-local.sh", (const char *)NULL);
     ok = osr_seed_empty(str_text(&dst)) && ok;
 
-    /* --- ~/.xinitrc: startx without a display manager ----------------------- */
+    /* --- ~/.xinitrc: startx without a display manager -----------------------
+     */
     str_setz(&dst, osr_mod_home(), "/.xinitrc", (const char *)NULL);
     if (!file_exists(str_text(&dst))) {
         osr_info("seeding ~/.xinitrc (startx entry point)");
@@ -535,28 +559,29 @@ int osrm_xorg(void) {
     }
 
     /* --- GPU quirks (root-owned, /etc/X11/xorg.conf.d) ---------------------
-     * Two things that take the whole X SERVER down rather than just an app, both
-     * on old laptops, both invisible until they happen.
+     * Two things that take the whole X SERVER down rather than just an app,
+     * both on old laptops, both invisible until they happen.
      *
-     * 1. glamor on a pre-GL-3 GPU. The modesetting driver accelerates 2D through
-     *    glamor, which is OpenGL - and on gen4/gen5 Intel Mesa can only offer it
-     *    a GL 2.1 context. Recent Mesa aborts() out of gallium there, and because
-     *    glamor runs INSIDE the server, the abort IS an X crash. Turning accel
-     *    off costs software 2D and nothing else - client GL still goes direct to
-     *    the kernel via DRI3.
+     * 1. glamor on a pre-GL-3 GPU. The modesetting driver accelerates 2D
+     * through glamor, which is OpenGL - and on gen4/gen5 Intel Mesa can only
+     * offer it a GL 2.1 context. Recent Mesa aborts() out of gallium there, and
+     * because glamor runs INSIDE the server, the abort IS an X crash. Turning
+     * accel off costs software 2D and nothing else - client GL still goes
+     * direct to the kernel via DRI3.
      * 2. A second GPU screen on a hybrid-graphics laptop. Xorg auto-adds the
      *    discrete GPU as a secondary screen and starts a SECOND glamor stack on
      *    it, doubling the surface area for the same class of crash - for a GPU
      *    that is not driving the panel.
      *
      * The glamor half is gated on EVIDENCE, not on a table of PCI IDs. Three
-     * signatures, any one of which condemns glamor here, plus a manual override:
-     * one was not enough, because the evidence lives in a log that rotates, so a
-     * single grep against a single moment is a coin flip. Say WHICH one matched,
-     * so a run that does nothing can be told apart from a run that found
-     * nothing. */
+     * signatures, any one of which condemns glamor here, plus a manual
+     * override: one was not enough, because the evidence lives in a log that
+     * rotates, so a single grep against a single moment is a coin flip. Say
+     * WHICH one matched, so a run that does nothing can be told apart from a
+     * run that found nothing. */
     str_initv(&body, &why, (Str *)NULL);
-    str_init(&quirks); xorg_conf_path(&quirks, QUIRKS_FILE);
+    str_init(&quirks);
+    xorg_conf_path(&quirks, QUIRKS_FILE);
     if (strcmp(env_str("OSR_X_DISABLE_GLAMOR", ""), "1") == 0) {
         str_addz(&why, "OSR_X_DISABLE_GLAMOR=1 was set");
     } else if (strcmp(env_str("OSR_X_DISABLE_GLAMOR", ""), "0") == 0) {
@@ -570,12 +595,14 @@ int osrm_xorg(void) {
          * would hand the crash back on the next install. Measured exactly that
          * way: the Device section disappeared from a box that needed it, glamor
          * came back on a gen5 iGPU, and the session then died every time a
-         * window mapped. An applied quirk stays applied until asked otherwise. */
+         * window mapped. An applied quirk stays applied until asked otherwise.
+         */
         str_addz(&why, "it is already disabled on this machine (glamor cannot "
                        "log evidence for its own absence)");
     } else if (glamor_gpu_hang()) {
         str_addz(&why, "the kernel logged a GPU hang owned by Xorg");
-    } else if (glamor_old_gl("/var/log/Xorg.0.log") || glamor_old_gl("/var/log/Xorg.0.log.old")) {
+    } else if (glamor_old_gl("/var/log/Xorg.0.log")
+               || glamor_old_gl("/var/log/Xorg.0.log.old")) {
         str_addz(&why, "glamor reported a pre-GL-3 context in the Xorg log");
     } else if (log_has("/var/log/Xorg.0.log.old", "libglamoregl")
                || log_has("/var/log/Xorg.0.log", "libglamoregl")) {
@@ -587,27 +614,27 @@ int osrm_xorg(void) {
     }
 
     if (why.len > 0) {
-        osr_warnf("disabling X 2D acceleration: %s (glamor aborts the whole server here)",
-                  str_text(&why));
+        osr_warnf(
+            "disabling X 2D acceleration: %s (glamor aborts the whole server here)",
+            str_text(&why));
         /* A Device section, NOT an OutputClass. OutputClass forwards a small
          * fixed set of keys (PrimaryGPU, Driver, ModulePath, ...); AccelMethod
          * is a Device option and is simply dropped there. Without a BusID this
-         * matches the first device the driver claimed, which with AutoAddGPU off
-         * is the only one. */
-        str_addz(&body,
-                 "Section \"Device\"\n"
-                 "    Identifier \"osr-gpu0\"\n"
-                 "    Driver \"modesetting\"\n"
-                 "    Option \"AccelMethod\" \"none\"\n"
-                 "EndSection\n\n");
+         * matches the first device the driver claimed, which with AutoAddGPU
+         * off is the only one. */
+        str_addz(&body, "Section \"Device\"\n"
+                        "    Identifier \"osr-gpu0\"\n"
+                        "    Driver \"modesetting\"\n"
+                        "    Option \"AccelMethod\" \"none\"\n"
+                        "EndSection\n\n");
     }
     if (env_long("OSR_GPU_COUNT", 1) > 1) {
-        osr_infof("hybrid graphics (%s GPUs) - not auto-adding the discrete GPU as a second X screen",
-                  env_str("OSR_GPU_COUNT", "1"));
-        str_addz(&body,
-                 "Section \"ServerFlags\"\n"
-                 "    Option \"AutoAddGPU\" \"off\"\n"
-                 "EndSection\n\n");
+        osr_infof(
+            "hybrid graphics (%s GPUs) - not auto-adding the discrete GPU as a second X screen",
+            env_str("OSR_GPU_COUNT", "1"));
+        str_addz(&body, "Section \"ServerFlags\"\n"
+                        "    Option \"AutoAddGPU\" \"off\"\n"
+                        "EndSection\n\n");
     }
 
     if (body.len > 0) {
@@ -632,8 +659,10 @@ int osrm_xorg(void) {
             osr_infof("%s already current, skipping", str_text(&quirks));
         } else {
             osr_infof("installing %s", str_text(&quirks));
-            argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p";
-            argv[2] = (char *)env_str("OSR_XORGCONF_DIR", "/etc/X11/xorg.conf.d");
+            argv[0] = (char *)"mkdir";
+            argv[1] = (char *)"-p";
+            argv[2] =
+                (char *)env_str("OSR_XORGCONF_DIR", "/etc/X11/xorg.conf.d");
             argv[3] = NULL;
             (void)osr_run_root(argv);
             (void)osr_write_root(str_text(&quirks), str_text(&want));
@@ -644,7 +673,9 @@ int osrm_xorg(void) {
     } else if (file_exists(str_text(&quirks))) {
         osr_infof("no GPU quirks needed on this machine - removing %s",
                   str_text(&quirks));
-        argv[0] = (char *)"rm"; argv[1] = (char *)"-f"; argv[2] = quirks.p;
+        argv[0] = (char *)"rm";
+        argv[1] = (char *)"-f";
+        argv[2] = quirks.p;
         argv[3] = NULL;
         (void)osr_run_root(argv);
     }
@@ -658,10 +689,12 @@ int osrm_xorg(void) {
      * us,ru with alt+shift toggle, plus tap-to-click and natural scroll on
      * touchpads. Written only if absent: a machine's input config is machine
      * territory. */
-    str_reset(&dst); xorg_conf_path(&dst, INPUT_FILE);
+    str_reset(&dst);
+    xorg_conf_path(&dst, INPUT_FILE);
     if (!file_exists(str_text(&dst))) {
         osr_infof("installing %s", str_text(&dst));
-        argv[0] = (char *)"mkdir"; argv[1] = (char *)"-p";
+        argv[0] = (char *)"mkdir";
+        argv[1] = (char *)"-p";
         argv[2] = (char *)env_str("OSR_XORGCONF_DIR", "/etc/X11/xorg.conf.d");
         argv[3] = NULL;
         (void)osr_run_root(argv);

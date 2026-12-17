@@ -1,0 +1,29 @@
+# C style of os-rice (AGENTS.md). Checked by test/lint.sh with
+# clang-format 23; older versions format some constructs differently.
+BasedOnStyle: LLVM
+ColumnLimit: 80
+IndentWidth: 4
+ContinuationIndentWidth: 4
+UseTab: Never
+BreakBeforeBraces: Attach
+PointerAlignment: Right
+AlignAfterOpenBracket: Align
+BreakBeforeBinaryOperators: NonAssignment
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortFunctionsOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+IndentCaseLabels: false
+Cpp11BracedListStyle: false
+SpaceBeforeParens: ControlStatements
+# Includes stay in their order: feature macros come before system headers.
+SortIncludes: Never
+IncludeBlocks: Preserve
+MaxEmptyLinesToKeep: 1
+ReflowComments: Never
+AlignTrailingComments: true
+AlignConsecutiveMacros: Consecutive
+AlignEscapedNewlines: Left
+# A string literal stays whole so it can be grepped for; wrap prose by hand.
+BreakStringLiterals: false
