@@ -417,6 +417,7 @@ static const char *posix_srcs[] = {
     "modules/ghostty.c",
     "modules/git-base.c",
     "modules/gnome-focus.c",
+    "modules/gnome-layout.c",
     "modules/gnome-overview.c",
     "modules/gnome-panel.c",
     "modules/go.c",

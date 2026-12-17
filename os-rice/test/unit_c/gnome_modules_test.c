@@ -173,6 +173,44 @@ int main(void) {
     }
 
     /* ================================================================
+     * 1b. gnome-layout -- Alt+Shift, the switch without the popup's grab
+     * ================================================================ */
+#define XKB "org.gnome.desktop.input-sources xkb-options "
+    fresh();
+    on_desktop("i3", "i3");
+    run_module("gnome-layout");
+    db_empty("gnome-layout: nothing is written on a session that is not GNOME");
+
+    fresh();
+    on_desktop("ubuntu:GNOME", "gnome");
+    preset(XKB "@as []");                                /* the stock value */
+    run_module("gnome-layout");
+    db_holds(XKB "['grp:alt_shift_toggle']\n",
+        "gnome-layout: an empty option list gets the Alt+Shift toggle alone, "
+        "not appended after the '@as []' spelling");
+    {
+        int before = db_lines();
+        run_module("gnome-layout");
+        db_holds(XKB "['grp:alt_shift_toggle']\n",
+            "gnome-layout: a rerun leaves the value as it is");
+        osr_assert_true(db_lines() == before,
+            "gnome-layout: a rerun writes no second value (SS2)");
+    }
+
+    fresh();
+    preset(XKB "['compose:ralt']");
+    run_module("gnome-layout");
+    db_holds(XKB "['compose:ralt', 'grp:alt_shift_toggle']\n",
+        "gnome-layout: an option the user set is kept, the toggle appended");
+
+    fresh();
+    preset(XKB "['grp:caps_toggle']");
+    run_module("gnome-layout");
+    db_holds(XKB "['grp:caps_toggle']\n",
+        "gnome-layout: a layout toggle the user already chose is left alone");
+#undef XKB
+
+    /* ================================================================
      * 2. wofi -- Super+R, the launcher
      * ================================================================ */
     fresh();

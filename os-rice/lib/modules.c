@@ -123,6 +123,7 @@ typedef struct {
     X("ghostty",         ghostty,         "x11+wayland", 1) \
     X("git-base",        git_base,        "x11+wayland", 0) \
     X("gnome-focus",     gnome_focus,     "wayland",     0) \
+    X("gnome-layout",    gnome_layout,    "x11+wayland", 0) \
     X("gnome-overview",  gnome_overview,  "x11+wayland", 0) \
     X("gnome-panel",     gnome_panel,     "x11+wayland", 1) \
     X("go",              go,              "x11+wayland", 0) \
