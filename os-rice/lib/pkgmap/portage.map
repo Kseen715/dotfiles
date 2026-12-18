@@ -1,6 +1,6 @@
 # portage.map - logical name -> real Gentoo package atom(s).
-# Only rows where the name actually differs (§1); bare names (zsh, git, curl,
-# lsd, foot, fastfetch, unzip) resolve to unique atoms and pass through unchanged.
+# Only rows where the name actually differs (§1); bare names (zsh, curl, lsd,
+# foot, fastfetch, unzip) resolve to unique atoms and pass through unchanged.
 #
 # Gentoo has no "build-essential" meta: the toolchain (gcc) is already in the
 # @system set of every stage3, so `build` maps to gcc (present -> skipped, §2).
@@ -20,6 +20,11 @@ kernel-tools = sys-power/cpupower dev-util/perf
 
 # TinyCC is dev-lang/tcc; the bare name does not resolve to an atom.
 tcc = dev-lang/tcc
+
+# clang is also dev-python/clang, so the bare name is ambiguous; clang-format
+# ships inside llvm-core/clang.
+clang = llvm-core/clang
+clang-format = llvm-core/clang
 
 # Panel sensors (modules/gnome-panel.c): neither bare name resolves to an atom.
 lm_sensors = sys-apps/lm-sensors
@@ -126,8 +131,8 @@ amd-ucode = sys-kernel/linux-firmware
 intel-ucode = sys-firmware/intel-microcode
 
 # --- USE flags, not packages -------------------------------------------------
-# Gentoo builds these into their parent instead of splitting them out; installing
-# the parent again would be a no-op, so skip (§2 - empty RHS is deliberate).
+# Gentoo builds these into their parent instead of splitting them out;
+# installing the parent again would be a no-op, so empty RHS = skip.
 gvfs-afc =
 gvfs-goa =
 gvfs-gphoto2 =
@@ -152,6 +157,7 @@ virtualbox-guest-utils = app-emulation/virtualbox-guest-additions
 webp-pixbuf-loader =
 gtk-dark-theme = x11-themes/gtk-engines-murrine
 i3lock-color = x11-misc/i3lock
+gh = dev-util/github-cli
 
 # --- not in ::gentoo ---------------------------------------------------------
 # These live only in overlays (GURU, guru-adjacent) or nowhere at all. The rice
@@ -169,7 +175,6 @@ brightnessctl =
 batsignal =
 bibata-cursor-theme =
 cliphist =
-gh =
 gnome-epub-thumbnailer =
 gsimplecal =
 gtklock =

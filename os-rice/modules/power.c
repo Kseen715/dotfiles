@@ -11,10 +11,10 @@
  * thermal tables, so it is skipped elsewhere: on AMD it does nothing and its
  * absence is not a failure.
  *
- * Not packaged on Void (i3-void-packages.md): auto-cpufreq, optimus-manager,
- * envycontrol, nvidia-prime. For hybrid graphics, switcheroo-control is the
- * packaged option and is installed when two GPUs are detected: it is the D-Bus
- * service GTK apps use for "Launch using Discrete Graphics Card".
+ * Not packaged on Void: auto-cpufreq, optimus-manager, envycontrol,
+ * nvidia-prime. For hybrid graphics, switcheroo-control is the packaged
+ * option and is installed when two GPUs are detected: it is the D-Bus service
+ * GTK apps use for "Launch using Discrete Graphics Card".
  *
  * C89.
  */

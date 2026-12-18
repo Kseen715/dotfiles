@@ -18,6 +18,27 @@
 
 #include <stddef.h>
 
+/* refresh_caches -- rebuild the MIME and desktop-entry caches as root. Best
+ * effort: a distro that regenerates them from a package hook has nothing for
+ * this to do. */
+static void refresh_caches(void) {
+    /* The tool, then the directory it indexes. */
+    static const char *const caches[] = { "update-mime-database",
+                                          "/usr/share/mime",
+                                          "update-desktop-database",
+                                          "/usr/share/applications", NULL };
+    char *argv[3];
+    size_t i;
+
+    for (i = 0; caches[i] != NULL; i += 2) {
+        if (!osr_have_cmd(caches[i])) continue;
+        argv[0] = (char *)caches[i];
+        argv[1] = (char *)caches[i + 1];
+        argv[2] = NULL;
+        (void)osr_run_root_quiet(argv);
+    }
+}
+
 int osrm_xdg(void) {
     static const char *const pkgs[] = {
         "xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-utils",
@@ -30,8 +51,8 @@ int osrm_xdg(void) {
     static const char portals[] = "[preferred]\n"
                                   "default=gtk\n"
                                   "org.freedesktop.impl.portal.Settings=gtk\n";
+    char *user_dirs[] = { (char *)"xdg-user-dirs-update", NULL };
     Str dir, dst, src;
-    char *argv[4];
     int ok;
 
     ok = osr_pkg_install_step("Installing XDG portals + basics", pkgs);
@@ -43,24 +64,9 @@ int osrm_xdg(void) {
     str_addzz(&dst, str_text(&dir), "/i3-portals.conf", (const char *)NULL);
     ok = osr_write_user(str_text(&dst), portals) && ok;
 
-    argv[0] = (char *)"xdg-user-dirs-update";
-    argv[1] = NULL;
-    (void)osr_run_step_user("Creating XDG user dirs", argv);
+    (void)osr_run_step_user("Creating XDG user dirs", user_dirs);
+    refresh_caches();
 
-    /* Both caches are best-effort: a distro that regenerates them from a
-     * package hook has nothing for these to do. */
-    if (osr_have_cmd("update-mime-database")) {
-        argv[0] = (char *)"update-mime-database";
-        argv[1] = (char *)"/usr/share/mime";
-        argv[2] = NULL;
-        (void)osr_run_root_quiet(argv);
-    }
-    if (osr_have_cmd("update-desktop-database")) {
-        argv[0] = (char *)"update-desktop-database";
-        argv[1] = (char *)"/usr/share/applications";
-        argv[2] = NULL;
-        (void)osr_run_root_quiet(argv);
-    }
     /* Seeded, not owned: which app opens what is the user's to change, and
      * rewriting it on every rice switch would be obnoxious. */
     str_addzz(&src, osr_mod_dotfiles(), "/xdg/mimeapps.list",

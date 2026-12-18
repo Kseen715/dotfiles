@@ -12,53 +12,36 @@
 
 #include "common.h"
 
-/* The dotfiles repo itself, and where a fetched copy of it lives.
- *
- * Three places need to agree on this: the `osr` launcher's self-bootstrap
- * (piped from curl, no checkout), provision_tree() in osr.c (a released binary
- * standing alone, no tree beside it) and `osr update --src` (a source update
- * with nothing to update yet). They are the same clone -- whichever of them
- * fetched it, the others must find it rather than make a second copy -- so the
- * URL and the destination are stated once, here, rather than three times.
- *
- * $OSR_REPO_URL and $OSR_DEST override, as they do in the launcher.
- */
+/* The dotfiles repo itself. The `osr` launcher's self-bootstrap,
+ * provision_tree() in osr.c and `osr update --src` must find each other's
+ * clone rather than make a second copy, so the URL and the destination are
+ * stated once, here. $OSR_REPO_URL and $OSR_DEST override, as in the
+ * launcher. */
 #define OSR_DOTFILES_REPO_URL "https://github.com/Kseen715/dotfiles.git"
 
-/* osr_dotfiles_dest -- the checkout directory, into `out`. Returns 0 (and
- * leaves out empty) only when the path would not fit.
- *
- * $HOME/.local/share, not $TMPDIR: a tmpdir is swept between boots, so a tree
- * cloned there costs a fresh download of themes/ and rices/ every session and
- * leaves an offline box with nothing. A home that cannot be resolved at all (a
- * daemon, a bare container) falls back to the tmpdir -- a swept tree beats no
- * tree.
- */
+/* osr_dotfiles_dest -- the checkout directory into out: $OSR_DEST, else
+ * $HOME/.local/share/os-rice-dotfiles (a tmpdir is swept between boots), else
+ * the tmpdir when no home resolves. Returns 0, out empty, when it would not
+ * fit. */
 int osr_dotfiles_dest(char *out, unsigned long out_sz);
 
 /* osr_git_repo -- clone <url> into <dir> if it is absent; if it is there and
  * the remote matches, reset a dirty tree then pull; if the remote differs,
  * throw the tree away and clone again. clone_args is a NULL-terminated vector
  * of extra `git clone` flags (--depth 1, ...), or NULL for none. Idempotent
- * (§2). Fatal on a failed clone or pull. */
+ * (§2). Fatal on a failed clone or pull; returns 1. */
 int osr_git_repo(const char *name, const char *url, const char *dir,
                  char *const clone_args[]);
 
-/* osr_zsh_plugin -- clone/update an oh-my-zsh custom plugin, shallow. */
+/* osr_zsh_plugin -- clone or update an oh-my-zsh custom plugin, shallow, into
+ * ~/.oh-my-zsh/custom/plugins/<name>. As osr_git_repo: fatal on failure. */
 int osr_zsh_plugin(const char *name, const char *url);
 
-/* osr_install_omz -- install oh-my-zsh unattended when it is absent (§7 G5:
- * an installed program, not config -- one install method, never vendored).
- *
- * The presence probe is the FILE, not the directory: ~/.oh-my-zsh can exist
- * while holding no oh-my-zsh at all. osr_zsh_plugin creates custom/plugins/
- * inside it, and on a distro that packages omz system-wide (Armbian ships
- * /etc/oh-my-zsh and exports ZSH=/etc/oh-my-zsh from its stock ~/.zshrc)
- * nothing else ever writes a core there. A directory probe would call that
- * stub "already installed": the core would never land, `source
- * $ZSH/oh-my-zsh.sh` would find nothing to read, and the whole plugin list --
- * highlighting, autosuggestions, autocomplete, and with it the up-arrow
- * history widget -- would silently not load. */
+/* osr_install_omz -- install oh-my-zsh unattended when ~/.oh-my-zsh/
+ * oh-my-zsh.sh is absent (§7). The probe is the file, not the directory:
+ * osr_zsh_plugin creates custom/ even where the distro ships omz elsewhere
+ * (Armbian's /etc/oh-my-zsh), and that stub is repaired in place. Fatal on
+ * failure; returns 1. */
 int osr_install_omz(void);
 
 #endif /* OSR_GIT_H */

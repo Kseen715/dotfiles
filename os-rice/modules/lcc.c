@@ -27,7 +27,7 @@
  *     rejects; the driver neutralizes them with -D stubs.
  *   - modern GNU as defaults to 64-bit; the driver passes -32.
  *
- * Idempotent (SS2): when ~/.local/share/lcc/lcc already exists the whole
+ * Idempotent (§2): when ~/.local/share/lcc/lcc already exists the whole
  * build is skipped. Not themable. C89.
  */
 #ifndef _POSIX_C_SOURCE
@@ -38,9 +38,7 @@
 #include "../lib/fetch.h"
 
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #define LCC_URL "https://github.com/drh/lcc/archive/refs/heads/master.tar.gz"
 #define LCC_REL ".local/share/lcc"
@@ -51,20 +49,6 @@ static void join(Str *out, const char *a, const char *b) {
     str_addz(out, a);
     if (out->len > 0 && out->p[out->len - 1] != '/') str_addc(out, '/');
     str_addz(out, b);
-}
-
-/* is_exec -- 1 when path exists and is executable by its owner. */
-static int is_exec(const char *path) {
-    struct stat st;
-    return stat(path, &st) == 0 && (st.st_mode & S_IXUSR) != 0;
-}
-
-/* trim_nl -- drop the single trailing newline osr_run_capture leaves. */
-static void trim_nl(Str *s) {
-    if (s->len > 0 && s->p[s->len - 1] == '\n') {
-        s->p[s->len - 1] = '\0';
-        s->len--;
-    }
 }
 
 /* gcc_print -- `gcc [-m32] -print-file-name=<what>`, returning 1 when gcc
@@ -80,7 +64,7 @@ static int gcc_print(Str *out, int want_m32, const char *what) {
     argv[n] = NULL;
     str_reset(out);
     if (!osr_run_capture(argv, out)) return 0;
-    trim_nl(out);
+    str_trim_trailing(out, '\n');
     return out->len > 0 && strchr(out->p, '/') != NULL;
 }
 
@@ -94,16 +78,6 @@ static void sed_escape(Str *out, const char *s) {
         if (*p == '&' || *p == '\\' || *p == '#') str_addc(out, '\\');
         str_addc(out, *p);
     }
-}
-
-/* run_sh_user -- one osr_run_step_user around `sh -c <script>`. */
-static int run_sh_user(const char *desc, const char *script) {
-    char *argv[4];
-    argv[0] = (char *)"sh";
-    argv[1] = (char *)"-c";
-    argv[2] = (char *)script;
-    argv[3] = NULL;
-    return osr_run_step_user(desc, argv);
 }
 
 /* ensure_toolchain -- a C toolchain (`build` maps to build-essential /
@@ -121,8 +95,8 @@ static int ensure_toolchain(void) {
     if (!gcc_print(&crtbegin, 1, "-print-file-name=crtbegin.o")) {
         osr_pkg_install_step_try("Installing 32-bit dev libraries", ml);
         if (!gcc_print(&crtbegin, 1, "-print-file-name=crtbegin.o")) {
-            osr_warnf("lcc needs 32-bit multilib dev libraries (gcc -m32) and "
-                      "none could be installed - skipping lcc");
+            osr_warn("lcc needs 32-bit multilib dev libraries (gcc -m32) and "
+                     "none could be installed - skipping lcc");
             ok = 0;
         }
     }
@@ -134,7 +108,7 @@ static int ensure_toolchain(void) {
 static int have_downloader(void) {
     osr_fetch_ensure();
     if (osr_fetch_backend()[0] != '\0') return 1;
-    osr_warnf("lcc: no downloader available (curl/wget) - skipping");
+    osr_warn("lcc: no downloader available (curl/wget) - skipping");
     return 0;
 }
 
@@ -148,7 +122,7 @@ static int prepare_tree(const char *prefix, const char *src) {
     str_setz(&script, "rm -rf ", prefix, " && mkdir -p ", src, " ", prefix,
              "/include ", prefix, "/gcc ", prefix, "/include-patch/bits",
              (const char *)NULL);
-    ok = run_sh_user("Preparing lcc install directory", str_text(&script));
+    ok = osr_run_sh_user("Preparing lcc install directory", str_text(&script));
     str_free(&script);
     return ok;
 }
@@ -162,19 +136,19 @@ static int fetch_source(const char *src) {
     str_initv(&gz, &script, (Str *)NULL);
     join(&gz, src, "lcc.tar.gz");
     ok = osr_fetch_download(LCC_URL, str_text(&gz), 0);
-    if (!ok) osr_warnf("lcc: failed to download the source tarball");
+    if (!ok) osr_warn("lcc: failed to download the source tarball");
     if (ok) {
         osr_extract_init(&ex);
         ex.archive = str_text(&gz);
         ex.dest_dir = src;
         ok = osr_extract(&ex);
-        if (!ok) osr_warnf("lcc: failed to extract the source tarball");
+        if (!ok) osr_warn("lcc: failed to extract the source tarball");
     }
     /* The tarball unpacks as lcc-master/; the build expects lcc/. */
     if (ok) {
         str_setz(&script, "mv ", src, "/lcc-master ", src, "/lcc",
                  (const char *)NULL);
-        ok = run_sh_user("Extracting lcc source", str_text(&script));
+        ok = osr_run_sh_user("Extracting lcc source", str_text(&script));
     }
     str_freev(&gz, &script, (Str *)NULL);
     return ok;
@@ -192,7 +166,8 @@ static int patch_driver(const char *prefix, const char *srclcc) {
     str_setz(&script, "cp ", str_text(&patch), " ", srclcc,
              "/etc/linux.c && sed -i 's#@LCCPREFIX@#", str_text(&esc), "/#g' ",
              srclcc, "/etc/linux.c", (const char *)NULL);
-    ok = run_sh_user("Patching lcc driver for this host", str_text(&script));
+    ok =
+        osr_run_sh_user("Patching lcc driver for this host", str_text(&script));
     str_freev(&patch, &esc, &script, (Str *)NULL);
     return ok;
 }
@@ -208,7 +183,7 @@ static int ship(const char *desc, const char *name, const char *prefix,
     str_addz(&patch, name);
     str_setz(&script, "cp ", str_text(&patch), " ", prefix, rel,
              (const char *)NULL);
-    ok = run_sh_user(desc, str_text(&script));
+    ok = osr_run_sh_user(desc, str_text(&script));
     str_freev(&patch, &script, (Str *)NULL);
     return ok;
 }
@@ -249,8 +224,8 @@ static int install_support(const char *prefix, const char *srclcc) {
               "/gcc/crtbegin.o && ln -sf \"", str_text(&crtend), "\" ", prefix,
               "/gcc/crtend.o && ln -sf \"", str_text(&libgcc), "\" ", prefix,
               "/gcc/libgcc.a", (const char *)NULL);
-    ok = run_sh_user("Installing lcc headers and gcc support dir",
-                     str_text(&script));
+    ok = osr_run_sh_user("Installing lcc headers and gcc support dir",
+                         str_text(&script));
     str_freev(&crtbegin, &crtend, &libgcc, &incdir, &script, (Str *)NULL);
     return ok;
 }
@@ -267,8 +242,8 @@ static int build(const char *prefix, const char *srclcc) {
     str_setz(&script, "cd ", srclcc, " && make BUILDDIR=", prefix,
              " CC=\"cc -m32 -std=gnu89\" CFLAGS=\"-g\" liblcc",
              (const char *)NULL);
-    ok =
-        run_sh_user("Building lcc runtime library (32-bit)", str_text(&script));
+    ok = osr_run_sh_user("Building lcc runtime library (32-bit)",
+                         str_text(&script));
     /* rcc's C front end must tolerate an *identical* typedef redeclaration:
      * with _XOPEN_SOURCE set, glibc's glob.h and <stddef.h> both typedef
      * size_t, and where gcc accepts the C11-style identical redeclaration the
@@ -278,9 +253,9 @@ static int build(const char *prefix, const char *srclcc) {
         join(&patch, osr_mod_root(), "modules/src/lcc-patch-decl.sh");
         str_setz(&script, "sh ", str_text(&patch), " ", srclcc, "/src/decl.c",
                  (const char *)NULL);
-        ok =
-            run_sh_user("Patching rcc to accept identical typedef redefinition",
-                        str_text(&script));
+        ok = osr_run_sh_user(
+            "Patching rcc to accept identical typedef redefinition",
+            str_text(&script));
     }
     if (ok) {
         str_setz(&script, "cd ", srclcc, " && make BUILDDIR=", prefix,
@@ -288,7 +263,7 @@ static int build(const char *prefix, const char *srclcc) {
         str_addz(&script,
                  " HOSTFILE=etc/linux.c CC=\"cc -std=gnu89\" CFLAGS=\"-g\" "
                  "rcc lburg cpp lcc bprint");
-        ok = run_sh_user("Building lcc compiler", str_text(&script));
+        ok = osr_run_sh_user("Building lcc compiler", str_text(&script));
     }
     str_freev(&patch, &script, (Str *)NULL);
     return ok;
@@ -306,9 +281,9 @@ static int verify(const char *prefix, const char *src) {
         "#include <stdio.h>\nint main(void){printf(\"lcc ok\\n\");return 0;}\n");
     str_setz(&script, "cd ", src, " && ", prefix,
              "/lcc -o hello hello.c && ./hello", (const char *)NULL);
-    ok = run_sh_user("Verifying lcc on a hello world", str_text(&script));
+    ok = osr_run_sh_user("Verifying lcc on a hello world", str_text(&script));
     if (!ok)
-        osr_warnf(
+        osr_warn(
             "lcc built but its hello world did not run - something is off");
     str_free(&script);
     return ok;
@@ -324,7 +299,7 @@ static int link_onto_path(const char *prefix) {
     join(&bin, osr_mod_home(), ".local/bin");
     str_setz(&script, "mkdir -p ", str_text(&bin), " && ln -sf ", prefix,
              "/lcc ", str_text(&bin), "/lcc", (const char *)NULL);
-    ok = run_sh_user("Linking lcc onto PATH", str_text(&script));
+    ok = osr_run_sh_user("Linking lcc onto PATH", str_text(&script));
     str_freev(&bin, &script, (Str *)NULL);
     return ok;
 }
@@ -342,10 +317,8 @@ int osrm_lcc(void) {
     s = str_text(&src);
     l = str_text(&srclcc);
 
-    /* Idempotency probe (SS2): the driver already in place means the whole
-     * build is skipped -- no network, no compiler, no rerun cost. */
     join(&driver, p, "lcc");
-    if (is_exec(str_text(&driver))) {
+    if (file_is_exec(str_text(&driver))) {
         osr_infof("lcc already installed at %s - skipping", p);
     } else {
         ok = ensure_toolchain() && have_downloader() && prepare_tree(p, s)

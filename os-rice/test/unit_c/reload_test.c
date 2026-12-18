@@ -1,7 +1,7 @@
 /* test/unit_c/reload_test.c -- what lib/reload.c must do once the new config
  * layers are on disk: tell the running programs to re-read them.
  *
- * This is the last step of `osr apply theme` (SS6a), and its blast radius is
+ * This is the last step of `osr apply theme` (§6a), and its blast radius is
  * the worst in the tree. Everything here runs inside the session it is
  * changing, so a wrong signal does not produce a wrong colour -- it produces a
  * logged-out user with unsaved work gone. The rules that follow from that are
@@ -23,8 +23,6 @@
  * rather than run -- nothing here may signal a real process or poke the dconf
  * of whoever runs the suite. `pgrep` answers from marker files, so "what is
  * running" is a property of the scenario.
- *
- * Replaces test/unit/reload_c_parity.sh and reload.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -123,6 +121,7 @@ static void strip_comments(HStr *out, const char *src) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another, each a few assertions. */
     osr_sb_init(&sb);
 
     /* pgrep answers from marker files, so "is waybar running" is the
@@ -414,6 +413,19 @@ int main(void) {
     osr_sb_write(&sb, "state/gtk-theme", "'Adwaita-dark'\n", 0644);
     fails("gsettings");
     osr_assert_rc(reload("gtk"), 0, "gtk: a failed gsettings is not fatal");
+
+    /* A name holding both quote kinds comes back from gsettings in double
+     * quotes, where a shell would run the `$(...)`: the value goes back as
+     * an argument, verbatim, and nothing in it runs. */
+    fresh();
+    osr_sb_write(&sb, "state/gtk-theme", "\"x'$(touch $STATE/ran)\"\n", 0644);
+    reload("gtk");
+    osr_assert_log(&sb,
+                   "gsettings set org.gnome.desktop.interface gtk-theme "
+                   "\"x'$(touch $STATE/ran)\"",
+                   "gtk: the theme name is handed back verbatim");
+    osr_assert_absent(&sb, "state/ran",
+                      "gtk: and no shell ever sees it, so nothing in it runs");
 
     /* ================================================================
      * 6. Both at once (XWayland, or a nested session)

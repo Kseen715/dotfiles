@@ -24,9 +24,9 @@
 
 /* dest_for -- a fresh directory per case, under the temp directory.
  *
- * ponytail: not deleted afterwards. A recursive delete is thirty lines of
- * #ifdef for two hundred bytes of scratch in a directory the system already
- * cleans; the pid in the name is what keeps two runs apart. */
+ * shortcut: not deleted afterwards, since a recursive delete is thirty lines
+ * of #ifdef for a few hundred bytes the system cleans; add one if the
+ * fixtures grow. The pid in the name keeps two runs apart. */
 static const char *dest_for(const char *tag) {
     static char buf[OSR_PATH_MAX];
     char leaf[128];
@@ -35,6 +35,8 @@ static const char *dest_for(const char *tag) {
     return buf;
 }
 
+/* unpack -- osr_extract of archive into dest through the vendored path only,
+ * strip leading components dropped. Returns its result. */
 static int unpack(const char *archive, const char *dest, int strip) {
     OsrExtract o;
     osr_extract_init(&o);
@@ -61,6 +63,7 @@ static int file_is(const char *dir, const char *rel, const char *want) {
     return same;
 }
 
+/* case_format -- assert the fixture sniffs as the format named want. */
 static void case_format(const char *fixture, const char *want) {
     char label[128];
     char path[OSR_PATH_MAX];
@@ -71,6 +74,7 @@ static void case_format(const char *fixture, const char *want) {
 
 /* case_tree -- one fixture, unpacked, checked against what make.sh put in. */
 static void case_tree(const char *fixture, const char *tag) {
+    /* Over 40 lines: one assertion per file the fixture carries. */
     char path[OSR_PATH_MAX];
     char label[160];
     const char *dest = dest_for(tag);
@@ -114,6 +118,7 @@ static void case_tree(const char *fixture, const char *tag) {
 }
 
 int main(void) {
+    /* Over 40 lines: one block per case. */
     const char *dest;
 
     OSR_T_INIT();

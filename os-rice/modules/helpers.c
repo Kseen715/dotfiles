@@ -1,35 +1,26 @@
 /* modules/helpers.c -- the "preferred application" layer: which program the
- * REST of the desktop launches when it needs a terminal or a file manager, and
+ * rest of the desktop launches when it needs a terminal or a file manager, and
  * a guarantee that the answer resolves to something installed.
  *
- * Every desktop environment has this and i3 has none of it, which produces the
- * most confusing class of bug in an i3 desktop: a menu entry that is present,
- * enabled, and does nothing at all.
- *
- *   Thunar's "Open Terminal Here" is not a Thunar setting. Thunar shells out to
- *   `exo-open --launch TerminalEmulator`, and exo resolves that role through
- *   ~/.config/xfce4/helpers.rc. Outside XFCE nothing ever writes that file, so
- *   exo has no candidate, exits non-zero, and Thunar reports nothing.
- *
- * Three things, in the order they depend on each other:
+ * Every desktop environment has this and i3 has none of it. Thunar's "Open
+ * Terminal Here" runs `exo-open --launch TerminalEmulator`, and exo resolves
+ * that role through ~/.config/xfce4/helpers.rc; outside XFCE nothing writes
+ * that file, so the menu entry silently does nothing.
  *
  *   1. exo            the resolver itself (Debian splits the tools out as
  *                     exo-utils; apt.map carries the row)
  *   2. a helper entry osr-term (i3/scripts/term.sh) is the session's one
- *      for osr-term   terminal launcher, and nothing ships an X-XFCE-Helper
- *                     .desktop for it, so the role would resolve to a name exo
- *                     cannot expand. Pointing the role at osr-term rather than
- *                     at alacritty directly is deliberate: exo gets the same
- *                     degrade-to-something-that-runs behaviour as $mod+Return,
- *                     instead of its own second opinion about which terminal
- *                     this machine has.
- *   3. xterm          the escape hatch. Every terminal a rice would pick is
- *                     GPU-accelerated, so any of them can fail on a machine
- *                     where the rest of the session is fine. One package is the
- *                     difference between "my terminal is broken" and "I cannot
- *                     open a terminal to find out why".
+ *      for osr-term   terminal launcher, and nothing ships the X-XFCE-Helper
+ *                     .desktop exo needs to expand it. Pointing the role at
+ *                     osr-term rather than at a terminal directly gives exo
+ *                     the same degrade-to-something-that-runs behaviour as
+ *                     $mod+Return.
+ *   3. xterm          the escape hatch: every terminal a rice picks is
+ *                     GPU-accelerated and can fail where the rest of the
+ *                     session works, and then a plain terminal is the way to
+ *                     find out why.
  *
- * Both files are SEEDED, not installed as layers (§5): which terminal opens is
+ * Both files are seeded, not installed as layers (§5): which terminal opens is
  * a preference, and the user editing helpers.rc must be the last word.
  *
  * Linux-only; there is no #ifdef _WIN32 half. C89.
@@ -82,15 +73,8 @@ int osrm_helpers(void) {
 
     /* Root-owned on purpose: a helper id is resolved from the system dir, and
      * the per-user ~/.local/share/xfce4/helpers path is not read by every exo
-     * build. The seed only writes when nothing is there, so a distro that ever
-     * starts shipping this id wins.
-     *
-     * The directory is a variable only so the unit test can aim at a fixture
-     * (§11): the seed asks the filesystem whether the file is already there,
-     * and against the real /usr/share that question is answered by the
-     * developer's own box -- on one where the rice IS installed the seed
-     * short-circuits and the test asserting the write fails. Same override
-     * trick as OSR_DESKTOP_DIRS in yandex-browser. */
+     * build. A seed never overwrites, so a distro that starts shipping this id
+     * wins. OSR_XFCE_HELPERS_DIR is for the unit test (§11). */
     str_init(&path);
     str_addzz(&path,
               env_str("OSR_XFCE_HELPERS_DIR", "/usr/share/xfce4/helpers"),

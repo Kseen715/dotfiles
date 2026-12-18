@@ -36,6 +36,8 @@ static const char *const module_cflags[] = { "-std=c89", "-Wall",
                                              "-fPIC",    "-shared" };
 #define MODULE_CFLAGS_COUNT (sizeof(module_cflags) / sizeof(module_cflags[0]))
 
+/* valid_name -- 1 when name is non-empty [a-z0-9_-]: it becomes a path under
+ * modules/ and a symbol name, so nothing else may pass. */
 static int valid_name(const char *name) {
     const unsigned char *p = (const unsigned char *)name;
     if (*p == '\0') return 0;
@@ -48,6 +50,7 @@ static int valid_name(const char *name) {
     return 1;
 }
 
+/* hash_bytes -- h with n bytes of p folded in (FNV-1a). */
 static unsigned long hash_bytes(unsigned long h, const char *p, size_t n) {
     size_t i;
     for (i = 0; i < n; i++) {
@@ -57,6 +60,7 @@ static unsigned long hash_bytes(unsigned long h, const char *p, size_t n) {
     return h;
 }
 
+/* hash_file -- fold the contents of path into *h; 0 when it cannot be read. */
 static int hash_file(unsigned long *h, const char *path) {
     char *buf;
     size_t len;
@@ -67,6 +71,8 @@ static int hash_file(unsigned long *h, const char *path) {
     return 1;
 }
 
+/* mkdir_private -- `mkdir -p` with mode 0700, 1 on success. Private because
+ * the cache holds objects this process loads and runs. */
 static int mkdir_private(const char *path) {
     char *copy;
     char *p;
@@ -89,6 +95,8 @@ static int mkdir_private(const char *path) {
     return ok;
 }
 
+/* split_words -- split buf in place at blanks into out; returns the word
+ * count, 0 when there is none or more than cap. */
 static size_t split_words(char *buf, char **out, size_t cap) {
     char *p = buf;
     size_t n = 0;
@@ -103,6 +111,7 @@ static size_t split_words(char *buf, char **out, size_t cap) {
     return n;
 }
 
+/* add_path -- out = a/b, without doubling a slash that ends a. */
 static void add_path(Str *out, const char *a, const char *b) {
     str_reset(out);
     str_addz(out, a);
@@ -110,8 +119,13 @@ static void add_path(Str *out, const char *a, const char *b) {
     str_addz(out, b);
 }
 
+/* compile_module -- compile source into the shared object output with the
+ * command line in compiler (split at blanks). On failure it warns with the
+ * compiler's diagnostics and returns 0. */
 static int compile_module(const char *compiler, const char *root,
                           const char *source, const char *output) {
+    /* Over 40 lines: one argv from the compiler words, the flags and the
+     * paths, then the compiler's diagnostics on failure. */
     char *compiler_copy;
     char *words[COMPILER_WORDS];
     char *argv[COMPILE_ARGS];
@@ -155,18 +169,9 @@ static int compile_module(const char *compiler, const char *root,
     return ok;
 }
 
-/* wait_for_lock -- the mkdir lock around one cache entry's compile.
- *
- * mkdir is the lock because it is the one atomic create POSIX gives without a
- * file to leave behind. The cost is that a run killed mid-compile leaves the
- * directory standing, and nothing on the system will ever remove it: without
- * the takeover below, every later run of that module waits the full timeout
- * and then fails permanently, on a machine whose only fault was a Ctrl-C.
- *
- * So a lock older than LOCK_STALE_SECONDS is treated as abandoned and removed.
- * The window is far longer than any compile of a single module, and losing the
- * race to remove it is harmless -- the loser simply finds the directory gone or
- * re-created and keeps waiting. */
+/* lock_is_stale -- 1 when the lock directory is older than LOCK_STALE_SECONDS,
+ * far longer than any one compile. A run killed mid-compile leaves its lock
+ * standing and nothing else removes it, so every later run would time out. */
 static int lock_is_stale(const char *lock) {
     struct stat st;
     time_t now = time(NULL);
@@ -174,12 +179,16 @@ static int lock_is_stale(const char *lock) {
     return now > st.st_mtime && now - st.st_mtime > LOCK_STALE_SECONDS;
 }
 
+/* wait_for_lock -- take the lock directory, trying every 10 ms up to
+ * LOCK_TRIES times and removing a stale one; 1 when taken. mkdir is the one
+ * atomic create POSIX offers that leaves no file behind. */
 static int wait_for_lock(const char *lock) {
     int tries;
     for (tries = 0; tries < LOCK_TRIES; tries++) {
         if (mkdir(lock, 0700) == 0) return 1;
         if (errno != EEXIST) return 0;
         if (lock_is_stale(lock)) {
+            /* Losing this race is harmless: the loser keeps waiting. */
             osr_warnf("removing stale module lock: %s", lock);
             rmdir(lock);
             continue;
@@ -189,6 +198,8 @@ static int wait_for_lock(const char *lock) {
     return 0;
 }
 
+/* module_compiler -- $OSR_MODULE_CC, else $CC, else the first of cc, gcc,
+ * clang and tcc on PATH, else "cc" so the exec failure names a compiler. */
 static const char *module_compiler(void) {
     const char *configured = env_str("OSR_MODULE_CC", env_str("CC", ""));
     if (*configured != '\0') return configured;
@@ -196,41 +207,30 @@ static const char *module_compiler(void) {
     if (osr_have_cmd("gcc")) return "gcc";
     if (osr_have_cmd("clang")) return "clang";
     if (osr_have_cmd("tcc")) return "tcc";
-    return "cc"; /* Keeps the eventual exec failure specific and actionable. */
+    return "cc";
 }
 
-int osr_module_runtime_run(const char *name) {
-    const char *root = osr_mod_root();
-    const char *compiler = module_compiler();
-    const char *cache_root = env_str("XDG_CACHE_HOME", "");
+/* module_hash -- the cache key of a module: a hash of its source, the two
+ * headers it compiles against, the compiler, the flags, the ABI and the host.
+ * 0 when one of the files cannot be read. */
+static int module_hash(unsigned long *out, const char *root, const char *source,
+                       const char *compiler) {
+    static const char *const headers[] = { "lib/module.h", "lib/common.h" };
     struct utsname uts;
     unsigned long hash = 2166136261UL;
-    Str source, header, common_header, cache, object, lock, temporary, symbol;
-    char key[64];
-    int fd;
+    Str header;
     size_t i;
-    int have_lock = 0;
-    void *handle;
-    void *address;
-    int (*run)(void) = NULL;
+    int ok;
 
-    if (!valid_name(name)) {
-        osr_warn("invalid C module name");
-        return 0;
+    str_init(&header);
+    ok = hash_file(&hash, source);
+    for (i = 0; ok && i < sizeof(headers) / sizeof(headers[0]); i++) {
+        add_path(&header, root, headers[i]);
+        ok = hash_file(&hash, str_text(&header));
     }
+    str_free(&header);
+    if (!ok) return 0;
 
-    str_initv(&source, &header, &common_header, &cache, &object, &lock,
-              &temporary, &symbol, (Str *)NULL);
-    add_path(&source, root, "modules/");
-    str_addzz(&source, name, ".c", (const char *)NULL);
-    add_path(&header, root, "lib/module.h");
-    add_path(&common_header, root, "lib/common.h");
-    if (!hash_file(&hash, str_text(&source))
-        || !hash_file(&hash, str_text(&header))
-        || !hash_file(&hash, str_text(&common_header))) {
-        osr_warnf("cannot read runtime module source: %s", str_text(&source));
-        goto fail;
-    }
     hash = hash_bytes(hash, compiler, strlen(compiler));
     for (i = 0; i < MODULE_CFLAGS_COUNT; i++)
         hash = hash_bytes(hash, module_cflags[i], strlen(module_cflags[i]));
@@ -240,82 +240,133 @@ int osr_module_runtime_run(const char *name) {
         hash = hash_bytes(hash, uts.sysname, strlen(uts.sysname));
         hash = hash_bytes(hash, uts.machine, strlen(uts.machine));
     }
-    sprintf(key, "%08lx", hash);
+    *out = hash;
+    return 1;
+}
 
-    if (*cache_root != '\0')
-        str_addz(&cache, cache_root);
-    else {
-        str_addz(&cache, osr_mod_home());
-        str_addz(&cache, "/.cache");
-    }
-    str_addzz(&cache, "/os-rice/modules/abi-", OSR_MODULE_RUNTIME_ABI,
-              (const char *)NULL);
-    if (!mkdir_private(str_text(&cache))) {
-        osr_warnf("cannot create module cache: %s", str_text(&cache));
-        goto fail;
-    }
-    str_addzz(&object, str_text(&cache), "/", name, "-", key, ".so",
-              (const char *)NULL);
+/* build_object -- compile source to object unless it exists, under the
+ * entry's lock so concurrent runs compile it once; 1 when object exists.
+ * The compile goes to a temporary renamed into place, so object is whole. */
+static int build_object(const char *compiler, const char *root,
+                        const char *source, const char *object) {
+    Str lock, temporary;
+    int fd;
+    int ok = 1;
 
-    if (!file_exists(str_text(&object))) {
-        str_addzz(&lock, str_text(&object), ".lock", (const char *)NULL);
-        if (!wait_for_lock(str_text(&lock))) {
-            osr_warnf("cannot lock module cache entry: %s", str_text(&lock));
-            goto fail;
-        }
-        have_lock = 1;
-        if (!file_exists(str_text(&object))) {
-            str_addzz(&temporary, str_text(&object), ".tmp.XXXXXX",
-                      (const char *)NULL);
-            fd = mkstemp(temporary.p);
-            if (fd < 0) {
-                osr_warn("cannot create temporary module output");
-                goto fail;
-            }
+    if (file_exists(object)) return 1;
+    str_initv(&lock, &temporary, (Str *)NULL);
+    str_addzz(&lock, object, ".lock", (const char *)NULL);
+    if (!wait_for_lock(str_text(&lock))) {
+        osr_warnf("cannot lock module cache entry: %s", str_text(&lock));
+        str_freev(&lock, &temporary, (Str *)NULL);
+        return 0;
+    }
+
+    if (!file_exists(object)) {
+        str_addzz(&temporary, object, ".tmp.XXXXXX", (const char *)NULL);
+        fd = mkstemp(temporary.p);
+        if (fd < 0) {
+            osr_warn("cannot create temporary module output");
+            ok = 0;
+        } else {
             close(fd);
-            if (!compile_module(compiler, root, str_text(&source),
-                                str_text(&temporary)))
-                goto fail;
-            if (rename(str_text(&temporary), str_text(&object)) != 0) {
+            ok = compile_module(compiler, root, source, str_text(&temporary));
+            if (ok && rename(str_text(&temporary), object) != 0) {
                 osr_warn("cannot publish compiled module");
-                unlink(str_text(&temporary));
-                goto fail;
+                ok = 0;
             }
+            if (!ok) unlink(str_text(&temporary));
         }
-        rmdir(str_text(&lock));
-        have_lock = 0;
     }
+    rmdir(str_text(&lock));
+    str_freev(&lock, &temporary, (Str *)NULL);
+    return ok;
+}
 
-    handle = dlopen(str_text(&object), RTLD_NOW | RTLD_LOCAL);
+/* call_entry -- load object and return what its osrm_<name> returns ('-' in
+ * name read as '_'), 0 when it cannot be loaded. An object that does not
+ * load is deleted, so the next run compiles it again. */
+static int call_entry(const char *name, const char *object) {
+    Str symbol;
+    const char *p;
+    const char *error;
+    void *handle;
+    void *address;
+    int (*run)(void) = NULL;
+
+    handle = dlopen(object, RTLD_NOW | RTLD_LOCAL);
     if (handle == NULL) {
         osr_warnf("cannot load module %s: %s", name, dlerror());
-        unlink(str_text(&object));
-        goto fail;
+        unlink(object);
+        return 0;
     }
+
+    str_init(&symbol);
     str_addz(&symbol, "osrm_");
-    {
-        const char *p;
-        for (p = name; *p != '\0'; p++) str_addc(&symbol, *p == '-' ? '_' : *p);
-    }
+    for (p = name; *p != '\0'; p++) str_addc(&symbol, *p == '-' ? '_' : *p);
     dlerror();
     address = dlsym(handle, str_text(&symbol));
     if (address == NULL) {
-        const char *error = dlerror();
+        error = dlerror();
         osr_warnf("module %s has no %s entry point%s%s", name,
                   str_text(&symbol), error != NULL ? ": " : "",
                   error != NULL ? error : "");
         dlclose(handle);
-        goto fail;
+        str_free(&symbol);
+        return 0;
     }
+    str_free(&symbol);
+    /* ISO C has no cast from an object pointer to a function pointer. */
     memcpy(&run, &address, sizeof(run));
-    str_freev(&source, &header, &common_header, &cache, &object, &lock,
-              &temporary, &symbol, (Str *)NULL);
     return run();
+}
 
-fail:
-    if (have_lock) rmdir(str_text(&lock));
-    if (temporary.len > 0) unlink(str_text(&temporary));
-    str_freev(&source, &header, &common_header, &cache, &object, &lock,
-              &temporary, &symbol, (Str *)NULL);
-    return 0;
+/* cache_dir -- append the module cache directory for this ABI to out, under
+ * $XDG_CACHE_HOME or else ~/.cache. */
+static void cache_dir(Str *out) {
+    const char *cache_root = env_str("XDG_CACHE_HOME", "");
+
+    if (*cache_root != '\0')
+        str_addz(out, cache_root);
+    else
+        str_addzz(out, osr_mod_home(), "/.cache", (const char *)NULL);
+    str_addzz(out, "/os-rice/modules/abi-", OSR_MODULE_RUNTIME_ABI,
+              (const char *)NULL);
+}
+
+int osr_module_runtime_run(const char *name) {
+    const char *root = osr_mod_root();
+    const char *compiler = module_compiler();
+    unsigned long hash;
+    char key[64];
+    Str source, cache, object;
+    int ok = 0;
+
+    if (!valid_name(name)) {
+        osr_warn("invalid C module name");
+        return 0;
+    }
+
+    str_initv(&source, &cache, &object, (Str *)NULL);
+    add_path(&source, root, "modules/");
+    str_addzz(&source, name, ".c", (const char *)NULL);
+    if (!module_hash(&hash, root, str_text(&source), compiler)) {
+        osr_warnf("cannot read runtime module source: %s", str_text(&source));
+        goto done;
+    }
+    sprintf(key, "%08lx", hash);
+
+    cache_dir(&cache);
+    if (!mkdir_private(str_text(&cache))) {
+        osr_warnf("cannot create module cache: %s", str_text(&cache));
+        goto done;
+    }
+    str_addzz(&object, str_text(&cache), "/", name, "-", key, ".so",
+              (const char *)NULL);
+
+    if (build_object(compiler, root, str_text(&source), str_text(&object)))
+        ok = call_entry(name, str_text(&object));
+done:
+    str_freev(&source, &cache, &object, (Str *)NULL);
+    return ok;
 }

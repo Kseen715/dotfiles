@@ -7,16 +7,16 @@
  *
  * Config is split by ownership (§5), same shape as foot:
  *
- *   config          dotfiles-owned (10-layer) -- overwritten on update; carries
+ *   config          dotfiles-owned (10-layer), overwritten on update; carries
  *                   the ssh-comfort settings (terminfo, OSC 52 clipboard) and
- *                   the 0.75 transparency
- *   ghostty-theme   rice-owned palette (90-layer) -- swapped on rice switch
+ *                   the background opacity
+ *   ghostty-theme   rice-owned palette (90-layer), swapped on rice switch
  *                   (§6), falling back to the dotfiles default when a rice
  *                   ships none
  *
  * `config` ends with `config-file = ?ghostty-theme`, so the palette layer swaps
- * independently of the base -- the §5 split applied to a DE config. The '?'
- * keeps a missing palette from being a startup error.
+ * independently of the base. The '?' keeps a missing palette from being a
+ * startup error.
  *
  * C89.
  */
@@ -27,14 +27,8 @@
 #include <stddef.h>
 
 static const char GSK_CAIRO_SCRIPT[] =
-    "\n"
-    "            sed -i \"/^GSK_RENDERER=/d\" /etc/environment\n"
-    "            printf \"GSK_RENDERER=cairo\\n\" >>/etc/environment\n"
-    "        ";
-
-static int nerd_font(void *ctx) {
-    return osr_install_nerd_font((const char *)ctx);
-}
+    "sed -i \"/^GSK_RENDERER=/d\" /etc/environment\n"
+    "printf \"GSK_RENDERER=cairo\\n\" >>/etc/environment\n";
 
 /* version_line -- the version in `ghostty +version` output, stripped of its
  * leading `Version:` and its padding, first such line only. Appends nothing
@@ -78,80 +72,81 @@ static void split_ver(const char *ver, int *major, int *minor) {
     for (i = 0; i < nlen; i++) *minor = *minor * 10 + (rest[i] - '0');
 }
 
-int osrm_ghostty(void) {
-    static const char *const pkgs[] = { "ghostty", "unzip", "fontconfig",
-                                        NULL };
-    Str dst, out, ver;
+/* shell_features -- the shell-integration-features value the installed
+ * Ghostty understands, from `ghostty +version`; "" below 1.1. Warns below
+ * 1.2, which lacks the ssh features. Returns a static string. */
+static const char *shell_features(void) {
+    Str out, ver;
+    char *argv[3];
     const char *features = "";
-    char *argv[6];
-    int major = 0, minor = 0;
-    int ok;
+    int major, minor;
 
-    ok = osr_pkg_install_step("Installing Ghostty", pkgs);
-    ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono")
-         && ok;
-
-    ok = osr_install_dotfile("ghostty/config", ".config/ghostty/config") && ok;
-
-    /* --- shell-integration features, gated on the installed version ---------
-     * `shell-integration-features` is all-or-nothing: one unrecognised value
-     * and Ghostty discards the entire key and shows a config error at the top
-     * of every window. ssh-env and ssh-terminfo are 1.2+, so on an older build
-     * asking for them costs `sudo` and `title` as well as the ssh comfort -- a
-     * strictly worse terminal than saying nothing. Hence: probe, then write
-     * only what this build knows. */
-    str_initv(&dst, &out, &ver, (Str *)NULL);
+    str_initv(&out, &ver, (Str *)NULL);
     argv[0] = (char *)"ghostty";
     argv[1] = (char *)"+version";
     argv[2] = NULL;
     (void)osr_run_capture(argv, &out);
     version_line(&ver, str_text(&out));
-    split_ver(ver.len > 0 ? str_text(&ver) : "0", &major, &minor);
+    if (ver.len == 0) str_addc(&ver, '0');
+    split_ver(str_text(&ver), &major, &minor);
 
     if (major > 1 || (major == 1 && minor >= 2)) {
         features = "ssh-env,ssh-terminfo,sudo";
     } else {
-        /* `sudo` is 1.1+. Below that there is nothing safe to name, and an
-         * empty file leaves every feature on its default -- which is the
-         * correct answer, not a degraded one. */
+        /* Below 1.1 nothing is safe to name, and an empty file leaves every
+         * feature on its default. */
         if (major == 1 && minor >= 1) features = "sudo";
         osr_warnf(
             "ghostty %s predates ssh-env/ssh-terminfo (1.2+): remote TERM fixes are off",
-            ver.len > 0 ? str_text(&ver) : "0");
+            str_text(&ver));
     }
+    str_freev(&out, &ver, (Str *)NULL);
+    return features;
+}
 
-    str_setz(&dst, osr_mod_home(), "/.config/ghostty", (const char *)NULL);
+/* wslg_software_gsk -- set GSK_RENDERER=cairo in /etc/environment under
+ * WSLg, where both accelerated GSK backends leave stale glyphs in the
+ * titlebar. Returns 1, also off WSL. */
+static int wslg_software_gsk(void) {
+    char *argv[4];
+
+    /* /etc/environment is the only file both launch paths read (the WSLg
+     * shortcut runs /usr/bin/ghostty with no shell and no desktop file), and
+     * OSR_VIRT keeps it off a real desktop, where `gl` is right and cheaper. */
+    if (strcmp(env_str("OSR_VIRT", "none"), "wsl") != 0) return 1;
+    argv[0] = (char *)"sh";
+    argv[1] = (char *)"-c";
+    argv[2] = (char *)GSK_CAIRO_SCRIPT;
+    argv[3] = NULL;
+    return osr_run_step_root(
+        "Ghostty: software GSK renderer (WSLg titlebar artifact)", argv);
+}
+
+int osrm_ghostty(void) {
+    static const char *const pkgs[] = { "ghostty", "unzip", "fontconfig",
+                                        NULL };
+    Str dst, line;
+    const char *features;
+    int ok;
+
+    ok = osr_pkg_install_step("Installing Ghostty", pkgs);
+    ok = osr_step_nerd_font() && ok;
+
+    ok = osr_install_dotfile("ghostty/config", ".config/ghostty/config") && ok;
+
+    /* One value Ghostty does not know and it discards the whole
+     * shell-integration-features key, with a config error in every window,
+     * so the file names only what this build knows. Rewritten every run, so
+     * an upgrade can turn the ssh features on. */
+    features = shell_features();
+    str_initv(&dst, &line, (Str *)NULL);
+    str_addzz(&dst, osr_mod_home(), "/.config/ghostty", (const char *)NULL);
     ok = osr_mkdir_p(str_text(&dst)) && ok;
     str_addz(&dst, "/ghostty-features");
-    if (*features != '\0') {
-        /* Rewritten, not appended: a Ghostty upgrade has to be able to turn the
-         * ssh features ON, and ensure_line could only ever add a second,
-         * later-winning copy of the key. */
-        argv[0] = (char *)"sh";
-        argv[1] = (char *)"-c";
-        argv[2] = (char *)"printf \"shell-integration-features = %s\\n\" "
-                          "\"$1\" >\"$2\"";
-        argv[3] = (char *)"sh";
-        argv[4] = (char *)features;
-        argv[5] = NULL;
-        {
-            char *full[7];
-            size_t i;
-            for (i = 0; i < 5; i++) full[i] = argv[i];
-            full[5] = dst.p;
-            full[6] = NULL;
-            (void)osr_run_user(full);
-        }
-    } else {
-        argv[0] = (char *)"sh";
-        argv[1] = (char *)"-c";
-        argv[2] = (char *)":>\"$1\"";
-        argv[3] = (char *)"sh";
-        argv[4] = dst.p;
-        argv[5] = NULL;
-        (void)osr_run_user(argv);
-    }
+    if (*features != '\0')
+        str_addzz(&line, "shell-integration-features = ", features, "\n",
+                  (const char *)NULL);
+    (void)osr_write_user(str_text(&dst), str_text(&line));
 
     str_setz(&dst, osr_mod_home(), "/.config/ghostty/ghostty-theme",
              (const char *)NULL);
@@ -160,29 +155,7 @@ int osrm_ghostty(void) {
                                  ".config/ghostty/ghostty-theme")
              && ok;
 
-    /* --- WSLg: force the software GSK renderer ------------------------------
-     * GTK draws Ghostty's window chrome through GSK, and under WSLg both
-     * accelerated GSK backends damage-track the titlebar wrongly, leaving a
-     * sliver of the old glyph stranded when the centered title shrinks. Clean
-     * on GSK_RENDERER=cairo, the software path.
-     *
-     * /etc/environment, because it is the only file BOTH launch paths read: the
-     * WSLDVCPlugin shortcut runs /usr/bin/ghostty with no shell and no desktop
-     * file in the loop, and `ghostty` from the cli sees no desktop entry at
-     * all. Distro-global rather than per-app, and that is the honest tradeoff
-     * -- what is broken is WSLg's GL stack, not Ghostty. Guarded by OSR_VIRT so
-     * a real desktop, where `gl` is both correct and cheaper, never sees it. */
-    if (strcmp(env_str("OSR_VIRT", "none"), "wsl") == 0) {
-        argv[0] = (char *)"sh";
-        argv[1] = (char *)"-c";
-        argv[2] = (char *)GSK_CAIRO_SCRIPT;
-        argv[3] = NULL;
-        ok =
-            osr_run_step_root(
-                "Ghostty: software GSK renderer (WSLg titlebar artifact)", argv)
-            && ok;
-    }
-
-    str_freev(&dst, &out, &ver, (Str *)NULL);
+    ok = wslg_software_gsk() && ok;
+    str_freev(&dst, &line, (Str *)NULL);
     return ok;
 }

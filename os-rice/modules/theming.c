@@ -30,20 +30,14 @@
 #include <string.h>
 #include <unistd.h>
 
-static int nerd_font(void *ctx) {
-    return osr_install_nerd_font((const char *)ctx);
-}
-
 /* gset -- `gsettings set org.gnome.desktop.interface <key> <value>` as the
- * riced account, then read the key back and say so when it did not take.
+ * riced account, then read the key back and warn when it did not take.
  *
  * Best-effort (there is no dconf daemon in a container, and a desktop that
  * does not read these keys is not a failed rice, §9), but not silent.
  * `gsettings set` exits 0 on a write dconf then drops (a session bus the
  * caller cannot reach, a schema shadowed by a snap's GSETTINGS_SCHEMA_DIR),
- * so the exit status alone proves nothing and the desktop would keep its old
- * colours with no line anywhere saying why. The read-back is the only honest
- * check. */
+ * so only the read-back shows the desktop kept its old colours. */
 static void gset(const char *key, const char *value) {
     char *argv[6];
     Str got;
@@ -64,7 +58,7 @@ static void gset(const char *key, const char *value) {
     str_init(&got);
     argv[1] = (char *)"get";
     argv[4] = NULL;
-    if (osr_run_user_capture(argv, &got) != 0) {
+    if (!osr_run_user_capture(argv, &got)) {
         str_free(&got);
         return;
     }
@@ -111,16 +105,13 @@ static int theme_present(const char *sub, const char *name) {
     return there;
 }
 
-/* want_theme -- make sure the theme the theme.list asks for is actually here.
+/* want_theme -- install the named theme (sub: "themes" or "icons") when it
+ * is missing, outside a theme-only pass, and warn when it is still missing.
  *
  * gsettings and settings.ini take a NAME, and a name nothing provides is not
- * an error anywhere: GTK quietly falls back to Adwaita and the rice looks
- * half-applied with no line saying why. So install it when it is missing and
- * we are allowed to install (a theme-only pass has no sudo and no business
- * touching packages), and say so when it is still missing after that. The
- * package is looked up under the theme's own name, which is what the pkgmap
- * rows at the end of any.map are for; a name with no row and no package fails
- * one non-fatal step and lands on the same warning. */
+ * an error anywhere: GTK quietly falls back to Adwaita with no line saying
+ * why. The package is the theme's own name, which the pkgmap rows at the end
+ * of any.map translate; a name with no package fails one non-fatal step. */
 static void want_theme(const char *sub, const char *name, const char *what) {
     const char *pkg[2];
     Str desc;
@@ -161,9 +152,7 @@ static int install_packages(void) {
 
     ok = osr_pkg_install_step("Installing theming stack", stack);
     ok = osr_pkg_install_step("Installing fonts", fonts) && ok;
-    ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono")
-         && ok;
+    ok = osr_step_nerd_font() && ok;
     return ok;
 }
 
@@ -255,56 +244,61 @@ static void set_gnome_keys(void) {
     str_free(&value);
 }
 
-/* install_xresources -- ~/.Xresources: dotfiles base + rice palette (§5 by
- * composition). Xresources has no usable include for a per-user path, so the
- * installed file is generated: the base (Xft rendering, DPI) followed by the
- * rice's color block. */
+/* merge_xresources -- `xrdb -merge <path>` as the riced account, so a running
+ * X session takes the palette without a relogin. Best effort; nothing without
+ * $DISPLAY or xrdb. */
+static void merge_xresources(const char *path) {
+    char *argv[4];
+
+    if (!env_is_set("DISPLAY") || !osr_have_cmd("xrdb")) return;
+    argv[0] = (char *)"xrdb";
+    argv[1] = (char *)"-merge";
+    argv[2] = (char *)path;
+    argv[3] = NULL;
+    (void)osr_run_user_quiet(argv);
+}
+
+/* install_xresources -- ~/.Xresources: the dotfiles base (Xft rendering, DPI)
+ * followed by the theme's color block, composed into one file because
+ * Xresources has no usable include for a per-user path (§5). Returns 0 when
+ * the install failed; no base or no theme colors installs nothing. */
 static int install_xresources(void) {
-    /* Over 40 lines: compose, write, install and merge share the temp files. */
     Str colors, base, body, tmp, dst;
+    char *a, *b;
+    size_t alen, blen;
+    FILE *f;
     int is_temp = 0;
     int ok = 1;
 
     str_initv(&colors, &base, &body, &tmp, &dst, (Str *)NULL);
     str_addzz(&base, osr_mod_dotfiles(), "/xresources/Xresources",
               (const char *)NULL);
-    if (file_exists(str_text(&base))
-        && osr_theme_source(&colors, "xresources", "colors", &is_temp)) {
-        char *a, *b;
-        size_t alen, blen;
-
-        a = slurp(str_text(&base), &alen);
-        b = slurp(str_text(&colors), &blen);
-        if (a != NULL) str_add(&body, a, alen);
-        if (b != NULL) str_add(&body, b, blen);
-        free(a);
-        free(b);
-
-        str_addzz(&tmp, env_str("TMPDIR", "/tmp"), "/osr-xresources-",
-                  (const char *)NULL);
-        str_addl(&tmp, (long)getpid());
-        {
-            FILE *f = fopen(str_text(&tmp), "wb");
-            if (f != NULL) {
-                if (body.len > 0) (void)fwrite(str_text(&body), 1, body.len, f);
-                fclose(f);
-                str_setz(&dst, osr_mod_home(), "/.Xresources",
-                         (const char *)NULL);
-                ok = osr_install_file(str_text(&tmp), str_text(&dst)) && ok;
-            }
-            (void)unlink(str_text(&tmp));
-        }
-        if (is_temp) (void)unlink(str_text(&colors));
-        if (env_is_set("DISPLAY") && osr_have_cmd("xrdb")) {
-            char *argv[4];
-            str_setz(&dst, osr_mod_home(), "/.Xresources", (const char *)NULL);
-            argv[0] = (char *)"xrdb";
-            argv[1] = (char *)"-merge";
-            argv[2] = dst.p;
-            argv[3] = NULL;
-            (void)osr_run_user_quiet(argv);
-        }
+    if (!file_exists(str_text(&base))
+        || !osr_theme_source(&colors, "xresources", "colors", &is_temp)) {
+        str_freev(&colors, &base, &body, &tmp, &dst, (Str *)NULL);
+        return 1;
     }
+
+    a = slurp(str_text(&base), &alen);
+    b = slurp(str_text(&colors), &blen);
+    if (a != NULL) str_add(&body, a, alen);
+    if (b != NULL) str_add(&body, b, blen);
+    free(a);
+    free(b);
+    if (is_temp) (void)unlink(str_text(&colors));
+
+    str_addzz(&tmp, osr_tmpdir(), "/osr-xresources-", (const char *)NULL);
+    str_addl(&tmp, osr_pid());
+    str_addzz(&dst, osr_mod_home(), "/.Xresources", (const char *)NULL);
+    f = fopen(str_text(&tmp), "wb");
+    if (f != NULL) {
+        if (body.len > 0) (void)fwrite(str_text(&body), 1, body.len, f);
+        fclose(f);
+        ok = osr_install_file(str_text(&tmp), str_text(&dst));
+    }
+    (void)unlink(str_text(&tmp));
+    merge_xresources(str_text(&dst));
+
     str_freev(&colors, &base, &body, &tmp, &dst, (Str *)NULL);
     return ok;
 }
@@ -332,10 +326,9 @@ int osrm_theming(void) {
     Str dst;
     int ok = 1;
 
-    /* Packages only on a real install. Every verb underneath is neutralised
-     * on a theme pass anyway, so there these steps would print "Installing
-     * ..." lines that install nothing, and a reported failure would say
-     * "Installing ... failed" on a pass that was never allowed to install. */
+    /* Packages only on a real install: on a theme pass every verb underneath
+     * is neutralised, and the steps would print "Installing ..." lines (or a
+     * failure) for installs that cannot happen. */
     if (!osr_theme_only()) ok = install_packages();
     ok = install_qt_env() && ok;
     if (*osr_mod_theme() == '\0') return ok;

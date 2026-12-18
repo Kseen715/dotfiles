@@ -13,17 +13,11 @@
  *   run <argv...>             the whole installer
  *
  * The report and final lines go through common.h's log_line, so the palette
- * and the `%-8s` tag stay in exactly one implementation.
+ * and the `%-8s` tag stay in one implementation. test/unit_c/install_test.c
+ * states what the runner must do with an option loop and a manifest.
  *
- * What the runner must do with an option loop and a manifest is stated in
- * test/unit_c/install_test.c.
- *
- * ONE RUNNER, on both systems. Three of its steps have no counterpart off
- * POSIX and say so where they are: the sudo warm-up (which is really "ask for
- * the one privilege prompt this run needs, up front": the same intent, a
- * different mechanism, see privilege_warmup), the DMI re-probe (DMI is a
- * Linux-side reading of SMBIOS), and the `.sh` module path (a shell module is
- * a POSIX thing).
+ * One runner on both systems. The privilege warm-up differs in mechanism
+ * (privilege_warmup), and the DMI re-probe has no Windows counterpart.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -57,22 +51,18 @@
  * the two listings
  * ------------------------------------------------------------------ */
 
-/* osr_root -- $OSR_ROOT, exported by the `osr` front end. */
-static const char *osr_root(void) { return env_str("OSR_ROOT", "."); }
-
 /* list_dir -- print "  <name>" for each entry of $OSR_ROOT/<dir> that holds
  * <marker>. A missing directory lists nothing rather than failing. */
-static void list_dir(const char *dir, const char *marker,
-                     const char *strip_suffix) {
+static void list_dir(const char *dir, const char *marker) {
     Str path, names, out;
     size_t pos = 0;
     Line line;
 
     str_init(&path);
-    str_addzz(&path, osr_root(), "/", dir, (const char *)NULL);
+    str_addzz(&path, osr_mod_root(), "/", dir, (const char *)NULL);
 
     str_init(&names);
-    osr_list_dir(&names, str_text(&path), marker, strip_suffix);
+    osr_list_dir(&names, str_text(&path), marker, NULL);
     str_free(&path);
 
     str_init(&out);
@@ -86,23 +76,12 @@ static void list_dir(const char *dir, const char *marker,
     str_free(&out);
 }
 
-/* collect_dir -- list_dir's names, into out instead of stdout. */
-static void collect_dir(Str *out, const char *dir, const char *strip_suffix) {
-    Str path;
-
-    str_init(&path);
-    str_addzz(&path, osr_root(), "/", dir, (const char *)NULL);
-    osr_list_dir(out, str_text(&path), NULL, strip_suffix);
-    str_free(&path);
-}
-
+/* by_name -- qsort order for C strings, by the locale's collation. */
 static int by_name(const void *a, const void *b) {
     return strcoll(*(const char *const *)a, *(const char *const *)b);
 }
 
-/* cmd_list_modules -- both kinds in one alphabetical list: the shell scripts
- * under modules/ and the C ones the core implements (lib/modules.c). A rice
- * never says which kind it wants, so neither does the listing. */
+/* cmd_list_modules -- the registry's modules, in the locale's order. */
 static void cmd_list_modules(void) {
     Str all;
     Str out;
@@ -114,7 +93,6 @@ static void cmd_list_modules(void) {
     size_t i;
 
     str_init(&all);
-    collect_dir(&all, "modules", ".sh");
     osr_module_names(&all);
 
     while (next_line(str_text(&all), all.len, &pos, &line)) {
@@ -146,6 +124,7 @@ static void cmd_list_modules(void) {
  * usage
  * ------------------------------------------------------------------ */
 
+/* usage_to -- the install.sh help, to fp. */
 static void usage_to(FILE *fp) {
     Str o;
     str_init(&o);
@@ -198,7 +177,10 @@ typedef struct {
     Str pos;
 } Args;
 
+/* parse_args -- the install.sh options in argv into a. a->pos holds the
+ * positionals, each after a space; the caller frees it. */
 static void parse_args(Args *a, int argc, char **argv) {
+    /* Over 40 lines: one branch per option. */
     const char *user = "";
     const char *theme = "";
     const char *module_mode = "";
@@ -264,6 +246,7 @@ static void parse_args(Args *a, int argc, char **argv) {
     a->pos = pos;
 }
 
+/* cmd_parse_args -- `install parse-args`: parse_args as shell assignments. */
 static int cmd_parse_args(int argc, char **argv) {
     Args a;
     Str out;
@@ -293,6 +276,7 @@ static int cmd_parse_args(int argc, char **argv) {
  * a module. A final line with no newline still counts. 0 when the file cannot
  * be opened. */
 static int read_manifest(Str *modules, Str *requires_, const char *path) {
+    /* Over 40 lines: a byte reader, then the trim and the line's kind. */
     FILE *fp;
     Str line;
     int c;
@@ -350,6 +334,8 @@ static int read_manifest(Str *modules, Str *requires_, const char *path) {
     return 1;
 }
 
+/* cmd_manifest -- `install manifest`: OSR_MODULES and OSR_REQUIRES as shell
+ * assignments; exit 1 when the file cannot be read. */
 static int cmd_manifest(const char *path) {
     Str modules, requires_, out;
 
@@ -380,22 +366,46 @@ static long count_words(const char *list) {
     return n;
 }
 
+/* cmd_count -- `install count`: count_words of list, to stdout. */
 static int cmd_count(const char *list) {
     printf("%ld\n", count_words(list));
     return 0;
+}
+
+/* split_words -- list's whitespace-separated words as a malloc'd,
+ * NULL-terminated vector pointing into buf, which this fills (an initialised
+ * Str); *count gets how many. Free the vector, then buf. */
+static char **split_words(Str *buf, const char *list, size_t *count) {
+    char **words;
+    char *p;
+
+    *count = 0;
+    str_addz(buf, list);
+    words = (char **)malloc((count_words(list) + 1) * sizeof *words);
+    if (words == NULL) osr_die_oom();
+    p = buf->p;
+    while (p != NULL && *p != '\0') {
+        while (*p != '\0' && is_space(*p)) *p++ = '\0';
+        if (*p == '\0') break;
+        words[(*count)++] = p;
+        while (*p != '\0' && !is_space(*p)) p++;
+    }
+    words[*count] = NULL;
+    return words;
 }
 
 /* ---------------------------------------------------------------------
  * the report lines
  * ------------------------------------------------------------------ */
 
+/* info_line -- an [INFO] log line for msg, appended to out. */
 static void info_line(Str *out, const char *msg) {
     log_line(out, "OSR_CYAN", "[INFO]", NULL, msg);
 }
 
 /* opt -- append lead, the variable and tail only when the variable is set and
  * non-empty, which is how every one of these lines drops the facets that were
- * not detected (§7). */
+ * not detected. */
 static void opt(Str *s, const char *lead, const char *var, const char *tail) {
     const char *v = env_str(var, NULL);
     if (v == NULL) return;
@@ -415,6 +425,8 @@ static void kernel_release(Str *out) {
 #endif
 }
 
+/* report_base -- the distro, package manager, kernel and user lines,
+ * appended to out. */
 static void report_base(Str *out) {
     Str l;
 
@@ -443,17 +455,14 @@ static void report_base(Str *out) {
     str_free(&l);
 }
 
-static void report_hw(Str *out) {
+/* report_cpu -- the cpu line, appended to out: the model is optional, the
+ * arch never is; threads only when SMT actually doubles them up ("cores=4
+ * threads=4" is noise). */
+static void report_cpu(Str *out) {
     Str hw;
-    Str ram;
-    Str accel;
     long cores = env_long("OSR_CPU_CORES", 0);
     long threads = env_long("OSR_CPU_THREADS", 0);
-    long sticks = env_long("OSR_RAM_STICKS", 0);
-    long channels = env_long("OSR_RAM_CHANNELS", 0);
 
-    /* cpu: the model is optional, the arch never is; threads only when SMT
-     * actually doubles them up ("cores=4 threads=4" is noise). */
     str_init(&hw);
     opt(&hw, "cpu=", "OSR_CPU_MODEL", " ");
     str_addzz(&hw, "arch=", env_str("OSR_CPU_ARCH", ""), (const char *)NULL);
@@ -470,6 +479,14 @@ static void report_hw(Str *out) {
     }
     info_line(out, str_text(&hw));
     str_free(&hw);
+}
+
+/* report_ram -- the ram line, appended to out; nothing when no RAM fact was
+ * detected. */
+static void report_ram(Str *out) {
+    Str ram;
+    long sticks = env_long("OSR_RAM_STICKS", 0);
+    long channels = env_long("OSR_RAM_CHANNELS", 0);
 
     str_init(&ram);
     opt(&ram, "ram=", "OSR_RAM_TOTAL", "");
@@ -491,31 +508,38 @@ static void report_hw(Str *out) {
     }
     if (ram.len > 0) info_line(out, str_text(&ram));
     str_free(&ram);
+}
+
+/* report_accel -- the hwaccel line (gpu, npu), appended to out; nothing when
+ * neither was detected. */
+static void report_accel(Str *out) {
+    Str accel;
 
     str_init(&accel);
     if (env_str("OSR_GPU_MODEL", NULL) != NULL) {
-        str_addzz(&accel, "gpu=", env_str("OSR_GPU_MODEL", ""),
+        str_addzz(&accel, "hwaccel: gpu=", env_str("OSR_GPU_MODEL", ""),
                   (const char *)NULL);
     } else if (env_str("OSR_GPU_VENDOR", NULL) != NULL) {
-        str_addzz(&accel, "gpu=", env_str("OSR_GPU_VENDOR", ""),
+        str_addzz(&accel, "hwaccel: gpu=", env_str("OSR_GPU_VENDOR", ""),
                   (const char *)NULL);
     }
     if (env_str("OSR_NPU_VENDOR", NULL) != NULL) {
-        if (accel.len > 0) str_addc(&accel, ' ');
-        str_addzz(&accel, "npu=", env_str("OSR_NPU_VENDOR", ""),
-                  (const char *)NULL);
+        str_addz(&accel, accel.len > 0 ? " npu=" : "hwaccel: npu=");
+        str_addz(&accel, env_str("OSR_NPU_VENDOR", ""));
     }
-    if (accel.len > 0) {
-        Str line;
-        str_init(&line);
-        str_addz(&line, "hwaccel: ");
-        str_add(&line, str_text(&accel), accel.len);
-        info_line(out, str_text(&line));
-        str_free(&line);
-    }
+    if (accel.len > 0) info_line(out, str_text(&accel));
     str_free(&accel);
 }
 
+/* report_hw -- the cpu, ram and hwaccel lines, appended to out. */
+static void report_hw(Str *out) {
+    report_cpu(out);
+    report_ram(out);
+    report_accel(out);
+}
+
+/* cmd_report -- `install report base|hw` to stdout; exit 2 for anything
+ * else. */
 static int cmd_report(const char *which) {
     Str out;
     str_init(&out);
@@ -532,7 +556,7 @@ static int cmd_report(const char *which) {
     return 0;
 }
 
-/* cmd_final -- the closing success() line: which one depends on how the run
+/* final_line -- the closing [DONE] line: which one depends on how the run
  * was started, and `switch` is install with a different sentence (§6). */
 static void final_line(const char *module_mode, const char *modules,
                        const char *mode, const char *rice) {
@@ -556,22 +580,7 @@ static void final_line(const char *module_mode, const char *modules,
     str_freev(&out, &l, (Str *)NULL);
 }
 
-static int cmd_final(const char *module_mode, const char *modules,
-                     const char *mode, const char *rice) {
-    final_line(module_mode, modules, mode, rice);
-    return 0;
-}
-
-/* ---------------------------------------------------------------------
- * the runner
- *
- * A `.sh` file under modules/ still runs as a module, handed to a shell (§11a).
- * It gets the facts in its environment (every OSR_* variable the runner
- * exported) and plain sh, without os-rice's verbs (pkg_install, install_layer
- * and the rest are C functions): enough for a one-off local module, not for a
- * real one. A module that needs the verbs is written in C and registered in
- * lib/modules.c.
- * ------------------------------------------------------------------ */
+/* --- the runner ---------------------------------------------------------- */
 
 /* list_themes -- a query into the theme manifests, not a directory scan: a
  * theme is a dir with a theme.list, and the line carries its description. */
@@ -599,32 +608,18 @@ static void list_themes(void) {
     str_free(&all);
 }
 
-/* privilege_warmup -- ask for whatever privilege this run needs ONCE, before
- * any work, so that no step prompts mid-loop (section 7).
- *
- * The same intent on both systems, two mechanisms, because the two systems
- * grant privilege differently. POSIX warms a sudo CREDENTIAL and keeps it
- * warm, while every step still runs as the user and escalates per command.
- * Windows has no credential to warm: privilege belongs to the process, so the
- * equivalent is to relaunch this run elevated (lib/elevate.h) -- once, up
- * front, and only when something actually needs it.
- *
- * Best-effort on both. A declined prompt is not fatal: on POSIX the steps
- * escalate lazily through as_root anyway, and on Windows the per-user routes
- * (scoop, a source: builder writing under %LOCALAPPDATA%) still work.
- */
 #ifdef _WIN32
 
+/* privilege_warmup -- take the one UAC prompt this run needs before any work
+ * (§8): relaunch elevated (lib/elevate.h) when a module in the list needs
+ * Administrator. Called first with NULL, before the list is known, which is a
+ * no-op here. A declined prompt is not fatal: the per-user routes (scoop, a
+ * source: builder under %LOCALAPPDATA%) still work. */
 static void privilege_warmup(const char *modules) {
     char **names;
-    size_t count = 0;
+    size_t count;
     Str copy;
-    char *p;
 
-    /* Called once before anything is known and once with the resolved module
-     * list; only the second call can be answered here, because whether this
-     * run needs Administrator is a question about the packages it is going to
-     * install and nothing else. */
     if (modules == NULL) return;
     if (osr_is_admin()) return;
 
@@ -632,18 +627,7 @@ static void privilege_warmup(const char *modules) {
      * manager is missing and its installer is machine-wide, or when a source:
      * builder declares that its recipe ends in one. */
     str_init(&copy);
-    str_addz(&copy, modules);
-    names = (char **)malloc((count_words(modules) + 1) * sizeof *names);
-    if (names == NULL) osr_die_oom();
-    p = copy.p;
-    while (*p != '\0') {
-        while (*p != '\0' && is_space(*p)) *p++ = '\0';
-        if (*p == '\0') break;
-        names[count++] = p;
-        while (*p != '\0' && !is_space(*p)) p++;
-    }
-    names[count] = NULL;
-
+    names = split_words(&copy, modules, &count);
     if (count > 0 && osr_pkg_needs_admin(names, (int)count)) {
         osr_elevate_now("some packages need a package manager that only an "
                         "Administrator can install.");
@@ -654,13 +638,52 @@ static void privilege_warmup(const char *modules) {
 
 #else /* !_WIN32 */
 
+/* sudo_keeper -- the forked child that keeps the sudo ticket warm: re-stamps
+ * it every minute and exits once its parent, the run, is gone. Never
+ * returns. */
+static void sudo_keeper(void) {
+    pid_t parent = getppid();
+    char *keep[4];
+    int devnull;
+
+    /* Off the controlling terminal: the keeper's sudo opens /dev/tty and
+     * saves/restores its termios, and doing that while the run prints leaves
+     * the tty mid-change, so log lines come out stair-stepped (LF with no
+     * CR). setsid drops the tty, and stdin is /dev/null so sudo cannot reach
+     * one anyway. */
+    setsid();
+    devnull = open("/dev/null", O_RDWR);
+    if (devnull >= 0) {
+        dup2(devnull, 0);
+        dup2(devnull, 1);
+        dup2(devnull, 2);
+        if (devnull > 2) close(devnull);
+    }
+    keep[0] = (char *)"sudo";
+    keep[1] = (char *)"-n";
+    keep[2] = (char *)"true";
+    keep[3] = NULL;
+    /* Polled once a second, not slept a minute: a keeper that sleeps through
+     * the run's end holds a live ticket for up to a minute after it. */
+    for (;;) {
+        int i;
+        (void)osr_run_quiet(keep);
+        for (i = 0; i < 60; i++) {
+            sleep(1);
+            if (kill(parent, 0) != 0) _exit(0);
+        }
+    }
+}
+
+/* privilege_warmup -- warm a sudo ticket once, before any work, so no step
+ * prompts mid-loop (§8), and keep it warm for the run. Every step still runs
+ * as the user and escalates per command, so the module list is ignored and
+ * only the first call acts. Best-effort: a declined prompt leaves the steps
+ * to escalate lazily. */
 static void privilege_warmup(const char *modules) {
     static int warmed = 0;
     char *argv[3];
-    pid_t keeper;
 
-    /* The ticket covers every later escalation whatever the module list is, so
-     * the first call is the one that matters and the second is a no-op. */
     (void)modules;
     if (warmed) return;
     warmed = 1;
@@ -669,47 +692,7 @@ static void privilege_warmup(const char *modules) {
     argv[1] = (char *)"-v";
     argv[2] = NULL;
     if (osr_run_quiet(argv) != 0) return;
-
-    /* The keep-alive: re-stamp the ticket every minute, and exit with the run.
-     * Detached so it cannot hold the terminal, and it dies when its parent
-     * does, which kill(parent, 0) notices. */
-    keeper = osr_fork();
-    if (keeper != 0) return;
-    {
-        pid_t parent = getppid();
-        char *keep[4];
-        int devnull;
-        /* Off the controlling terminal, for real: the keeper's `sudo` opens
-         * /dev/tty and saves/restores its termios, and doing that while the
-         * run is printing leaves the tty mid-change -- log lines then come
-         * out stair-stepped (LF with no CR). setsid drops the tty, and stdin
-         * goes to /dev/null so sudo cannot reach one anyway. */
-        setsid();
-        devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, 0);
-            dup2(devnull, 1);
-            dup2(devnull, 2);
-            if (devnull > 2) close(devnull);
-        }
-        keep[0] = (char *)"sudo";
-        keep[1] = (char *)"-n";
-        keep[2] = (char *)"true";
-        keep[3] = NULL;
-        /* Polled once a second rather than slept a whole minute: the ticket
-         * only needs re-stamping every 60s, but the parent's death has to be
-         * noticed promptly -- a keeper that sleeps through it holds a live
-         * sudo ticket for up to a minute after the run it belonged to is
-         * gone, and re-stamps it once more before finding out. */
-        for (;;) {
-            int i;
-            (void)osr_run_quiet(keep);
-            for (i = 0; i < 60; i++) {
-                sleep(1);
-                if (kill(parent, 0) != 0) _exit(0);
-            }
-        }
-    }
+    if (osr_fork() == 0) sudo_keeper();
 }
 
 #endif /* _WIN32 */
@@ -730,7 +713,7 @@ static void ram_retry(void) {
     if (env_long("OSR_RAM_STICKS", 0) != 0) return;
     if (!osr_have_cmd("dmidecode")
         && file_exists("/sys/firmware/dmi/tables/smbios_entry_point")) {
-        /* Forked: a failed install (no perms, no net) must not abort the run --
+        /* Forked: a failed install (no perms, no net) must not abort the run;
          * the RAM line just degrades to the size from /proc/meminfo. */
         pid_t pid = osr_fork();
         if (pid == 0) _exit(osr_pkg_install(dmi) ? 0 : 1);
@@ -740,34 +723,11 @@ static void ram_retry(void) {
 #endif
 }
 
-/* run_sh_module -- hand a `.sh` module to a shell. Nothing is sourced around
- * it: the facts reach it through the environment (see the runner note). */
-static int run_sh_module(const char *path) {
-#ifdef _WIN32
-    /* There is no shell to hand it to, and inventing one would mean shipping a
-     * PowerShell dependency this core exists to remove. A module here is a
-     * registry row or it is nothing. */
-    osr_warnf("module not found: %s -- a module is a C unit registered in "
-              "lib/modules.c, and there is no shell tier on this system",
-              path);
-    return 0;
-#else
-    char *argv[4];
-    argv[0] = (char *)"sh";
-    argv[1] = (char *)path;
-    argv[2] = NULL;
-    argv[3] = NULL;
-    return osr_run(argv) == 0;
-#endif
-}
-
-/* run_one -- one manifest entry, C or `.sh`. The C module wins where both
- * exist, and a rice.list never says which kind it asked for.
- *
- * A failing module ends the run: a half-applied mutation is not something to
- * limp on from. It ends it SILENTLY: the module has already said why. */
+/* run_one -- one manifest entry. A failing module ends the run, silently:
+ * the module has already said why, and a half-applied mutation is not
+ * something to limp on from. */
 static void run_one(const char *mod, long *n) {
-    Str msg, path;
+    Str msg;
 
     *n += 1;
     {
@@ -780,17 +740,8 @@ static void run_one(const char *mod, long *n) {
     osr_log_step(str_text(&msg));
     str_free(&msg);
 
-    str_init(&path);
-    if (osr_module_has(mod)) {
-        if (!osr_module_run(mod, 0)) exit(1);
-        str_free(&path);
-        return;
-    }
-    str_addzz(&path, osr_root(), "/modules/", mod, ".sh", (const char *)NULL);
-    if (!file_exists(str_text(&path)))
-        osr_die("module not found: %s (%s)", mod, str_text(&path));
-    if (!run_sh_module(str_text(&path))) exit(1);
-    str_free(&path);
+    if (!osr_module_has(mod)) osr_die("module not found: %s", mod);
+    if (!osr_module_run(mod, 0)) exit(1);
 }
 
 /* each_word -- fn on each whitespace-separated word of list. */
@@ -811,23 +762,22 @@ static void each_word(const char *list, void (*fn)(const char *, void *),
     }
 }
 
+/* check_module_name -- die on a name the registry does not have. */
 static void check_module_name(const char *m, void *ctx) {
-    Str path;
     (void)ctx;
-    if (osr_module_has(m)) return;
-    str_init(&path);
-    str_addzz(&path, osr_root(), "/modules/", m, ".sh", (const char *)NULL);
-    if (!file_exists(str_text(&path)))
+    if (!osr_module_has(m))
         osr_die("module not found: %s (try --list-modules)", m);
-    str_free(&path);
 }
 
+/* any_themable -- set the int at ctx when module m reads the theme. */
 static void any_themable(const char *m, void *ctx) {
     if (osr_module_themable(m)) *(int *)ctx = 1;
 }
 
+/* run_word -- run_one for each_word, the step counter at ctx. */
 static void run_word(const char *m, void *ctx) { run_one(m, (long *)ctx); }
 
+/* one_rice -- the rice name into the Str at ctx; dies on a second one. */
 static void one_rice(const char *p, void *ctx) {
     Str *rice = (Str *)ctx;
     if (rice->len > 0)
@@ -837,48 +787,26 @@ static void one_rice(const char *p, void *ctx) {
 }
 
 #ifndef _WIN32
-/* install_self_shim -- put `osr` itself on PATH.
- *
- * Everything that drives this harness from outside a terminal spells it as a
- * bare command: i3's `bindsym $mod+Shift+w exec osr wallpaper --next`, the
- * picker's actions (proteus.toml runs `osr theme {}`), a .desktop entry. None
- * of those go through a login shell and none of them can know where the
- * checkout is, so unless `osr` IS on PATH they die with
+/* install_self_shim -- put `osr` itself on PATH, for the callers that name
+ * it bare with no login shell to find it: i3 bindings, the picker's actions,
+ * .desktop entries. Without it they die with
  *
  *     proteus: osr: No such file or directory (os error 2)
  *
- * which looks like a broken keybinding rather than a harness that never
- * installed its own front end. Nothing else did this: the launcher is a file
- * in the checkout, and a checkout is not on anybody's PATH.
- *
- * A SHIM, NOT A SYMLINK. The launcher resolves the tree from `dirname $0`, and
- * a symlink at ~/.local/bin/osr gives it a $0 whose directory has no lib/ in
- * it -- which is exactly the signal it reads as "detached", so it would clone
- * a SECOND copy of the repo and drive that instead of the checkout you
- * installed from. Exec'ing through a shim keeps $0 inside the tree.
- *
- * /usr/local/bin, NOT ~/.local/bin. ~/.local/bin is on PATH only because the
- * zsh and xprofile layers put it there, which makes the front end of the
- * harness depend on two modules of the harness having been installed first:
- * on a box whose shell os-rice does not own, `osr` is still not found, and the
- * binding still looks broken. /usr/local/bin is on every PATH there is -- login
- * shell or not, /bin/sh or not, this user or another -- which is what "on PATH"
- * has to mean for a command a keybinding names. Same place i3.c puts osr-term,
- * for the same reason. Termux has no /usr/local and no root, so there it is
- * $PREFIX/bin, which is that system's equivalent.
- *
- * Rewritten every run rather than seeded (§5): it is generated, it holds one
- * path, and that path moves when the checkout moves.
- *
- * Windows has no equivalent here - osr.ps1/osr.bat are the front end there and
- * a source-built binary's directory is put on PATH by lib/build.c.
- */
+ * which looks like a broken keybinding. A shim, not a symlink: the launcher
+ * resolves the tree from `dirname $0`, and a symlink's $0 has no lib/ beside
+ * it, which reads as "detached" and clones a second copy of the repo. In
+ * /usr/local/bin, on every PATH whether or not os-rice owns the shell
+ * (~/.local/bin is there only through the zsh and xprofile layers), as i3.c
+ * does for osr-term; $PREFIX/bin on Termux. Rewritten every run (§5): it
+ * holds the checkout's path. Windows needs none: osr.ps1/osr.bat are its
+ * front end, and lib/build.c puts a built binary's directory on PATH. */
 static void install_self_shim(void) {
     Str launcher, dst, text;
     int termux = osr_on_termux();
 
     str_initv(&launcher, &dst, &text, (Str *)NULL);
-    str_addzz(&launcher, osr_root(), "/osr", (const char *)NULL);
+    str_addzz(&launcher, osr_mod_root(), "/osr", (const char *)NULL);
     /* No launcher in the tree: a test sandbox, or the tree a released binary
      * cloned for its files. Neither has a script worth pointing a shim at. */
     if (!file_exists(str_text(&launcher))) goto out;
@@ -921,7 +849,7 @@ static int run_action(const Args *a) {
     }
     if (strcmp(a->action, "list") == 0) {
         printf("Available rices:\n");
-        list_dir("rices", "rice.list", NULL);
+        list_dir("rices", "rice.list");
         return 1;
     }
     if (strcmp(a->action, "list-themes") == 0) {
@@ -959,11 +887,10 @@ static void run_theme_only(const Args *a) {
 }
 
 /* report_facts -- the detected facts, one line each, only the facets that
- * were detected (§7). VERSION_ID is absent on rolling releases and drops out
- * of the line there. On POSIX the sudo ticket is warmed before the DMI probe,
- * because that probe needs root and asking twice is what §7 exists to
- * prevent. Windows cannot answer yet: see the second privilege_warmup call,
- * after the manifest resolves. */
+ * were detected (VERSION_ID drops out on a rolling release). On POSIX the
+ * sudo ticket is warmed before the DMI probe, which needs root, so the run
+ * prompts once. Windows cannot answer yet: see the second privilege_warmup
+ * call, after the manifest resolves. */
 static void report_facts(void) {
     (void)cmd_report("base");
     privilege_warmup(NULL);
@@ -971,14 +898,12 @@ static void report_facts(void) {
     (void)cmd_report("hw");
 }
 
-/* module_theme -- the theme of a --module run. An explicit --theme is
- * honoured whatever the module set: naming a theme is not a question. Neither
- * is a theme this box has already been painted with: that is the answer the
- * picker would be asking for, so a machine with a theme applied installs a
- * module in that theme instead of stopping to ask again. A recorded theme that
- * no longer exists in themes/ falls back to asking rather than aborting the
- * run, which is why this is a directory test and not osr_theme_exists (that
- * one is fatal on a miss, by design, for a name the user typed). */
+/* module_theme -- resolve the theme of a --module run: an explicit --theme
+ * whatever the module set, else, when a module reads the theme, the one this
+ * box was last painted with (the picker's answer, so no second question), else
+ * the picker. A recorded theme no longer in themes/ falls back to asking, so
+ * this is a directory test, not osr_theme_exists, which is fatal on a miss.
+ * With no themable module and no --theme the run paints nothing. */
 static void module_theme(const Args *a, int themable) {
     Str want;
 
@@ -988,7 +913,7 @@ static void module_theme(const Args *a, int themable) {
         Str dir;
         osr_state_get(&want, "theme");
         str_init(&dir);
-        str_addzz(&dir, osr_root(), "/themes/", str_text(&want),
+        str_addzz(&dir, osr_mod_root(), "/themes/", str_text(&want),
                   (const char *)NULL);
         if (want.len == 0 || !dir_exists(str_text(&dir))) str_reset(&want);
         str_free(&dir);
@@ -1000,6 +925,8 @@ static void module_theme(const Args *a, int themable) {
     str_free(&want);
 }
 
+/* resolve_modules -- a --module run's positionals into modules, each checked
+ * against the registry, and the run's theme. Dies on none or an unknown one. */
 static void resolve_modules(const Args *a, Str *modules) {
     int themable = 0;
 
@@ -1024,29 +951,20 @@ static void resolve_modules(const Args *a, Str *modules) {
  * the manifest itself so a rice with any number of predicates is checked in
  * full: a truncated list would pass a host the dropped predicate rules out. */
 static void check_requires(const char *requires_) {
-    const char **want_list;
-    size_t count = 0;
+    char **want_list;
+    size_t count;
     Str copy;
-    char *p;
 
     str_init(&copy);
-    str_addz(&copy, requires_);
-    want_list =
-        (const char **)malloc((count_words(requires_) + 1) * sizeof *want_list);
-    if (want_list == NULL) osr_die_oom();
-    p = copy.p;
-    while (*p != '\0') {
-        while (*p != '\0' && is_space(*p)) *p++ = '\0';
-        if (*p == '\0') break;
-        want_list[count++] = p;
-        while (*p != '\0' && !is_space(*p)) p++;
-    }
-    want_list[count] = NULL;
-    if (count > 0) osr_preflight(want_list);
-    free((void *)want_list);
+    want_list = split_words(&copy, requires_, &count);
+    if (count > 0) osr_preflight((const char *const *)want_list);
+    free(want_list);
     str_free(&copy);
 }
 
+/* resolve_rice -- the one positional as the rice: its name into rice, its
+ * manifest's modules and require: lines into modules and requires_, the
+ * run's theme resolved and the preconditions checked. Dies on a bad rice. */
 static void resolve_rice(const Args *a, Str *modules, Str *requires_,
                          Str *rice) {
     Str list, want;
@@ -1057,7 +975,8 @@ static void resolve_rice(const Args *a, Str *modules, Str *requires_,
         osr_die("no rice specified");
     }
     str_init(&list);
-    str_addzz(&list, osr_root(), "/rices/", str_text(rice), (const char *)NULL);
+    str_addzz(&list, osr_mod_root(), "/rices/", str_text(rice),
+              (const char *)NULL);
     osr_setenv("OSR_RICE_DIR", str_text(&list));
     str_addz(&list, "/rice.list");
     if (!file_exists(str_text(&list)))
@@ -1080,6 +999,7 @@ static void resolve_rice(const Args *a, Str *modules, Str *requires_,
     if (requires_->len > 0) check_requires(str_text(requires_));
 }
 
+/* run_modules -- every module in the list, counted as steps 1..n. */
 static void run_modules(const char *modules) {
     long n = 0;
     char num[32];
@@ -1109,7 +1029,9 @@ static void finish_rice(const char *rice) {
     (void)osr_state_set("applied", stamp);
 }
 
+/* cmd_run -- `install run`: the whole installer. Returns 0; a failure dies. */
 static int cmd_run(int argc, char **argv) {
+    /* Over 40 lines: the installer, step by step in run order. */
     Args a;
     Str modules, requires_, rice;
 
@@ -1152,6 +1074,7 @@ static int cmd_run(int argc, char **argv) {
     return 0;
 }
 
+/* usage_err -- the `osr install` help, to stderr. Returns 2. */
 static int usage_err(void) {
     fputs("usage: osr install <subcommand> [args]\n\n", stderr);
     fputs("  usage                        the install.sh help text\n", stderr);
@@ -1180,7 +1103,7 @@ int osr_install_main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(argv[1], "list-rices") == 0) {
-        list_dir("rices", "rice.list", NULL);
+        list_dir("rices", "rice.list");
         return 0;
     }
     if (strcmp(argv[1], "list-modules") == 0) {
@@ -1194,7 +1117,8 @@ int osr_install_main(int argc, char **argv) {
     if (strcmp(argv[1], "count") == 0 && argc == 3) return cmd_count(argv[2]);
     if (strcmp(argv[1], "report") == 0 && argc == 3) return cmd_report(argv[2]);
     if (strcmp(argv[1], "final") == 0 && argc == 6) {
-        return cmd_final(argv[2], argv[3], argv[4], argv[5]);
+        final_line(argv[2], argv[3], argv[4], argv[5]);
+        return 0;
     }
     if (strcmp(argv[1], "run") == 0) return cmd_run(argc - 2, argv + 2);
     return usage_err();

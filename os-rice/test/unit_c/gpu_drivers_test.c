@@ -22,8 +22,6 @@
  * on pre-GCN hardware installs a driver the card cannot run, and RADV then
  * advertises a Vulkan device that fails on first use. Every "gets no Vulkan"
  * line below is a real hardware constraint, not tidiness.
- *
- * Replaces test/unit/gpu_drivers.sh. See test/harness.h.
  */
 #include "../harness.c"
 

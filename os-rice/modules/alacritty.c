@@ -3,13 +3,12 @@
  * Arch, Void, Alpine, Gentoo), so the logical name passes through pkgmap
  * unchanged: no source: row, no build.
  *
- * WHY IT IS HERE. It is the last actively-developed terminal that starts on
- * pre-2011 Intel graphics: Ghostty requires OpenGL 4.3 (since 1.2) and
- * kitty 3.3, while an Ironlake-era iGPU stops at desktop GL 2.1 and both die
- * with "unable to acquire an OpenGL context for rendering". Alacritty carries a
- * GLES2 fallback renderer and selects it automatically on that hardware - no
- * env vars, and much faster than driving a GPU terminal through llvmpipe. On a
- * modern GPU it takes the GL 3.3 path and behaves like any other install.
+ * It is the last actively developed terminal that starts on pre-2011 Intel
+ * graphics: Ghostty requires OpenGL 4.3 (since 1.2) and kitty 3.3, while an
+ * Ironlake-era iGPU stops at desktop GL 2.1 and both die with "unable to
+ * acquire an OpenGL context for rendering". Alacritty selects its GLES2
+ * fallback renderer on that hardware by itself, much faster than a GPU
+ * terminal through llvmpipe; a modern GPU takes the GL 3.3 path.
  *
  * Config is split by ownership (§5), same shape as foot/ghostty:
  *
@@ -41,10 +40,6 @@
 #include <stddef.h>
 #include <stdlib.h>
 
-static int nerd_font(void *ctx) {
-    return osr_install_nerd_font((const char *)ctx);
-}
-
 int osrm_alacritty(void) {
     static const char *const pkgs[] = { "alacritty", "unzip", "fontconfig",
                                         NULL };
@@ -52,13 +47,11 @@ int osrm_alacritty(void) {
     int ok;
 
     ok = osr_pkg_install_step("Installing Alacritty", pkgs);
-    ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono")
-         && ok;
+    ok = osr_step_nerd_font() && ok;
 
-    /* Not install_layer: alacritty moved several top-level keys under
-     * [general] in 0.14, and the adapter is what makes one config file work
-     * on both sides of that. */
+    /* Not osr_install_layer: alacritty moved several top-level keys under
+     * [general] in 0.14, and the adapter makes one config file work on both
+     * sides of that. */
     str_initv(&src, &dst, (Str *)NULL);
     str_addzz(&src, osr_mod_dotfiles(), "/alacritty/alacritty.toml",
               (const char *)NULL);

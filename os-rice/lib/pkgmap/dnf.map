@@ -17,17 +17,17 @@ multilib = glibc-devel.i686 libgcc.i686
 # CHAFA_MIN on the box (an EOL release, or one pinned by the admin).
 chafa-build-deps = glib2-devel freetype-devel libjpeg-turbo-devel libwebp-devel libtiff-devel pkgconf-pkg-config
 
-# Überzug++ is in no Fedora repo (repology): source build only. See apt.map.
+# Ueberzug++ is in no Fedora repo (repology): source build only. See apt.map.
 ueberzugpp = source:provide_ueberzugpp
 ueberzugpp-build-deps = vips-devel libsixel-devel openssl-devel tbb-devel libxcb-devel xcb-util-image-devel wayland-devel wayland-protocols-devel extra-cmake-modules chafa-devel pkgconf-pkg-config
 
-# Fedora has no official starship package -> official install script (fastfetch
-# IS native on Fedora, so it passes through).
+# Fedora has no official starship package, so the official install script
+# (fastfetch is native on Fedora and passes through).
 starship = script:https://starship.rs/install.sh --yes
 
 # fzf: needs >= 0.66 for --gutter (FZF_MIN, lib/build.c). Fedora rebuilds fzf
-# on every SUPPORTED branch, so the current ones are fine; the EOL branches keep
-# whatever they had when updates stopped, and f41 stopped just under the floor:
+# on every supported branch; an EOL branch keeps whatever it had when updates
+# stopped, and f41 stopped just under the floor:
 #
 #   f39 0.56.3 (EOL)   f41 0.65.2 (EOL)   f43 0.74.2
 #   f40 0.61.3 (EOL)   f42 0.70.0         f44 0.74.2
@@ -37,18 +37,19 @@ fzf@39 = source:provide_fzf
 fzf@40 = source:provide_fzf
 fzf@41 = source:provide_fzf
 
-# Native name differences + provider fallbacks (native-first, checked per distro).
+# Native name differences + provider fallbacks (native first, checked per
+# distro).
 go = golang
 docker = moby-engine
 serie = cargo:serie          # no native serie on Fedora
-ghostty = source:provide_ghostty_copr   # Fedora COPR community binary (scottames/ghostty)
-
+ghostty = source:provide_ghostty_copr   # community COPR scottames/ghostty
+clang-format = clang-tools-extra
 
 # --- thunderbird (modules/thunderbird.c) -------------------------------------
-# Native-first: a row only where the branch froze below the 140 that
-# Exchange/EWS needs. Fedora rebuilds thunderbird on every SUPPORTED branch, so
-# the current ones need nothing; an EOL branch keeps whatever it had when
-# updates stopped, and the three oldest stopped below 140.
+# Native first: a row only where the branch froze below the 140 that
+# Exchange/EWS needs. Fedora rebuilds thunderbird on every supported branch;
+# an EOL branch keeps whatever it had when updates stopped, and the three
+# oldest stopped below 140.
 #
 #          last thunderbird   EWS?
 #   f38    115.16.1           no    (EOL)
@@ -59,8 +60,8 @@ ghostty = source:provide_ghostty_copr   # Fedora COPR community binary (scottame
 #   f43    152.0              yes
 #   f44    152.0              yes
 #
-# Fedora has no VERSION_CODENAME, so the facet is the version_id. The RHEL family
-# tracks the ESR too (CentOS Stream 9: 140.10) and needs no rows.
+# Fedora has no VERSION_CODENAME, so the facet is the version_id. The RHEL
+# family tracks the ESR too (CentOS Stream 9: 140.10) and needs no rows.
 thunderbird@38 = source:provide_thunderbird_tarball
 thunderbird@39 = source:provide_thunderbird_tarball
 thunderbird@40 = source:provide_thunderbird_tarball
@@ -74,11 +75,10 @@ libgtop = libgtop2-devel
 
 # --- i3/X11 desktop (rices/i3-rosemary) --------------------------------------
 # Every row below was checked against the real Fedora repository metadata for
-# releases 41, 42, 43 and 44 (`dnf repoquery` inside the fedora:NN images), not
-# from memory - the same discipline xbps.map documents for Void. Only the free
-# Fedora repositories are assumed: RPM Fusion is opt-in and os-rice does not
-# enable it, so a name that exists ONLY there counts as missing here (see
-# `libva-intel-driver` below) exactly as Void's nonfree repo does.
+# releases 41, 42, 43 and 44 (`dnf repoquery` inside the fedora:NN images).
+# Only the free Fedora repositories are assumed: RPM Fusion is opt-in and
+# os-rice does not enable it, so a name only there counts as missing (see
+# `libva-intel-driver` below).
 
 # Fedora ships each X client utility as its own package and does not prefix
 # them, so only the two that keep an xorg-x11-* name need naming.
@@ -193,8 +193,7 @@ gtk-dark-theme = gnome-themes-extra gtk-murrine-engine
 # Fedora 44 retired gnome-themes-extra; adw-gtk3-theme is the packaged dark GTK3
 # theme there and the murrine engine is still what it needs to draw.
 gtk-dark-theme@44 = adw-gtk3-theme gtk-murrine-engine
-# Fedora 44 dropped the webp pixbuf loader; WebP thumbnails are lost there,
-# which is a missing preview, not a broken desktop.
+# Fedora 44 dropped the webp pixbuf loader; only WebP thumbnails are lost.
 webp-pixbuf-loader@44 =
 # polkit-gnome was retired from Fedora; mate-polkit is the same GTK agent under
 # a different name (modules/polkit-agent.c probes for its exec path too).
@@ -215,12 +214,9 @@ xidlehook = cargo:xidlehook
 xidlehook-build-deps = libxcb-devel xcb-util-devel pulseaudio-libs-devel pkgconf-pkg-config
 betterlockscreen = source:provide_betterlockscreen
 autotiling = source:provide_autotiling
-# Empty RHS = skip: in no Fedora release, and the rice still works without them.
-# What is lost, in order: the rofi calc/emoji modes and the $mod+period emoji
-# picker (fcitx5's own picker still works), two extra mixers on top of
-# pavucontrol/pulsemixer, touchpad swipe gestures, kernel-level key remapping
-# (xcape, which IS packaged, covers dual-role keys at the X level), and the
-# aptX/LDAC Bluetooth codecs (SBC and AAC still work).
+# Empty RHS = skip: in no Fedora release, and each is an extra the rice works
+# without. Covered elsewhere: emoji by fcitx5's own picker, mixing by
+# pavucontrol, Bluetooth audio by SBC and AAC.
 rofimoji =
 ncpamixer =
 pwvucontrol =
@@ -243,7 +239,7 @@ zramen =
 # directly on a release whose extension went stale.
 gpaste-build-deps = meson ninja-build pkgconf-pkg-config gettext gcr-devel glib2-devel gtk4-devel libadwaita-devel pango-devel gobject-introspection-devel libX11-devel libXi-devel
 
-# --- second pass: names the modules install that Fedora spells differently ----
+# --- names the modules install that Fedora spells differently ---------------
 amd-ucode = amd-ucode-firmware
 intel-ucode = microcode_ctl
 dex = dex-autostart
@@ -266,7 +262,7 @@ qt6-declarative = qt6-qtdeclarative
 qt6-svg = qt6-qtsvg
 qt6-wayland = qt6-qtwayland
 qt6-5compat = qt6-qt5compat
-# Fedora replaced wget with wget2; the subpackage is what installs /usr/bin/wget.
+# Fedora replaced wget with wget2; the subpackage installs /usr/bin/wget.
 wget = wget2-wget
 # ffmpeg proper is RPM Fusion; ffmpeg-free is the same build with the
 # patent-encumbered decoders dropped, and is what Fedora ships in the free repo.

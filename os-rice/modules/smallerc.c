@@ -14,7 +14,7 @@
  * The driver is smlrcc, so that -- not "smallerc" -- is the name on PATH and
  * the directory under ~/.local/share.
  *
- * Idempotent (SS2), user-local, no elevation. C89.
+ * Idempotent (§2), user-local, no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 

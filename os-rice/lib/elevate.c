@@ -17,11 +17,10 @@ static char g_args[2048];
 static int g_have_args = 0;
 static int g_attempted = 0;
 
-/* append_arg -- add one argument to the saved command line, quoting it when
- * it contains spaces. Bounded: an argument that would overflow is dropped
- * rather than truncated, since a truncated path is worse than a missing
- * one (the child would act on the wrong file instead of defaulting).
- */
+/* append_arg -- add arg to the command line in dst, quoted when it contains
+ * a space. An argument that would overflow is dropped rather than truncated:
+ * a truncated path acts on the wrong file, a missing one falls back to the
+ * default. */
 static void append_arg(char *dst, unsigned long dst_sz, const char *arg) {
     unsigned long len = (unsigned long)strlen(dst);
     unsigned long need = (unsigned long)strlen(arg) + 4;
@@ -46,9 +45,8 @@ void osr_elevate_init(int argc, char **argv) {
     g_args[0] = '\0';
     for (i = 1; i < argc; i++) append_arg(g_args, sizeof(g_args), argv[i]);
 
-    /* The Windows $SUDO_USER -- see elevate.h. Only added when the caller
-     * did not already pass one, so an elevated child re-invoking itself
-     * cannot stack duplicates. */
+    /* --user-home is the Windows $SUDO_USER (elevate.h). Added only when
+     * absent, so an elevated child re-invoking itself cannot stack them. */
     if (strstr(g_args, "--user-home") == NULL
         && GetEnvironmentVariableA("USERPROFILE", home, (DWORD)sizeof(home))
                > 0) {
@@ -59,18 +57,15 @@ void osr_elevate_init(int argc, char **argv) {
     g_have_args = 1;
 }
 
-/* osr_is_admin -- CheckTokenMembership against BUILTIN\Administrators
- * rather than GetTokenInformation(TokenElevation): the latter needs
- * _WIN32_WINNT >= 0x0600 to even declare, and nob.c builds this tree at
- * 0x0501. The answer is the same either way -- under UAC a non-elevated
- * admin carries that SID deny-only, and CheckTokenMembership reports a
- * deny-only SID as not a member.
- */
 int osr_is_admin(void) {
     SID_IDENTIFIER_AUTHORITY nt_authority = { SECURITY_NT_AUTHORITY };
     PSID admins;
     BOOL member;
 
+    /* Not GetTokenInformation(TokenElevation): it needs _WIN32_WINNT 0x0600
+     * and this tree builds at 0x0501. Same answer: under UAC a non-elevated
+     * admin holds the Administrators SID deny-only, which
+     * CheckTokenMembership reports as not a member. */
     admins = NULL;
     member = FALSE;
 
@@ -88,13 +83,15 @@ int osr_is_admin(void) {
 
 void osr_set_user_home(const char *home) {
     if (home == NULL || home[0] == '\0') return;
-    /* Both spellings: osr_expand_home (lib/common.c) reads USERPROFILE on
-     * Windows, and HOME is what the code shared with POSIX looks at first. */
+    /* osr_home reads USERPROFILE on Windows; code shared with POSIX reads
+     * HOME. */
     SetEnvironmentVariableA("USERPROFILE", home);
     SetEnvironmentVariableA("HOME", home);
 }
 
 int osr_elevate_now(const char *reason) {
+    /* Over 40 lines: three refusals and the launch, each with its own
+     * message for the user. */
     SHELLEXECUTEINFOA sei;
     char exe[MAX_PATH];
     DWORD code;
@@ -147,17 +144,15 @@ int osr_elevate_now(const char *reason) {
     GetExitCodeProcess(sei.hProcess, &code);
     CloseHandle(sei.hProcess);
 
-    /* The elevated child did the run. Nothing is left for this process to
-     * do but carry its result back to the shell that started us. */
+    /* The elevated child did the run; carry its status back. */
     exit((int)code);
     return 1; /* not reached */
 }
 
 #else /* !_WIN32 */
 
-/* Elevation on Linux is sudo: the warm-up in lib/install.c and
- * osr_run_root (lib/module.h). Nothing to do here.
- */
+/* Elevation on POSIX is sudo: the warm-up in lib/install.c and osr_run_root
+ * (lib/module.h). Nothing to do here. */
 
 void osr_elevate_init(int argc, char **argv) {
     (void)argc;

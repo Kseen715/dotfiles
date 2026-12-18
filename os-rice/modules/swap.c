@@ -2,7 +2,8 @@
  *
  * Sizing, all MiB. Inputs are files/commands so the whole plan is mockable:
  * OSR_MEMINFO, OSR_PROC_SWAPS, OSR_SWAPFILE, OSR_FSTAB, OSR_ZRAM_CONF,
- * OSR_SYSCTL_CONF. The four knobs below are the only policy dials.
+ * OSR_ZRAMEN_CONF, OSR_SYSCTL_CONF. The four knobs below are the only policy
+ * dials.
  *
  *   zram   RAM <  24G -> RAM <= 8G: cover RAM in full (it compresses ~2-3x, so
  *                        this costs far less than its nominal size and keeps a
@@ -42,10 +43,40 @@
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <unistd.h>
 
-/* The measured machine plus the plan drawn from it: pure arithmetic, so the
- * unit test can build one per fixture. */
+/* MKSWAPFILE -- (re)create and enable the swapfile, run as
+ * `sh -c MKSWAPFILE sh <file> <MiB> <priority>`: one root shell, because the
+ * lock fd and the fallback chain do not survive separate escalations. */
+static const char MKSWAPFILE[] =
+    "set -e\n"
+    /* A slow dd fallback looks hung, the natural reaction is to run the
+     * module again, and two concurrent writes to one file corrupt both. */
+    "exec 9>\"$1.lock\"\n"
+    "if command -v flock >/dev/null 2>&1 && ! flock -n 9; then\n"
+    "  echo \"swap: another run is already building $1 - skipping\" >&2\n"
+    "  exit 0\n"
+    "fi\n"
+    "swapoff \"$1\" 2>/dev/null || true\n"
+    "rm -f \"$1\"\n"
+    /* mkswap --file creates the file itself: it fallocates (instant) and sets
+     * nocow on btrfs. A pre-created file makes it fail ("cannot set
+     * permissions on swap file: Success"). util-linux older than 2.38 has no
+     * --file, so the fallback allocates by hand; mkswap's stderr stays
+     * visible, as the only explanation of why. */
+    "if ! mkswap -U clear --size \"$2M\" --file \"$1\"; then\n"
+    "  rm -f \"$1\"\n"
+    "  touch \"$1\"\n"
+    "  chattr +C \"$1\" 2>/dev/null || true\n"
+    "  chmod 600 \"$1\"\n"
+    "  fallocate -l \"$2M\" \"$1\" 2>/dev/null ||\n"
+    "    dd if=/dev/zero of=\"$1\" bs=1M count=\"$2\"\n"
+    "  mkswap \"$1\"\n"
+    "fi\n"
+    "chmod 600 \"$1\"\n"
+    "swapon --priority \"$3\" \"$1\"\n"
+    "rm -f \"$1.lock\"\n";
+
+/* Plan -- the measured machine plus the plan drawn from it, all MiB. */
 typedef struct {
     long ram, ram_tier;
     long zram_want, zram_pct, zram_active;
@@ -55,46 +86,40 @@ typedef struct {
     long swappiness;
 } Plan;
 
+/* swapfile_path -- $OSR_SWAPFILE, else /swapfile. */
 static const char *swapfile_path(void) {
     return env_str("OSR_SWAPFILE", "/swapfile");
 }
+/* meminfo_path -- $OSR_MEMINFO, else /proc/meminfo. */
 static const char *meminfo_path(void) {
     return env_str("OSR_MEMINFO", "/proc/meminfo");
 }
+/* swaps_path -- $OSR_PROC_SWAPS, else /proc/swaps. */
 static const char *swaps_path(void) {
     return env_str("OSR_PROC_SWAPS", "/proc/swaps");
 }
+/* fstab_path -- $OSR_FSTAB, else /etc/fstab. */
 static const char *fstab_path(void) {
     return env_str("OSR_FSTAB", "/etc/fstab");
 }
+/* zconf_path -- $OSR_ZRAM_CONF, else the zram-generator drop-in. */
 static const char *zconf_path(void) {
     return env_str("OSR_ZRAM_CONF", "/etc/systemd/zram-generator.conf");
 }
+/* zramen_path -- $OSR_ZRAMEN_CONF, else Void's zramen conf. */
 static const char *zramen_path(void) {
     return env_str("OSR_ZRAMEN_CONF", "/etc/sv/zramen/conf");
 }
+/* sysctl_path -- $OSR_SYSCTL_CONF, else this module's sysctl drop-in. */
 static const char *sysctl_path(void) {
     return env_str("OSR_SYSCTL_CONF", "/etc/sysctl.d/99-osr-swap.conf");
 }
 
+/* file_prio -- the swapfile's swap priority, below zram's 100. */
 static long file_prio(void) { return env_long("OSR_SWAPFILE_PRIO", 10); }
 
 /* gib_up -- round a MiB figure up to a whole GiB. */
 static long gib_up(long mib) { return (mib + 1023) / 1024 * 1024; }
-
-/* dir_of -- dirname(3) of path, appended to out. */
-static void dir_of(Str *out, const char *p) {
-    const char *slash = strrchr(p, '/');
-    if (slash == NULL) {
-        str_addc(out, '.');
-        return;
-    }
-    if (slash == p) {
-        str_addc(out, '/');
-        return;
-    }
-    str_add(out, p, (size_t)(slash - p));
-}
 
 /* field -- the nth whitespace-separated field of a line, "" past the end. */
 static void field(Str *out, const char *start, size_t len, int n) {
@@ -198,26 +223,12 @@ static long free_mib(const char *dir) {
     return mib;
 }
 
-/* swap_plan -- read the machine and fill the plan. Pure measurement plus
- * arithmetic: it mutates nothing. */
-static void swap_plan(Plan *p) {
+/* size_zram -- the zram size the RAM tier wants, whether this init can
+ * provide it, zramen's percentage form of it, and the swappiness that
+ * follows from what the machine ends up with. */
+static void size_zram(Plan *p) {
     long zram_off_at = env_long("OSR_ZRAM_OFF_AT", 24576);
-    long hib_max = env_long("OSR_HIBERNATE_MAX_RAM", 16384);
-    long disk_cap = env_long("OSR_SWAP_MAX", 16384);
-    long reserve = env_long("OSR_SWAP_RESERVE", 2048);
-    long need, avail, cap, room;
     int zram_reachable;
-    Str dir;
-
-    p->ram = mem_total(meminfo_path());
-    if (p->ram < 0) osr_die("swap: cannot read %s", meminfo_path());
-    if (p->ram <= 0) osr_die("swap: no MemTotal in %s", meminfo_path());
-
-    /* Tier on the INSTALLED size, not MemTotal: the kernel/firmware reserve a
-     * few hundred MiB, so a 24G machine reports ~23.4G and would fall a tier
-     * short. RAM ships in 2GiB steps, so rounding up to the next 2GiB recovers
-     * the number on the spec sheet without ever inventing a tier. */
-    p->ram_tier = (p->ram + 2047) / 2048 * 2048;
 
     if (p->ram_tier >= zram_off_at)
         p->zram_want = 0;
@@ -228,35 +239,35 @@ static void swap_plan(Plan *p) {
     else
         p->zram_want = p->ram_tier / 2;
 
-    p->disk_want = (p->ram_tier <= hib_max) ? p->ram_tier : disk_cap;
-
-    /* Whether zram will actually EXIST, which is not the same as wanting it.
-     * zram is a kernel module and is init-agnostic; what is systemd-bound is
-     * zram-generator, which IS a systemd generator. So each init gets its own
-     * setter and only an init with neither falls back to no zram:
-     *   systemd -> zram-generator
-     *   runit   -> zramen (Void's, /etc/sv/zramen)
-     * swappiness then follows what the machine ends up with rather than what it
-     * asked for. */
+    /* zram is a kernel module and init-agnostic; its setter is not: systemd
+     * has zram-generator, runit has Void's zramen, and an init with neither
+     * gets no zram. */
     zram_reachable = strcmp(osr_mod_init(), "systemd") == 0
                      || strcmp(osr_mod_init(), "runit") == 0;
     p->zram_active = (p->zram_want > 0 && zram_reachable) ? 1 : 0;
 
-    /* zramen takes a PERCENTAGE of RAM plus an absolute MB ceiling, so the same
-     * policy has to be expressed both ways. The percentage carries the shape
-     * and ZRAM_MAX_SIZE pins the 8G ceiling exactly, because a percentage of
-     * the real MemTotal would drift off the tier. */
+    /* zramen takes a PERCENTAGE of RAM plus an absolute MB ceiling. The
+     * percentage carries the shape and ZRAM_MAX_SIZE pins the 8G ceiling
+     * exactly, because a percentage of the real MemTotal would drift off the
+     * tier. */
     p->zram_pct = (p->ram_tier > 0) ? p->zram_want * 100 / p->ram_tier : 0;
     if (p->zram_pct > 100) p->zram_pct = 100;
 
     /* zram is cheap and page-at-a-time; disk swap under load is stutter. */
     p->swappiness = p->zram_active ? 100 : 10;
+}
+
+/* size_file -- the swapfile the disk can afford: the disk target less any
+ * swap partition, rounded up to whole GiB, then capped by free space; under
+ * 1 GiB is none. Reads the active swap and the free space into p too. */
+static void size_file(Plan *p) {
+    long reserve = env_long("OSR_SWAP_RESERVE", 2048);
+    long need, avail, cap, room;
+    char dir[OSR_PATH_MAX];
 
     read_swaps(p);
-
-    str_init(&dir);
-    dir_of(&dir, swapfile_path());
-    p->free = free_mib(str_text(&dir));
+    osr_dirname(swapfile_path(), dir, sizeof(dir));
+    p->free = free_mib(dir);
 
     need = p->disk_want - p->have_part;
     if (need < 0) need = 0;
@@ -264,7 +275,7 @@ static void swap_plan(Plan *p) {
     /* The current swapfile is deleted before a new one is written, so its
      * blocks are free space too. Two limits, whichever bites first: never take
      * more than half of what is available (a ratio, for big disks), and always
-     * leave the reserve behind (an absolute floor - half of a nearly-full disk
+     * leave the reserve behind (an absolute floor: half of a nearly-full disk
      * is still not enough room to survive an update). */
     avail = p->free + p->have_file;
     cap = avail / 2;
@@ -274,12 +285,32 @@ static void swap_plan(Plan *p) {
     if (need > cap) {
         osr_warnf(
             "swap: want %ldM of swapfile but only %ldM is spendable on %s - capping",
-            need, cap, str_text(&dir));
+            need, cap, dir);
         need = cap / 1024 * 1024;
     }
     if (need < 1024) need = 0;
     p->file_want = need;
-    str_free(&dir);
+}
+
+/* swap_plan -- read the machine and fill the plan. Pure measurement plus
+ * arithmetic: it mutates nothing. Dies when MemTotal cannot be read. */
+static void swap_plan(Plan *p) {
+    long hib_max = env_long("OSR_HIBERNATE_MAX_RAM", 16384);
+    long disk_cap = env_long("OSR_SWAP_MAX", 16384);
+
+    p->ram = mem_total(meminfo_path());
+    if (p->ram < 0) osr_die("swap: cannot read %s", meminfo_path());
+    if (p->ram <= 0) osr_die("swap: no MemTotal in %s", meminfo_path());
+
+    /* Tier on the INSTALLED size, not MemTotal: the kernel/firmware reserve a
+     * few hundred MiB, so a 24G machine reports ~23.4G and would fall a tier
+     * short. RAM ships in 2GiB steps, so rounding up to the next 2GiB recovers
+     * the number on the spec sheet without ever inventing a tier. */
+    p->ram_tier = (p->ram + 2047) / 2048 * 2048;
+    p->disk_want = (p->ram_tier <= hib_max) ? p->ram_tier : disk_cap;
+
+    size_zram(p);
+    size_file(p);
 }
 
 /* zram_conf -- the zram-generator drop-in for the computed size. A literal
@@ -334,6 +365,8 @@ static int same_text(const char *path, const char *want) {
     return same;
 }
 
+/* apply_zramen -- osr_step body: write zramen's conf from the Plan in ctx,
+ * then enable and restart the service. Always 1. */
 static int apply_zramen(void *ctx) {
     const Plan *p = (const Plan *)ctx;
     Str body;
@@ -354,6 +387,8 @@ static int apply_zramen(void *ctx) {
     return 1;
 }
 
+/* apply_zram -- osr_step body: write the zram-generator drop-in from the
+ * Plan in ctx, then restart the zram unit. Always 1. */
 static int apply_zram(void *ctx) {
     const Plan *p = (const Plan *)ctx;
     Str body;
@@ -396,23 +431,20 @@ static int disable_zram(void *ctx) {
     return 1;
 }
 
+/* apply_sysctl -- osr_step body: write the sysctl drop-in from the Plan in
+ * ctx and load it now. Always 1. */
 static int apply_sysctl(void *ctx) {
     const Plan *p = (const Plan *)ctx;
-    Str body, dir;
+    Str body;
+    char dir[OSR_PATH_MAX];
     char *argv[4];
 
-    /* mkdir first: /etc/sysctl.d is NOT guaranteed to exist. Void ships none of
-     * it by default - only /etc/sysctl.conf - and `tee` into a missing
-     * directory fails with a bare "No such file or directory" that reads like a
-     * permissions problem. The directory is still the right target: Void's
-     * runit core-service 08-sysctl.sh globs the *.conf files in /etc/sysctl.d/
-     * at boot, so a drop-in here is applied on every start, which
-     * /etc/sysctl.conf edits would not be (that file is the admin's, not ours).
-     */
-    str_init(&dir);
-    dir_of(&dir, sysctl_path());
-    (void)osr_mkdir_p_root(str_text(&dir));
-    str_free(&dir);
+    /* mkdir first: Void ships no /etc/sysctl.d, and `tee` into a missing
+     * directory fails with a bare "No such file or directory". It is still the
+     * right target: Void's runit core-service 08-sysctl.sh applies its *.conf
+     * files at every boot, and /etc/sysctl.conf is the admin's. */
+    osr_dirname(sysctl_path(), dir, sizeof(dir));
+    (void)osr_mkdir_p_root(dir);
 
     str_init(&body);
     sysctl_conf(&body, p);
@@ -427,113 +459,28 @@ static int apply_sysctl(void *ctx) {
     return 1;
 }
 
-/* make_file -- (re)create the swapfile at file_want MiB and enable it. The
- * whole body is one `sh -c` as root: it needs a lock fd, an `exec 9>`, and a
- * fallback chain, none of which survives being split into separate
- * escalations. */
+/* make_file -- osr_step body: (re)create the swapfile at the Plan's
+ * file_want MiB and enable it, through MKSWAPFILE as root. 1 when it exited
+ * 0. */
 static int make_file(void *ctx) {
     const Plan *p = (const Plan *)ctx;
-    const char *swapfile = swapfile_path();
-    Str s, prio;
-    char *argv[4];
+    Str mib, prio;
+    char *argv[8];
     int rc;
 
-    str_initv(&s, &prio, (Str *)NULL);
+    str_initv(&mib, &prio, (Str *)NULL);
+    str_addl(&mib, p->file_want);
     str_addl(&prio, file_prio());
-    str_addz(
-        &s,
-        "\n"
-        "        set -e\n"
-        "\n"
-        "        # A lock: when this step appears to hang (the dd fallback below is\n"
-        "        # slow), the natural thing to do is run the module again, and two\n"
-        "        # concurrent 4 GiB writes to the same file corrupt both.\n"
-        "        exec 9>'");
-    str_addz(&s, swapfile);
-    str_addz(
-        &s,
-        ".lock'\n"
-        "        if command -v flock >/dev/null 2>&1 && ! flock -n 9; then\n"
-        "            echo 'swap: another run is already building ");
-    str_addz(&s, swapfile);
-    str_addz(&s, " - skipping' >&2\n"
-                 "            exit 0\n"
-                 "        fi\n"
-                 "\n"
-                 "        swapoff '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "' 2>/dev/null || true\n"
-                 "        rm -f '");
-    str_addz(&s, swapfile);
-    str_addz(
-        &s,
-        "'\n"
-        "\n"
-        "        # mkswap --file creates the file ITSELF, and that is the whole trick:\n"
-        "        # it fallocates (instant, 0.04s for 4 GiB) and applies nocow on btrfs.\n"
-        "        # Pre-creating the file with touch makes it fail - 'cannot set\n"
-        "        # permissions on swap file: Success' - because it expects to own the\n"
-        "        # creation, and the dd fallback writes 4 GiB one megabyte at a time.\n");
-    str_addz(
-        &s,
-        "        # stderr is not redirected: if this fails, the message is the only\n"
-        "        # thing that explains the fallback.\n");
-    str_addz(&s, "        if mkswap -U clear --size ");
-    str_addl(&s, p->file_want);
-    str_addz(&s, "M --file '");
-    str_addz(&s, swapfile);
-    str_addz(
-        &s,
-        "'; then\n"
-        "            :\n"
-        "        else\n"
-        "            # util-linux older than 2.38 has no --file. Allocate by hand, and\n"
-        "            # prefer fallocate over dd for the same reason mkswap does.\n"
-        "            rm -f '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "'\n"
-                 "            touch '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "'\n"
-                 "            chattr +C '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "' 2>/dev/null || true\n"
-                 "            chmod 600 '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "'\n"
-                 "            fallocate -l ");
-    str_addl(&s, p->file_want);
-    str_addz(&s, "M '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "' 2>/dev/null ||\n"
-                 "                dd if=/dev/zero of='");
-    str_addz(&s, swapfile);
-    str_addz(&s, "' bs=1M count=");
-    str_addl(&s, p->file_want);
-    str_addz(&s, "\n"
-                 "            mkswap '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "'\n"
-                 "        fi\n"
-                 "\n"
-                 "        chmod 600 '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "'\n"
-                 "        swapon --priority ");
-    str_addz(&s, str_text(&prio));
-    str_addz(&s, " '");
-    str_addz(&s, swapfile);
-    str_addz(&s, "'\n"
-                 "        rm -f '");
-    str_addz(&s, swapfile);
-    str_addz(&s, ".lock'\n"
-                 "    ");
     argv[0] = (char *)"sh";
     argv[1] = (char *)"-c";
-    argv[2] = s.p;
-    argv[3] = NULL;
+    argv[2] = (char *)MKSWAPFILE;
+    argv[3] = (char *)"sh";
+    argv[4] = (char *)swapfile_path();
+    argv[5] = mib.p;
+    argv[6] = prio.p;
+    argv[7] = NULL;
     rc = osr_run_root(argv);
-    str_freev(&s, &prio, (Str *)NULL);
+    str_freev(&mib, &prio, (Str *)NULL);
     return rc == 0;
 }
 
@@ -573,144 +520,133 @@ static int fstab_has_swapfile(void) {
     return found;
 }
 
-int osrm_swap(void) {
-    static const char *const zram_generator[] = { "zram-generator", NULL };
-    static const char *const zramen[] = { "zramen", NULL };
-    const char *virt = env_str("OSR_VIRT", "none");
-    Plan p;
-    Str msg, want;
-    long disk_total;
-    int ok = 1;
+/* container_guest -- is virt a container or WSL guest? Such a guest does
+ * not own the memory it runs on: the host owns swap and zram. */
+static int container_guest(const char *virt) {
+    static const char *const guests[] = {
+        "docker",         "podman", "lxc",    "lxc-libvirt",
+        "systemd-nspawn", "wsl",    "openvz", NULL
+    };
+    size_t i;
 
-    /* A container/WSL guest does not own the memory it runs on: the host
-     * does. */
-    if (strcmp(virt, "docker") == 0 || strcmp(virt, "podman") == 0
-        || strcmp(virt, "lxc") == 0 || strcmp(virt, "lxc-libvirt") == 0
-        || strcmp(virt, "systemd-nspawn") == 0 || strcmp(virt, "wsl") == 0
-        || strcmp(virt, "openvz") == 0) {
-        osr_infof("swap: %s guest - the host owns swap/zram, skipping", virt);
+    for (i = 0; guests[i] != NULL; i++)
+        if (strcmp(virt, guests[i]) == 0) return 1;
+    return 0;
+}
+
+/* zram_step -- run apply on p in a step titled desc, unless zram is active
+ * and path already holds want. 0 when the step failed. */
+static int zram_step(Plan *p, const char *path, const Str *want,
+                     const Str *desc, int (*apply)(void *ctx)) {
+    if (p->have_zram > 0 && same_text(path, str_text(want))) {
+        osr_infof("zram already active at %ldM, skipping", p->zram_want);
         return 1;
     }
+    return osr_step(str_text(desc), apply, p);
+}
 
-    swap_plan(&p);
+/* swap_zram -- zram as planned: torn down past the RAM threshold, else set
+ * up through this init's setter. 0 when a step failed. */
+static int swap_zram(Plan *p) {
+    static const char *const zram_generator[] = { "zram-generator", NULL };
+    static const char *const zramen[] = { "zramen", NULL };
+    Str want, desc;
+    int ok = 1;
 
-    str_init(&msg);
-    str_addz(&msg, "swap: ram=");
-    str_addl(&msg, p.ram);
-    str_addz(&msg, "M | zram want=");
-    str_addl(&msg, p.zram_want);
-    str_addz(&msg, "M have=");
-    str_addl(&msg, p.have_zram);
-    str_addz(&msg, "M | disk want=");
-    str_addl(&msg, p.disk_want);
-    str_addz(&msg, "M have partition=");
-    str_addl(&msg, p.have_part);
-    str_addz(&msg, "M file=");
-    str_addl(&msg, p.have_file);
-    str_addz(&msg, "M free=");
-    str_addl(&msg, p.free);
-    str_addz(&msg, "M -> swapfile ");
-    str_addl(&msg, p.file_want);
-    str_addc(&msg, 'M');
-    osr_info(str_text(&msg));
-    str_free(&msg);
-
-    /* --- zram ----------------------------------------------------------- */
-    str_init(&want);
-    if (p.zram_want == 0) {
+    str_initv(&want, &desc, (Str *)NULL);
+    if (p->zram_want == 0) {
         osr_infof(
             "swap: %ldM RAM is at/above the %ldM zram threshold - no zram "
             "(keeps suspend-to-disk clean)",
-            p.ram, env_long("OSR_ZRAM_OFF_AT", 24576));
-        if (p.have_zram > 0 || file_exists(zconf_path()))
-            ok = osr_step("Disabling zram", disable_zram, NULL) && ok;
+            p->ram, env_long("OSR_ZRAM_OFF_AT", 24576));
+        if (p->have_zram > 0 || file_exists(zconf_path()))
+            ok = osr_step("Disabling zram", disable_zram, NULL);
     } else if (strcmp(osr_mod_init(), "systemd") == 0) {
-        ok = osr_pkg_install_step("Installing zram-generator", zram_generator)
-             && ok;
-        zram_conf(&want, &p);
-        if (p.have_zram > 0 && same_text(zconf_path(), str_text(&want))) {
-            osr_infof("zram already active at %ldM, skipping", p.zram_want);
-        } else {
-            Str desc;
-            str_init(&desc);
-            str_addz(&desc, "Configuring zram (");
-            str_addl(&desc, p.zram_want);
-            str_addz(&desc, "M)");
-            ok = osr_step(str_text(&desc), apply_zram, &p) && ok;
-            str_free(&desc);
-        }
+        ok = osr_pkg_install_step("Installing zram-generator", zram_generator);
+        zram_conf(&want, p);
+        str_addz(&desc, "Configuring zram (");
+        str_addl(&desc, p->zram_want);
+        str_addz(&desc, "M)");
+        ok = zram_step(p, zconf_path(), &want, &desc, apply_zram) && ok;
     } else if (strcmp(osr_mod_init(), "runit") == 0) {
-        ok = osr_pkg_install_step("Installing zramen", zramen) && ok;
-        zramen_conf(&want, &p);
-        if (p.have_zram > 0 && same_text(zramen_path(), str_text(&want))) {
-            osr_infof("zram already active at %ldM, skipping", p.zram_want);
-        } else {
-            Str desc;
-            str_init(&desc);
-            str_addz(&desc, "Configuring zram via zramen (");
-            str_addl(&desc, p.zram_want);
-            str_addz(&desc, "M, ");
-            str_addl(&desc, p.zram_pct);
-            str_addz(&desc, "% of RAM)");
-            ok = osr_step(str_text(&desc), apply_zramen, &p) && ok;
-            str_free(&desc);
-        }
+        ok = osr_pkg_install_step("Installing zramen", zramen);
+        zramen_conf(&want, p);
+        str_addz(&desc, "Configuring zram via zramen (");
+        str_addl(&desc, p->zram_want);
+        str_addz(&desc, "M, ");
+        str_addl(&desc, p->zram_pct);
+        str_addz(&desc, "% of RAM)");
+        ok = zram_step(p, zramen_path(), &want, &desc, apply_zramen) && ok;
     } else {
         osr_warnf(
             "swap: no zram setter for init=%s (systemd uses zram-generator, "
             "runit uses zramen) - skipping zram",
             *osr_mod_init() != '\0' ? osr_mod_init() : "unknown");
     }
-    str_free(&want);
+    str_freev(&want, &desc, (Str *)NULL);
+    return ok;
+}
 
-    /* --- disk swap ------------------------------------------------------ */
-    if (p.file_want == 0) {
+/* swap_disk -- create the planned swapfile unless one of that size is active,
+ * and list it in fstab once. 0 when a step failed. */
+static int swap_disk(Plan *p) {
+    Str desc;
+    int ok;
+
+    if (p->file_want == 0) {
         osr_infof(
             "swap: %ldM of swap partition covers the %ldM target, no swapfile needed",
-            p.have_part, p.disk_want);
-    } else if (p.have_file == p.file_want) {
+            p->have_part, p->disk_want);
+        return 1;
+    }
+    if (p->have_file == p->file_want) {
         osr_infof("swap: %s already %ldM, skipping", swapfile_path(),
-                  p.file_want);
-    } else {
-        Str desc;
-        str_init(&desc);
-        str_addzz(&desc, "Creating ", swapfile_path(), (const char *)NULL);
-        str_addz(&desc, " (");
-        str_addl(&desc, p.file_want);
-        str_addz(&desc, "M)");
-        ok = osr_step(str_text(&desc), make_file, &p) && ok;
-        str_free(&desc);
-        if (fstab_has_swapfile()) {
-            osr_infof("swap: %s already in %s", swapfile_path(), fstab_path());
-        } else {
-            str_init(&desc);
-            str_addzz(&desc, "Adding ", swapfile_path(), " to ", fstab_path(),
-                      (const char *)NULL);
-            ok = osr_step(str_text(&desc), add_fstab, NULL) && ok;
-            str_free(&desc);
-        }
+                  p->file_want);
+        return 1;
     }
 
-    /* --- swappiness ----------------------------------------------------- */
-    str_init(&want);
-    sysctl_conf(&want, &p);
+    str_init(&desc);
+    str_addzz(&desc, "Creating ", swapfile_path(), " (", (const char *)NULL);
+    str_addl(&desc, p->file_want);
+    str_addz(&desc, "M)");
+    ok = osr_step(str_text(&desc), make_file, p);
+    if (fstab_has_swapfile()) {
+        osr_infof("swap: %s already in %s", swapfile_path(), fstab_path());
+    } else {
+        str_setz(&desc, "Adding ", swapfile_path(), " to ", fstab_path(),
+                 (const char *)NULL);
+        ok = osr_step(str_text(&desc), add_fstab, NULL) && ok;
+    }
+    str_free(&desc);
+    return ok;
+}
+
+/* swap_sysctl -- write the swappiness drop-in unless it already says the
+ * same. 0 when the step failed. */
+static int swap_sysctl(Plan *p) {
+    Str want, desc;
+    int ok = 1;
+
+    str_initv(&want, &desc, (Str *)NULL);
+    sysctl_conf(&want, p);
     if (same_text(sysctl_path(), str_text(&want))) {
-        osr_infof("swap: vm.swappiness already %ld, skipping", p.swappiness);
+        osr_infof("swap: vm.swappiness already %ld, skipping", p->swappiness);
     } else {
-        Str desc;
-        str_init(&desc);
         str_addz(&desc, "Setting vm.swappiness=");
-        str_addl(&desc, p.swappiness);
-        ok = osr_step(str_text(&desc), apply_sysctl, &p) && ok;
-        str_free(&desc);
+        str_addl(&desc, p->swappiness);
+        ok = osr_step(str_text(&desc), apply_sysctl, p);
     }
-    str_free(&want);
+    str_freev(&want, &desc, (Str *)NULL);
+    return ok;
+}
 
-    /* Hibernation is a property of the DISK swap only: zram cannot hold the
-     * image. */
-    disk_total = (p.file_want > 0) ? p.have_part + p.file_want
-                                   : p.have_part + p.have_file;
-    if (disk_total >= p.ram)
+/* report_hibernation -- say whether the disk swap can hold a hibernation
+ * image (zram cannot). */
+static void report_hibernation(const Plan *p) {
+    long disk_total = (p->file_want > 0) ? p->have_part + p->file_want
+                                         : p->have_part + p->have_file;
+
+    if (disk_total >= p->ram)
         osr_infof("swap: %ldM of disk swap >= RAM - hibernation fits (add "
                   "resume=<swap dev> [+ resume_offset= for a swapfile] to the "
                   "kernel cmdline to actually use it)",
@@ -718,6 +654,28 @@ int osrm_swap(void) {
     else
         osr_infof(
             "swap: %ldM of disk swap < %ldM RAM - suspend-to-RAM only, no hibernation",
-            disk_total, p.ram);
+            disk_total, p->ram);
+}
+
+int osrm_swap(void) {
+    const char *virt = env_str("OSR_VIRT", "none");
+    Plan p;
+    int ok;
+
+    if (container_guest(virt)) {
+        osr_infof("swap: %s guest - the host owns swap/zram, skipping", virt);
+        return 1;
+    }
+
+    swap_plan(&p);
+    osr_infof("swap: ram=%ldM | zram want=%ldM have=%ldM | disk want=%ldM "
+              "have partition=%ldM file=%ldM free=%ldM -> swapfile %ldM",
+              p.ram, p.zram_want, p.have_zram, p.disk_want, p.have_part,
+              p.have_file, p.free, p.file_want);
+
+    ok = swap_zram(&p);
+    ok = swap_disk(&p) && ok;
+    ok = swap_sysctl(&p) && ok;
+    report_hibernation(&p);
     return ok;
 }

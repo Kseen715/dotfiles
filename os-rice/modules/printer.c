@@ -29,7 +29,6 @@ int osrm_printer(void) {
     static const char *const scan[] = { "sane", "sane-airscan", "simple-scan",
                                         NULL };
     static const char *const canon[] = { "captdriver", NULL };
-    char *argv[3];
     int ok;
 
     ok = osr_pkg_install_step("Installing printing + SMB", smb);
@@ -43,13 +42,7 @@ int osrm_printer(void) {
                  "(only Canon CAPT printers need it)");
 
     /* samba refuses to start without one, and ships none on some distros. */
-    if (!file_exists("/etc/samba/smb.conf")) {
-        (void)osr_mkdir_p_root("/etc/samba");
-        argv[0] = (char *)"touch";
-        argv[1] = (char *)"/etc/samba/smb.conf";
-        argv[2] = NULL;
-        (void)osr_run_root(argv);
-    }
+    (void)osr_seed_file_root("/etc/samba/smb.conf", "");
     ok = osr_service_enable("smb") && ok;
     return osr_service_enable("cups") && ok;
 }

@@ -18,8 +18,7 @@ REPO=$(cd -- "$HERE/../.." && pwd)
 RICE=${1:-gruvbox}
 # Default per-commit matrix: fast, binary-package distros covering 5 package
 # managers (apt/dnf/pacman/apk/xbps) + 3 inits. Gentoo (portage) is a SUPPORTED
-# target - detect.sh/pkg.sh/portage.map handle it, see
-# test/unit/portage_dispatch.sh - but it compiles from source (tree sync + rust
+# target (lib/pkgmap/portage.map), but it compiles from source (tree sync + rust
 # builds), too slow/heavy for the per-commit loop (DESIGN §9). Run it on
 # demand:
 #   OSR_TEST_IMAGES="gentoo/stage3:latest" sh test/matrix.sh gruvbox

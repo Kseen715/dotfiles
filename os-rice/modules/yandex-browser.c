@@ -26,36 +26,24 @@
 #include "../lib/module.h"
 #include "../lib/common.h"
 #include "../lib/config.h"
+
 #include <stddef.h>
 
-/* flatten_flags -- flags.conf has one switch per line with `#` comments; the
- * browser wants a single argument string: comments dropped, lines joined,
- * runs of spaces squeezed and the ends trimmed. */
+/* flatten_flags -- append flags.conf (one switch per line, `#` comments) to
+ * out as the single argument string the browser takes: comments dropped,
+ * every whitespace run (newlines, a CRLF's CR) one space, ends trimmed. */
 static void flatten_flags(Str *out, const char *text, size_t len) {
-    Str joined;
-    const char *p;
+    Str bare;
     size_t i;
-    int space = 0;
 
-    str_init(&joined);
+    str_init(&bare);
     for (i = 0; i < len; i++) {
-        if (text[i] == '#') {
+        if (text[i] == '#')
             while (i < len && text[i] != '\n') i++;
-            if (i >= len) break;
-        }
-        str_addc(&joined, text[i] == '\n' ? ' ' : text[i]);
+        if (i < len) str_addc(&bare, text[i]);
     }
-    p = str_text(&joined);
-    for (i = 0; p[i] != '\0'; i++) {
-        if (p[i] == ' ') {
-            space = 1;
-            continue;
-        }
-        if (space && out->len > 0) str_addc(out, ' ');
-        space = 0;
-        str_addc(out, p[i]);
-    }
-    str_free(&joined);
+    str_add_squeezed(out, str_text(&bare), bare.len);
+    str_free(&bare);
 }
 
 int osrm_yandex_browser(void) {

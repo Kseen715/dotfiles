@@ -19,9 +19,7 @@
  *
  * Hermetic: $PATH is a directory of stubs, so gsettings is recorded rather
  * than run and every answer comes from a file the scenario wrote. Nothing here
- * reads or writes the dconf of whoever runs the suite.
- *
- * Replaces test/unit/gnome_c_parity.sh. See test/harness.h.
+ * reads or writes the dconf of whoever runs the suite. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -61,7 +59,7 @@ static void desktop(const char *current, const char *session) {
     osr_sb_env(&sb, "XDG_SESSION_DESKTOP", session);
 }
 
-/* is_session -- `osr gnome is-session`, as a boolean. */
+/* on_gnome -- `osr gnome is-session` answered expected (1: a GNOME session). */
 static void on_gnome(int expected, const char *label) {
     int rc;
     osr_sb_reset(&sb);
@@ -84,6 +82,7 @@ static int keybind(const char *id, const char *name, const char *chord,
 }
 
 int main(void) {
+    /* Over 40 lines: the scenarios, in the order a reader follows them. */
     osr_sb_init(&sb);
 
     /* gsettings logs every call and answers reads from the scenario's files:
@@ -318,7 +317,7 @@ int main(void) {
         &sb, "command sh -c 'cliphist list | wofi -S dmenu'",
         "keybind: a command with quotes and a pipe is passed through intact");
 
-    /* SS2: re-registering the same id must not append a duplicate. GNOME does
+    /* §2: re-registering the same id must not append a duplicate. GNOME does
      * not deduplicate, and a list with the same path twice is how a shortcut
      * ends up bound and then immediately shadowed by itself. */
     fresh();
@@ -331,15 +330,15 @@ int main(void) {
         "gsettings get org.gnome.settings-daemon.plugins.media-keys "
         "custom-keybindings\n",
         "keybind: an id already in the list is a complete skip -- one read and "
-        "nothing else (SS2)");
+        "nothing else");
     osr_assert_out(&sb, "wofi <Super>r shortcut already registered",
                    "keybind: and the skip says which shortcut it recognised");
     /* Note what this means: a shortcut the USER later rebound in Settings is
      * not put back. That is deliberate and is the same rule as everywhere
-     * else -- os-rice does not override a decision the user made (G2). */
+     * else -- os-rice does not override a decision the user made (§2). */
 
     /* Somebody else's shortcuts are not ours to drop. This is the one
-     * assertion that says os-rice does not own this list (SS5). */
+     * assertion that says os-rice does not own this list (§5). */
     fresh();
     registered("['" MK_PATH "custom0/', '" MK_PATH "custom1/']\n");
     keybind("wofi", "Application Launcher", "<Super>r", "wofi --show drun");
@@ -348,7 +347,7 @@ int main(void) {
         "custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH
         "custom1/', '" MK_PATH "wofi/']",
         "keybind: shortcuts somebody else registered are preserved, in order "
-        "-- this list is shared state, not ours (SS5)");
+        "-- this list is shared state, not ours");
 
     osr_sb_free(&sb);
     return osr_finish();

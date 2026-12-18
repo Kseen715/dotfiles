@@ -19,9 +19,6 @@
  * is not hypothetical: `osr theme` with no name sourced lib/state.sh for years
  * after lib/state.c replaced it and the file was deleted, and the verb had
  * been dead the whole time.
- *
- * Replaces test/unit/i3_desktop.sh, hyprland_session.sh, switch_asymmetry.sh,
- * front_end.sh and path_guard.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -627,6 +624,8 @@ int main(void) {
     osr_sb_env(&sb, "OSR_VERSION_ID", "24.04");
     osr_sb_rm(&sb, "home");
     osr_sb_mkdir(&sb, "home");
+    /* oh-my-zsh is already there: the switch is about the config layers. */
+    osr_sb_write(&sb, "home/.oh-my-zsh/oh-my-zsh.sh", "core\n", 0644);
     osr_sb_stub_body(&sb, "zsh", "exit 0\n");
     osr_sb_stub_body(&sb, "git", "exit 0\n");
     osr_sb_stub_body(&sb, "fzf", "printf '0.74.3 (abc)\\n'\n");
@@ -670,7 +669,7 @@ int main(void) {
     holds(
         "home/.config/osr/zsh/rc.d/00-env.zsh", "MY_MACHINE_VAR",
         "switch: 00-env.zsh is untouched -- it is the user's, seeded once and "
-        "never rewritten (SS5)");
+        "never rewritten (§5)");
     holds("home/.config/osr/zsh/rc.d/99-local.zsh", "alias mine",
           "switch: and so is 99-local.zsh");
     holds("home/.config/osr/zsh/rc.d/20-aliases.zsh", "lsd",

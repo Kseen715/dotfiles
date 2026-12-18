@@ -1,19 +1,14 @@
 /* modules/gpaste.c -- GPaste, the clipboard manager for GNOME sessions.
  *
- * GNOME-only by nature, not by preference: GPaste's daemon has no clipboard of
- * its own to watch on Wayland. It reads the selection through the GNOME Shell
- * extension, and the extension is also what grabs its hotkeys. That is why this
- * module cares so much about the extension actually being enabled - a GPaste
- * whose extension is off is not a degraded GPaste, it is an empty one.
+ * GNOME-only by nature: on Wayland GPaste's daemon has no clipboard of its own
+ * to watch. It reads the selection, and grabs its hotkeys, through its GNOME
+ * Shell extension, so a GPaste whose extension is off records nothing.
  *
- * Both sessions, because GNOME runs both - but the modules that own the
- * non-GNOME clipboard on each are cliphist (Wayland/Hyprland) and copyq (X11),
- * and the GNOME-specific half below is gated so this module is inert next to
- * them.
+ * Outside GNOME the clipboard belongs to cliphist (Wayland/Hyprland) and copyq
+ * (X11), and the GNOME half below is gated so this module is inert there.
  *
- * The build lives in lib/build.c (apt.map -> source:provide_gpaste): the
- * distro package is version-mismatched against the Shell and has to be
- * replaced, not configured around.
+ * Where the distro package does not match the Shell (apt) or lacks the daemon
+ * (Void), pkgmap routes to lib/build.c's source:provide_gpaste.
  *
  * C89.
  */
@@ -26,10 +21,10 @@
 
 #define GPASTE_UUID "GPaste@gnome-shell-extensions.gnome.org"
 
-/* enable_extension -- a live session bus is what `gnome-extensions enable`
- * needs, and an installer run over ssh or from a TTY does not have one. Not
- * fatal: the settings below still land in dconf, and the extension can be
- * switched on from the Extensions app afterwards. */
+/* enable_extension -- osr_step's thunk: `gnome-extensions enable` GPaste's
+ * extension, warning when it cannot (it needs a live session bus, which a run
+ * over ssh or from a TTY lacks). Always 1: the settings still land in dconf,
+ * and the Extensions app can switch it on later. */
 static int enable_extension(void *ctx) {
     char *argv[4];
     (void)ctx;
@@ -43,13 +38,28 @@ static int enable_extension(void *ctx) {
     return 1;
 }
 
+/* restart_daemon -- reload the user units and restart GPaste, so the running
+ * daemon picks up the new schema, D-Bus service and typelib. */
+static void restart_daemon(void) {
+    char *argv[5];
+
+    argv[0] = (char *)"systemctl";
+    argv[1] = (char *)"--user";
+    argv[2] = (char *)"daemon-reload";
+    argv[3] = NULL;
+    (void)osr_run_user_quiet(argv);
+    argv[2] = (char *)"restart";
+    argv[3] = (char *)"org.gnome.GPaste.service";
+    argv[4] = NULL;
+    (void)osr_run_user_quiet(argv);
+}
+
 int osrm_gpaste(void) {
     static const char *const pkgs[] = { "gpaste", NULL };
-    /* setting, value: images-support is what makes a copied image enter the
-     * history at all, and it is the one that looks enabled-but-dead under a
-     * mismatched extension - the daemon never sees the image to store. Setting
-     * it again after the version fix is what makes it take effect. The memory
-     * cap is upstream's 30 MiB default raised to roughly a dozen screenshots.
+    /* setting, value pairs. images-support is what lets a copied image into
+     * the history, and it looks enabled but does nothing under a mismatched
+     * extension: setting it again after the version fix makes it take effect.
+     * The memory cap is upstream's 30 MiB raised to about a dozen screenshots.
      */
     static const char *const settings[] = { "images-support",
                                             "true",
@@ -76,16 +86,6 @@ int osrm_gpaste(void) {
         argv[5] = NULL;
         (void)osr_run_user(argv);
     }
-    /* Pick up the new schema, D-Bus service and typelib: the running daemon is
-     * still the old build until it is told otherwise. */
-    argv[0] = (char *)"systemctl";
-    argv[1] = (char *)"--user";
-    argv[2] = (char *)"daemon-reload";
-    argv[3] = NULL;
-    (void)osr_run_user_quiet(argv);
-    argv[2] = (char *)"restart";
-    argv[3] = (char *)"org.gnome.GPaste.service";
-    argv[4] = NULL;
-    (void)osr_run_user_quiet(argv);
+    restart_daemon();
     return ok;
 }

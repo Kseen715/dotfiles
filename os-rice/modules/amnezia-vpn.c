@@ -1,6 +1,6 @@
-/* modules/amnezia-vpn.c -- AmneziaVPN client. Maps amneziavpn ->
- * aur:amneziavpn-bin on Arch; on apt -> source:provide_amneziavpn (upstream
- * QtIFW installer, x86_64).
+/* modules/amnezia-vpn.c -- AmneziaVPN client: aur:amneziavpn-bin on Arch,
+ * elsewhere source:provide_amneziavpn (the upstream QtIFW installer on
+ * x86_64, a source build on other arches).
  *
  * C89.
  */

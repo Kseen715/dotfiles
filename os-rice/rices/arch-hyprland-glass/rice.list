@@ -67,6 +67,8 @@ gtklock
 wofi
 cliphist
 rust
+clang
+clang-format
 proteus
 
 # --- audio --------------------------------------------------------------------

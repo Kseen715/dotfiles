@@ -1,21 +1,17 @@
-/* modules/win-debloat.c -- the two third-party debloat tools for the work
+/* modules/win-debloat.c -- two third-party debloat tools for what
  * modules/win-tweaks.c does not do itself (removing preinstalled apps, the
- * big vendor tweak catalogues).
+ * big vendor tweak catalogues): win-debloat (Raphire's Win11Debloat) and
+ * win-winutil (Chris Titus Tech's WinUtil).
  *
- * Each tool is "fetch a vendor script and run it", so each is one call
- * here, to the helper lib/build.c provides for the map's `script:`
- * provider. What differs between them is only a URL and a name, which is
- * why they share a file rather than having one each.
+ * Each is "fetch a vendor script and run it", one call to the helper
+ * lib/build.c provides for the map's `script:` provider; only the URL and
+ * the name differ, hence one file. They stay separate, opt-in modules: both
+ * hand the machine to a script fetched at run time from someone else's
+ * server, a decision to make per run, not one a rice install makes for you.
  *
- * These stay separate, opt-in modules rather than steps inside win-tweaks.
- * Both hand control of the machine to a script fetched at run time from
- * someone else's server; that is a decision to make per run, not something
- * a rice install should do on your behalf.
- *
- * The tweak selection for a winutil run (modules/win-data/winutils.json)
- * is carried alongside these; see modules/WINDOWS.md for how to feed it
- * in. It is a saved profile for winutil's own UI, not an argument this
- * module passes.
+ * modules/win-data/winutils.json is a saved tweak selection for WinUtil's
+ * own UI, not an argument this module passes; modules/WINDOWS.md says how
+ * to load it.
  *
  * C89.
  */
@@ -27,12 +23,11 @@
 
 #ifdef _WIN32
 
-/* run_vendor_tool -- elevate once, then hand the URL to
- * osr_run_install_script (`irm <url> | iex`, the line each vendor's own
- * README tells you to paste). Elevation comes first: these tools uninstall
- * provisioned packages and write HKLM, and a non-elevated run of either
- * just fails deeper in, after the download.
- */
+/* run_vendor_tool -- elevate, then run the vendor script at url through
+ * osr_run_install_script (`irm <url> | iex`, as each vendor's README says).
+ * Returns 1 when it completed. Elevation comes first: these tools write HKLM
+ * and remove provisioned packages, so unelevated they fail after the
+ * download. */
 static int run_vendor_tool(const char *name, const char *url,
                            const char *what) {
     osr_infof("%s: %s", name, what);
@@ -73,8 +68,7 @@ int osrm_win_winutil(void) {
 
 #else /* !_WIN32 */
 
-/* Both vendors ship a PowerShell script that rewrites a Windows install.
- * Nothing to hand them here. */
+/* Both tools are PowerShell scripts for a Windows install. */
 int osrm_win_debloat(void) { return 0; }
 int osrm_win_winutil(void) { return 0; }
 

@@ -2,6 +2,9 @@
  * ARM translation layer for the detected CPU. POSIX, C89. Needs a real kernel
  * (binder), systemd, and network -> validated on hardware, not CI (§9).
  * Available module (not in the default rice.list).
+ *
+ * waydroid_script installs the ARM translation layer: upstream ships no
+ * package, and the libs it fetches are per-vendor.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -10,44 +13,17 @@
 #include <stddef.h>
 #include <string.h>
 
-int osrm_waydroid(void) {
-    static const char *const pkgs[] = { "waydroid", "waydroid-image-gapps",
-                                        NULL };
-    Str src, venv, pip, py, req, main;
-    char *argv[8];
-    const char *vendor = env_str("OSR_CPU_VENDOR", "");
+/* setup_venv -- a fresh venv at <src>/venv with waydroid_script's
+ * requirements in it. Returns 1 on success. */
+static int setup_venv(const char *src) {
+    Str venv, pip, req;
+    char *argv[6];
     int ok;
 
-    ok = osr_pkg_install_step("Installing Waydroid (AUR)", pkgs);
-    argv[0] = (char *)"waydroid";
-    argv[1] = (char *)"init";
-    argv[2] = (char *)"-s";
-    argv[3] = (char *)"GAPPS";
-    argv[4] = NULL;
-    ok = osr_run_step_root("Initializing Waydroid (GApps)", argv) && ok;
-
-    /* waydroid_script is what installs the ARM translation layer: upstream
-     * ships no package, and the libs it fetches are per-vendor. */
-    str_init(&src);
-    str_addzz(&src, env_str("TMPDIR", "/tmp"), "/waydroid_script",
-              (const char *)NULL);
-    {
-        char *shallow[3];
-        shallow[0] = (char *)"--depth";
-        shallow[1] = (char *)"1";
-        shallow[2] = NULL;
-        ok = osr_git_repo("waydroid_script",
-                          "https://github.com/casualsnek/waydroid_script.git",
-                          str_text(&src), shallow)
-             && ok;
-    }
-
-    str_initv(&venv, &pip, &py, &req, &main, (Str *)NULL);
-    str_addzz(&venv, str_text(&src), "/venv", (const char *)NULL);
+    str_initv(&venv, &pip, &req, (Str *)NULL);
+    str_addzz(&venv, src, "/venv", (const char *)NULL);
     str_addzz(&pip, str_text(&venv), "/bin/pip", (const char *)NULL);
-    str_addzz(&py, str_text(&venv), "/bin/python", (const char *)NULL);
-    str_addzz(&req, str_text(&src), "/requirements.txt", (const char *)NULL);
-    str_addzz(&main, str_text(&src), "/main.py", (const char *)NULL);
+    str_addzz(&req, src, "/requirements.txt", (const char *)NULL);
 
     /* --clear: a venv left over from a failed run has whatever half-resolved
      * dependency set killed it. */
@@ -57,7 +33,7 @@ int osrm_waydroid(void) {
     argv[3] = (char *)"--clear";
     argv[4] = venv.p;
     argv[5] = NULL;
-    ok = osr_run_step_user("Setting up waydroid_script venv", argv) && ok;
+    ok = osr_run_step_user("Setting up waydroid_script venv", argv);
     argv[0] = pip.p;
     argv[1] = (char *)"install";
     argv[2] = (char *)"-r";
@@ -65,23 +41,65 @@ int osrm_waydroid(void) {
     argv[4] = NULL;
     ok = osr_run_step_user("Installing waydroid_script deps", argv) && ok;
 
-    argv[0] = py.p;
-    argv[1] = main.p;
-    argv[2] = (char *)"install";
-    argv[4] = NULL;
+    str_freev(&venv, &pip, &req, (Str *)NULL);
+    return ok;
+}
+
+/* install_arm_layer -- run waydroid_script for this CPU vendor: libhoudini on
+ * Intel, libndk on AMD. Another vendor is warned about and returns 1. */
+static int install_arm_layer(const char *src) {
+    const char *vendor = env_str("OSR_CPU_VENDOR", "");
+    const char *desc;
+    Str py, main;
+    char *argv[5];
+    int ok;
+
     if (strcmp(vendor, "GenuineIntel") == 0) {
         argv[3] = (char *)"libhoudini";
-        ok = osr_run_step_user("Installing libhoudini (Intel)", argv) && ok;
+        desc = "Installing libhoudini (Intel)";
     } else if (strcmp(vendor, "AuthenticAMD") == 0) {
         argv[3] = (char *)"libndk";
-        ok = osr_run_step_user("Installing libndk (AMD)", argv) && ok;
+        desc = "Installing libndk (AMD)";
     } else {
         osr_warnf(
             "unsupported CPU vendor '%s' for Waydroid ARM libs - skipping",
             vendor);
+        return 1;
     }
-    ok = osr_service_enable("waydroid-container") && ok;
 
-    str_freev(&src, &venv, &pip, &py, &req, &main, (Str *)NULL);
+    str_initv(&py, &main, (Str *)NULL);
+    str_addzz(&py, src, "/venv/bin/python", (const char *)NULL);
+    str_addzz(&main, src, "/main.py", (const char *)NULL);
+    argv[0] = py.p;
+    argv[1] = main.p;
+    argv[2] = (char *)"install";
+    argv[4] = NULL;
+    ok = osr_run_step_user(desc, argv);
+    str_freev(&py, &main, (Str *)NULL);
     return ok;
+}
+
+int osrm_waydroid(void) {
+    static const char *const pkgs[] = { "waydroid", "waydroid-image-gapps",
+                                        NULL };
+    char *init[] = { (char *)"waydroid", (char *)"init", (char *)"-s",
+                     (char *)"GAPPS", NULL };
+    char *shallow[] = { (char *)"--depth", (char *)"1", NULL };
+    Str src;
+    int ok;
+
+    ok = osr_pkg_install_step("Installing Waydroid (AUR)", pkgs);
+    ok = osr_run_step_root("Initializing Waydroid (GApps)", init) && ok;
+
+    str_init(&src);
+    str_addzz(&src, osr_tmpdir(), "/waydroid_script", (const char *)NULL);
+    ok = osr_git_repo("waydroid_script",
+                      "https://github.com/casualsnek/waydroid_script.git",
+                      str_text(&src), shallow)
+         && ok;
+    ok = setup_venv(str_text(&src)) && ok;
+    ok = install_arm_layer(str_text(&src)) && ok;
+    str_free(&src);
+
+    return osr_service_enable("waydroid-container") && ok;
 }

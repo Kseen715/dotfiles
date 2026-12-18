@@ -1,14 +1,10 @@
 /* lib/benchmark.c -- `osr benchmark cpu`: throughput, power and thermals, in
  * as few lines of output as the numbers allow.
  *
- * It is a command of its own rather than a flag on `osr undervolt` because
- * measuring a machine is useful without tuning it, and because the undervolt
- * perf gate needs exactly these numbers -- one implementation, consumed twice,
- * instead of two that drift apart.
- *
- * The default output is short on purpose. `--verbose` lets the workload's own
- * output through, `--json` emits the machine form, and neither is the default
- * because the common case is wanting to glance at the numbers.
+ * A command of its own rather than a flag on `osr undervolt`: measuring a
+ * machine is useful without tuning it, and the undervolt perf gate consumes
+ * the same numbers. The default output is short because the common case is a
+ * glance; --verbose and --json are the long forms.
  *
  * C89 + POSIX.
  */
@@ -20,18 +16,12 @@
 #include "cmds.h"
 #include "bench/bench.h"
 
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-
-/* BENCH_EXIT_DEPS -- "the tools are not here". A distinct status rather than a
- * plain failure, because the `osr` launcher acts on it: it installs the
- * module and runs us again. Installing packages needs the module machinery
- * (and its privilege escalation), so the split is that this command knows
- * WHAT is required and the launcher knows HOW to get it -- one source of
- * truth for the dependency list, no package management in here. */
+/* BENCH_EXIT_DEPS -- "the tools are not here". The `osr` launcher acts on it:
+ * it installs the module and runs us again, so this command knows what is
+ * required and the launcher how to get it. */
 #define BENCH_EXIT_DEPS 3
 
+/* usage -- the `osr benchmark` help, on stderr; returns 2. */
 static int usage(void) {
     fputs("usage: osr benchmark cpu [options]\n", stderr);
     fputs("       osr benchmark sensors\n\n", stderr);
@@ -67,15 +57,14 @@ static int usage(void) {
 
 /* --- the baseline store --------------------------------------------------- */
 
-/* Baselines live beside the undervolt journal, under $OSR_BENCH_DIR when set so
- * the tests never touch the real one. */
+/* store_dir -- append the baseline directory, beside the undervolt journal;
+ * $OSR_BENCH_DIR overrides it so a test never touches the real one. */
 static void store_dir(Str *out) {
     str_addz(out, env_str("OSR_BENCH_DIR", "/var/lib/osr/bench"));
 }
 
-/* safe_name -- a baseline name is a filename, so anything that could climb out
- * of the directory is replaced rather than rejected: the name is a label, and
- * failing the whole run over a slash in it would be silly. */
+/* safe_name -- append name with every byte that could climb out of the
+ * directory replaced by '-': a label is not worth failing a run over. */
 static void safe_name(Str *out, const char *name) {
     for (; *name; name++) {
         char c = *name;
@@ -85,6 +74,7 @@ static void safe_name(Str *out, const char *name) {
     }
 }
 
+/* store_path -- append the file a baseline of that name is kept in. */
 static void store_path(Str *out, const char *name) {
     store_dir(out);
     str_addc(out, '/');
@@ -92,28 +82,8 @@ static void store_path(Str *out, const char *name) {
     str_addz(out, ".json");
 }
 
-static int mkdir_parents(const char *path) {
-    Str p;
-    size_t i;
-    int ok = 1;
-    if (dir_exists(path)) return 1;
-    str_init(&p);
-    str_addz(&p, path);
-    for (i = 1; i < p.len; i++) {
-        if (p.p[i] != '/') continue;
-        p.p[i] = '\0';
-        if (!dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p)) {
-            ok = 0;
-            break;
-        }
-        p.p[i] = '/';
-    }
-    if (ok && !dir_exists(p.p) && mkdir(p.p, 0755) != 0 && !dir_exists(p.p))
-        ok = 0;
-    str_free(&p);
-    return ok;
-}
-
+/* save_baseline -- write r as the named baseline and say where; 1 on success,
+ * else a warning and 0. */
 static int save_baseline(const BenchResult *r, const char *name) {
     Str dir, path, json;
     FILE *f;
@@ -123,7 +93,7 @@ static int save_baseline(const BenchResult *r, const char *name) {
     store_dir(&dir);
     store_path(&path, name);
 
-    if (mkdir_parents(str_text(&dir))) {
+    if (osr_mkdir_parents(str_text(&dir))) {
         f = fopen(str_text(&path), "w");
         if (f != NULL) {
             bench_json(r, &json);
@@ -131,30 +101,17 @@ static int save_baseline(const BenchResult *r, const char *name) {
             if (fclose(f) != 0) ok = 0;
         }
     }
-    if (ok) {
-        Str msg;
-        str_init(&msg);
-        str_addzz(&msg, "saved baseline to ", str_text(&path),
-                  (const char *)NULL);
-        osr_info(str_text(&msg));
-        str_free(&msg);
-    } else {
-        Str msg;
-        str_init(&msg);
-        str_addzz(&msg, "could not write ", str_text(&path),
-                  (const char *)NULL);
-        osr_warn(str_text(&msg));
-        str_free(&msg);
-    }
+    if (ok)
+        osr_infof("saved baseline to %s", str_text(&path));
+    else
+        osr_warnf("could not write %s", str_text(&path));
     str_freev(&dir, &path, &json, (Str *)NULL);
     return ok;
 }
 
-/* json_get_num -- one number out of a saved baseline.
- *
- * A hand-rolled scan rather than a JSON parser: this reads only files this
- * program wrote, the schema is flat, and pulling in a parser for six numbers
- * would be the larger risk. Returns 0 when the key is absent. */
+/* json_get_num -- the number under key in a saved baseline into *out; 0 when
+ * the key is absent. A scan, not a parser: the files are this program's own,
+ * flat, and hold six numbers. */
 static int json_get_num(const char *buf, size_t len, const char *key,
                         double *out) {
     Str pat;
@@ -192,11 +149,9 @@ static int json_get_num(const char *buf, size_t len, const char *key,
     return found;
 }
 
-/* delta_row -- "all-core   31240 ops/s   (+3.2% vs stock)".
- *
- * The percentage is what the undervolt perf gate is really asking about, so the
- * comparison is expressed the same way here: relative to the baseline, signed.
- */
+/* delta_row -- append "  all-core   31240 ops/s   (+3.2% vs baseline)" when
+ * have_now, the percentage only when the baseline holds key. Signed and
+ * relative, the way the undervolt perf gate asks. */
 static void delta_row(Str *out, const char *label, int have_now, double now,
                       const char *base_buf, size_t base_len, const char *key,
                       const char *unit) {
@@ -222,6 +177,8 @@ static void delta_row(Str *out, const char *label, int have_now, double now,
     str_addc(out, '\n');
 }
 
+/* compare_baseline -- print r against the named baseline; 0, with a warning,
+ * when there is no such baseline. */
 static int compare_baseline(const BenchResult *r, const char *name) {
     Str path, out;
     char *buf;
@@ -231,11 +188,8 @@ static int compare_baseline(const BenchResult *r, const char *name) {
     store_path(&path, name);
     buf = slurp(str_text(&path), &len);
     if (buf == NULL) {
-        Str msg;
-        str_init(&msg);
-        str_addzz(&msg, "no baseline at ", str_text(&path), (const char *)NULL);
-        osr_warn(str_text(&msg));
-        str_freev(&msg, &path, (Str *)NULL);
+        osr_warnf("no baseline at %s", str_text(&path));
+        str_free(&path);
         return 0;
     }
 
@@ -261,10 +215,27 @@ static int compare_baseline(const BenchResult *r, const char *name) {
 
 /* --- the command ---------------------------------------------------------- */
 
+/* deps_missing -- 1, after naming them, when a required tool is missing. An
+ * info line, not an error: through the `osr` front end it is fixed two
+ * seconds later. */
+static int deps_missing(void) {
+    Str missing;
+    int any;
+
+    str_init(&missing);
+    any = bench_deps_missing(&missing) > 0;
+    if (any) osr_infof("not installed: %s", str_text(&missing));
+    str_free(&missing);
+    return any;
+}
+
+/* cmd_cpu -- `osr benchmark cpu [options]`: run, print, then compare to and
+ * save baselines as asked. Returns the exit status. */
 static int cmd_cpu(int argc, char **argv) {
+    /* Over 40 lines: one branch per option, then run and report. */
     BenchOpts opts;
     BenchResult r;
-    Str out, missing;
+    Str out;
     const char *save = NULL, *compare = NULL;
     int json = 0, i;
 
@@ -286,10 +257,8 @@ static int cmd_cpu(int argc, char **argv) {
         } else if (strcmp(argv[i], "--compare") == 0 && i + 1 < argc) {
             compare = argv[++i];
         } else if (strcmp(argv[i], "--install-deps") == 0) {
-            /* Handled by the `osr` launcher before we are reached: installing
-             * packages is the module runner's job, not this command's.
-             * Accepted here so that calling build/osr directly is not a
-             * confusing error. */
+            /* The `osr` launcher handles it; accepted so that calling
+             * build/osr directly is not an error. */
             continue;
         } else {
             fprintf(stderr, "osr benchmark cpu: unknown option '%s'\n",
@@ -298,34 +267,14 @@ static int cmd_cpu(int argc, char **argv) {
         }
     }
 
-    str_init(&missing);
-    if (bench_deps_missing(&missing) > 0) {
-        /* Not an error line: through the `osr` front end this is about to be
-         * fixed automatically, and shouting about a condition that resolves
-         * itself two seconds later trains people to ignore the output. Someone
-         * running build/osr directly still gets the name and the exit status.
-         */
-        Str msg;
-        str_init(&msg);
-        str_addzz(&msg, "not installed: ", str_text(&missing),
-                  (const char *)NULL);
-        osr_info(str_text(&msg));
-        str_freev(&msg, &missing, (Str *)NULL);
-        return BENCH_EXIT_DEPS;
-    }
-    str_free(&missing);
+    if (deps_missing()) return BENCH_EXIT_DEPS;
 
-    /* --json is a machine format: its consumer parses stdout, so the phase
-     * commentary would be noise at best. Everyone else gets it, because a run
-     * is a minute of a loaded and otherwise silent machine. */
+    /* The phase commentary would be noise in --json, which is parsed; without
+     * it a run is a minute of a loaded and silent machine. */
     if (!json) {
-        Str msg;
-        str_init(&msg);
-        str_addz(&msg, "benchmarking (");
-        str_addl(&msg, opts.seconds);
-        str_addz(&msg, "s per load phase, this will load every core)");
-        osr_info(str_text(&msg));
-        str_free(&msg);
+        osr_infof(
+            "benchmarking (%ds per load phase, this will load every core)",
+            opts.seconds);
         opts.announce = 1;
     }
 
@@ -349,12 +298,9 @@ static int cmd_cpu(int argc, char **argv) {
     return 0;
 }
 
-/* cmd_sensors -- the working behind "no power sensor".
- *
- * Deliberately not a flag on `cpu`: it answers a question you ask INSTEAD of
- * benchmarking, and making it a flag would mean either loading the machine for
- * a minute first or having a flag that silently skips the thing the command is
- * named after. */
+/* cmd_sensors -- `osr benchmark sensors`: which power and temperature
+ * sources this machine has. Not a flag on `cpu`: it is asked instead of a
+ * benchmark, not after a minute of load. */
 static int cmd_sensors(void) {
     Str out;
     str_init(&out);

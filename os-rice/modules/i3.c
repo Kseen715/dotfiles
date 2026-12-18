@@ -17,9 +17,9 @@
  * keybinds (i3 >= 4.20 has `include`, and it glob-expands the path).
  *
  * Companions installed here are the ones the shipped config actually invokes:
- * i3status (fallback bar if polybar dies), dex (XDG autostart -- i3 runs none
- * of it by itself, §3.8), numlockx, autotiling (dwindle-style splits), xclip
- * (every screenshot/clipboard binding).
+ * i3status (fallback bar if polybar dies), dex (XDG autostart: i3 runs none
+ * of it by itself, i3-sugg §3.8), numlockx, autotiling (dwindle-style
+ * splits), xclip (every screenshot/clipboard binding).
  *
  * unclutter-xfixes, not unclutter: they are different programs with
  * incompatible flags, and BOTH are packaged on Void and on Debian/Ubuntu. The
@@ -37,26 +37,16 @@
 #include <stddef.h>
 #include <unistd.h>
 
-int osrm_i3(void) {
-    static const char *const pkgs[] = { "i3",         "i3status",
-                                        "dex",        "numlockx",
-                                        "autotiling", "unclutter-xfixes",
-                                        "xclip",      NULL };
+/* install_scripts -- the i3 config's helper scripts into
+ * ~/.config/i3/scripts, executable, and term.sh onto PATH as osr-term. 0 when
+ * an install failed. */
+static int install_scripts(void) {
     static const char *const scripts[] = { "rofi-powermenu.sh", "osd.sh",
                                            "layout.sh", "min-tile.py", NULL };
-    Str dir, src, dst, layer;
+    Str src, dst;
     char *argv[6];
     size_t i;
-    int is_temp = 0;
-    int ok;
-
-    ok = osr_pkg_install_step("Installing i3", pkgs);
-
-    str_init(&dir);
-    str_addzz(&dir, osr_mod_home(), "/.config/i3/config.d", (const char *)NULL);
-    ok = osr_mkdir_p(str_text(&dir)) && ok;
-
-    ok = osr_install_dotfile("i3/.config/i3/config", ".config/i3/config") && ok;
+    int ok = 1;
 
     str_initv(&src, &dst, (Str *)NULL);
     for (i = 0; scripts[i] != NULL; i++) {
@@ -69,12 +59,10 @@ int osrm_i3(void) {
         (void)osr_chmod("+x", dst.p, 0);
     }
 
-    /* The terminal launcher goes on PATH as `osr-term`, not into ~/.config/i3,
-     * for one reason: rofi's `terminal:` value is TOKENIZED, not run through a
-     * shell, so a "~/.config/..." path there resolves to nothing and every
-     * "open in terminal" in rofi dies silently. One name every consumer can
-     * spell -- i3's $term, rofi, and the xfce4 helpers.rc that helpers.c
-     * seeds -- beats three paths. */
+    /* On PATH, not in ~/.config/i3: rofi's `terminal:` value is tokenized,
+     * not run through a shell, so a "~/.config/..." path there resolves to
+     * nothing. One name serves i3's $term, rofi and the xfce4 helpers.rc that
+     * modules/helpers.c seeds. */
     str_setz(&src, osr_mod_dotfiles(), "/i3/.config/i3/scripts/term.sh",
              (const char *)NULL);
     if (file_exists(str_text(&src))) {
@@ -88,23 +76,40 @@ int osrm_i3(void) {
                                argv)
              && ok;
     }
+    str_freev(&src, &dst, (Str *)NULL);
+    return ok;
+}
 
-    /* Theme layer (rice-owned, swapped on switch §6). Two substitutions, in
-     * order: the palette (§6b), then the wallpaper path - the layer carries
-     * {{WALLPAPER_PATH}} as well as color roles. */
-    str_init(&layer);
+int osrm_i3(void) {
+    static const char *const pkgs[] = { "i3",         "i3status",
+                                        "dex",        "numlockx",
+                                        "autotiling", "unclutter-xfixes",
+                                        "xclip",      NULL };
+    Str dir, dst, layer;
+    int is_temp = 0;
+    int ok;
+
+    ok = osr_pkg_install_step("Installing i3", pkgs);
+
+    str_initv(&dir, &dst, &layer, (Str *)NULL);
+    str_addzz(&dir, osr_mod_home(), "/.config/i3/config.d", (const char *)NULL);
+    ok = osr_mkdir_p(str_text(&dir)) && ok;
+
+    ok = osr_install_dotfile("i3/.config/i3/config", ".config/i3/config") && ok;
+    ok = install_scripts() && ok;
+
+    /* The theme layer carries {{WALLPAPER_PATH}} as well as color roles: the
+     * palette (§6b) is applied first, then the wallpaper path. */
     if (osr_theme_source(&layer, "i3", "90-theme.conf", &is_temp)) {
         str_setz(&dst, str_text(&dir), "/90-theme.conf", (const char *)NULL);
         ok =
             osr_install_wallpaper_layer(str_text(&layer), str_text(&dst)) && ok;
         if (is_temp) (void)unlink(str_text(&layer));
     }
-    str_free(&layer);
 
-    /* Machine layer -- yours, never rewritten. */
     str_setz(&dst, str_text(&dir), "/99-local.conf", (const char *)NULL);
     ok = osr_seed_empty(str_text(&dst)) && ok;
 
-    str_freev(&dir, &src, &dst, (Str *)NULL);
+    str_freev(&dir, &dst, &layer, (Str *)NULL);
     return ok;
 }

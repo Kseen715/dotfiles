@@ -1,31 +1,21 @@
-/* lib/detect.c -- detect the host once.
+/* lib/detect.c -- detect the host once: `osr detect <what>`.
  *
- *   all          every fact, as shell assignments to eval
- *   ram          just the RAM facets (the runner re-probes them after sudo)
+ *   all                every fact, as shell assignments to eval
+ *   ram                the RAM facets (the runner re-probes them after sudo)
  *   cpu|gpu|npu|virt   the individual probes, same shape
  *   gpu-chip <vendor>  the chip codename of the first <vendor> GPU
  *
  * Sets OSR_DISTRO/OSR_PKG/OSR_INIT plus the release, arch and config-path
- * facets the map @qualifier resolver (section 1) and the preconditions
- * (section 10) read, then the hardware facets (section 7): CPU id, RAM,
- * GPU/NPU vendor, virtualization.
+ * facets the pkgmap qualifiers (§1) and the preconditions (§10) read, then
+ * the hardware facets (§7): CPU, RAM, GPU/NPU vendor, virtualization.
  *
- * ONE FILE, TWO BODIES, and here they share nothing but the NAMES -- which is
- * the whole of what has to be shared. Those names are what lib/pkgmap's
- * `name@facet` keys are matched against and what a rice's `require:` line
- * reads, so a facet that means one thing on one system and another elsewhere
- * would silently resolve the wrong package. Everything under them differs: a
- * Linux box answers out of /etc/os-release, /proc and /sys, a Windows one out
- * of the registry and a few system calls.
- *
- * The POSIX probes are lscpu, lspci -mm, dmidecode -t 17 (with the
- * unprivileged sudo -n retry), /proc/meminfo, /sys/class/drm,
- * /sys/class/accel and systemd-detect-virt, each silent and command-guarded so
- * a minimal box never errors. The override knobs (OSR_MEMINFO, OSR_DRM,
- * OSR_ACCEL) are what make any of it testable.
- *
- * What every probe must answer, and what each fallback is for, is stated in
- * test/unit_c/detect_test.c.
+ * The two bodies share only the variable NAMES, which lib/pkgmap's
+ * `name@facet` keys and a rice's `require:` lines read: a name must mean the
+ * same on both. POSIX answers from /etc/os-release, /proc, /sys, lscpu,
+ * lspci -mm, dmidecode (with a `sudo -n` retry) and systemd-detect-virt, each
+ * silent and command-guarded; Windows from the registry and a few system
+ * calls. The OSR_OS_RELEASE, OSR_MEMINFO, OSR_DRM, OSR_ACCEL, ... overrides
+ * make it testable.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -45,11 +35,10 @@
 #else
 #include <ctype.h>
 #include <glob.h>
-#include <sys/stat.h>
 #include <sys/utsname.h>
-#include <unistd.h>
 #endif
 
+/* Facts -- everything detected, until it is published. */
 typedef struct {
     Str distro, id_like, codename, version_id, version;
     Str arch, arch_deb, pkg, init, etc_default;
@@ -64,6 +53,7 @@ typedef struct {
     Str virt;
 } Facts;
 
+/* facts_init -- every fact empty or zero. */
 static void facts_init(Facts *f) {
     str_initv(&f->distro, &f->id_like, &f->codename, &f->version_id,
               &f->version, &f->arch, &f->arch_deb, &f->pkg, &f->init,
@@ -81,26 +71,25 @@ static void facts_init(Facts *f) {
     str_init(&f->virt);
 }
 
-/* Sink -- where a detected fact goes: into a shell assignment for a
- * caller to eval, or straight into this process's environment. Declared
- * here, above the split, because both bodies publish through it and the
- * set of names they publish is the contract between them. */
+/* Sink -- where a detected fact goes: a shell assignment for a caller to eval,
+ * or this process's environment. Both bodies publish through the emitters
+ * below, so the set of names, the contract between the two, is written once:
+ * a consumer must see every name whatever the answer, or "unset" and "no such
+ * device" become the same thing. */
 typedef void (*Sink)(void *ctx, const char *name, const char *value);
 
-/* --- publishing: the emitters both cores share -----------------------------
- * Pure Facts -> Sink, so they live ABOVE the split rather than once per body.
- * The name set is the contract between the two cores (a consumer must see
- * every name whatever the answer, or "unset" and "no such device" become the
- * same thing), and a contract kept in two hand-typed copies is one that
- * drifts. */
+/* sh_sink -- a fact as NAME='value' appended to the Str at ctx. */
 static void sh_sink(void *ctx, const char *name, const char *value) {
     sh_assign((Str *)ctx, name, value);
 }
+
+/* env_sink -- a fact set in this process's environment; ctx is unused. */
 static void env_sink(void *ctx, const char *name, const char *value) {
     (void)ctx;
     osr_setenv(name, value);
 }
 
+/* emit_num -- put a number, in decimal. */
 static void emit_num(Sink put, void *ctx, const char *name, long v) {
     Str s;
     str_init(&s);
@@ -109,6 +98,7 @@ static void emit_num(Sink put, void *ctx, const char *name, long v) {
     str_free(&s);
 }
 
+/* emit_cpu -- the five OSR_CPU_* facts. */
 static void emit_cpu(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_CPU_VENDOR", str_text(&f->cpu_vendor));
     put(ctx, "OSR_CPU_MODEL", str_text(&f->cpu_model));
@@ -117,6 +107,7 @@ static void emit_cpu(Sink put, void *ctx, const Facts *f) {
     emit_num(put, ctx, "OSR_CPU_THREADS", f->cpu_threads);
 }
 
+/* emit_ram -- the five OSR_RAM_* facts. */
 static void emit_ram(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_RAM_TOTAL", str_text(&f->ram_total));
     put(ctx, "OSR_RAM_TYPE", str_text(&f->ram_type));
@@ -125,6 +116,7 @@ static void emit_ram(Sink put, void *ctx, const Facts *f) {
     emit_num(put, ctx, "OSR_RAM_CHANNELS", f->ram_channels);
 }
 
+/* emit_gpu -- the four OSR_GPU_* facts. */
 static void emit_gpu(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_GPU_VENDOR", str_text(&f->gpu_vendor));
     put(ctx, "OSR_GPU_MODEL", str_text(&f->gpu_model));
@@ -132,6 +124,7 @@ static void emit_gpu(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_GPU_DEVICES", str_text(&f->gpu_devices));
 }
 
+/* emit_npu -- the two OSR_NPU_* facts. */
 static void emit_npu(Sink put, void *ctx, const Facts *f) {
     put(ctx, "OSR_NPU_VENDOR", str_text(&f->npu_vendor));
     emit_num(put, ctx, "OSR_NPU_COUNT", f->npu_count);
@@ -155,8 +148,8 @@ static void emit_release(Sink put, void *ctx, const Facts *f) {
 
 /* --- little helpers ------------------------------------------------------ */
 
-/* run_capture -- a command's stdout, stderr discarded (`lscpu 2>/dev/null`).
- * NULL when it cannot be started. */
+/* run_capture -- a command's stdout, stderr discarded (`lscpu 2>/dev/null`),
+ * malloc'd for the caller to free; NULL when it cannot be started. */
 static char *run_capture(const char *cmd) {
     Str line;
     FILE *fp;
@@ -171,7 +164,7 @@ static char *run_capture(const char *cmd) {
     str_init(&out);
     while ((c = fgetc(fp)) != EOF) str_addc(&out, (char)c);
     pclose(fp);
-    if (out.p == NULL) str_addc(&out, '\0'), out.len = 0;
+    str_addc(&out, '\0'); /* allocated even when the command printed nothing */
     return out.p;
 }
 
@@ -186,7 +179,8 @@ static void trim_field(Str *out, const char *s) {
 }
 
 /* field_after -- the value of the first "<label>" line of a `key: value`
- * listing (lscpu's output), trimmed. */
+ * listing (lscpu's output), trimmed, appended to out; 0 when there is none.
+ * A NULL text has no lines. */
 static int field_after(Str *out, const char *text, const char *label) {
     size_t len = text != NULL ? strlen(text) : 0;
     size_t pos = 0;
@@ -206,21 +200,24 @@ static int field_after(Str *out, const char *text, const char *label) {
     return 0;
 }
 
-/* uniq_add -- append to a space-separated list iff absent. */
-static void uniq_add(Str *list, const char *item) {
+/* uniq_add -- append item to a space-separated list unless it is already
+ * there; 1 when it was appended. */
+static int uniq_add(Str *list, const char *item) {
     const char *p = str_text(list);
     size_t ilen = strlen(item);
     while (*p != '\0') {
         const char *start = p;
         while (*p != '\0' && *p != ' ') p++;
         if ((size_t)(p - start) == ilen && strncmp(start, item, ilen) == 0)
-            return;
+            return 0;
         while (*p == ' ') p++;
     }
     if (list->len > 0) str_addc(list, ' ');
     str_addz(list, item);
+    return 1;
 }
 
+/* contains -- is needle in hay? A NULL hay holds nothing. */
 static int contains(const char *hay, const char *needle) {
     return hay != NULL && strstr(hay, needle) != NULL;
 }
@@ -311,10 +308,9 @@ static void os_release_value(Str *out, const char *key) {
     free(buf);
 }
 
+/* detect_release -- the os-release facets; all empty when the file cannot
+ * be read. */
 static void detect_release(Facts *f) {
-    struct stat st;
-    const char *path = env_str("OSR_OS_RELEASE", "/etc/os-release");
-    if (stat(path, &st) != 0 || access(path, R_OK) != 0) return;
     os_release_value(&f->distro, "ID");
     os_release_value(&f->id_like, "ID_LIKE");
     os_release_value(&f->codename, "VERSION_CODENAME");
@@ -322,6 +318,7 @@ static void detect_release(Facts *f) {
     os_release_value(&f->version, "VERSION");
 }
 
+/* detect_arch -- uname's machine, and the Debian name for it. */
 static void detect_arch(Facts *f) {
     struct utsname u;
     if (uname(&u) == 0) str_addz(&f->arch, u.machine);
@@ -353,13 +350,12 @@ static int word_in_list(const Facts *f, const char *word) {
     return found;
 }
 
-/* The binary probe is authoritative (a Debian derivative still has apt-get);
- * the distro/id_like fallback only runs when none of them is installed. */
+/* detect_pkg -- the package manager. The binary probe is authoritative (a
+ * Debian derivative still has apt-get); the os-release words decide only when
+ * none is installed. */
 static void detect_pkg(Facts *f) {
-    /* Termux first, and ahead of the apt-get probe it would otherwise win:
-     * Termux ships apt-get and dpkg, but its package NAMES are its own and it
-     * has no sudo, so calling it "apt" would resolve Debian rows and prefix
-     * every install with a sudo that is not there. See osr_on_termux. */
+    /* Termux before apt-get, which it also ships: its package names are its
+     * own and it has no sudo. */
     if (osr_on_termux())
         str_addz(&f->pkg, "termux");
     else if (osr_path_lookup("apt-get", NULL))
@@ -388,8 +384,8 @@ static void detect_pkg(Facts *f) {
         str_addz(&f->pkg, "portage");
 }
 
-/* Probe by evidence, not by PID 1's name: that works inside containers where
- * PID 1 is a shell. */
+/* detect_init -- the init system, by evidence rather than PID 1's name (a
+ * container's PID 1 is a shell), and the config dir its family uses. */
 static void detect_init(Facts *f) {
     if (osr_path_lookup("systemctl", NULL) && dir_exists("/run/systemd/system"))
         str_addz(&f->init, "systemd");
@@ -404,7 +400,7 @@ static void detect_init(Facts *f) {
     else
         str_addz(&f->init, "sysvinit");
 
-    /* The system config dir varies by distro FAMILY, not per package (G7). */
+    /* The system config dir varies by distro FAMILY, not per package. */
     if (strcmp(str_text(&f->init), "openrc") == 0)
         str_addz(&f->etc_default, "/etc/conf.d");
     else if (dir_exists("/etc/sysconfig"))
@@ -531,15 +527,16 @@ typedef struct {
 
 #define CORE_GROUPS_MAX 8
 
+/* core_groups_render -- "4x Cortex-A55 @ 1.80GHz + 4x Cortex-A76 @ 2.40GHz",
+ * appended to out. */
 static void core_groups_render(Str *out, const CoreGroup *g, int n) {
     int i;
     for (i = 0; i < n; i++) {
         if (i > 0) str_addz(out, " + ");
         str_addl(out, g[i].count);
         str_addzz(out, "x ", g[i].name, (const char *)NULL);
-        /* Per cluster, because the whole point of a hybrid CPU is that the
-         * halves do not run at the same speed; one "CPU max MHz" from lscpu
-         * would report the fast cluster's for both. */
+        /* Per cluster: the halves of a hybrid CPU do not run at one speed,
+         * and lscpu's one "CPU max MHz" is the fast cluster's. */
         if (g[i].khz > 0) {
             str_addz(out, " @ ");
             str_add_ghz(out, g[i].khz);
@@ -571,12 +568,10 @@ static int group_add(CoreGroup *g, int *n, const char *name, long cpu) {
     return 1;
 }
 
-/* arm_core_groups -- big.LITTLE. lscpu reports ONE "Model name" for a chip
- * whose cores are not all the same part ("Cortex-A55" on an eight-core RK3588
- * that is four A55s and four A76s), so the per-processor "CPU part" lines in
- * /proc/cpuinfo are the only place the mix shows. Returns the number of
- * distinct kinds found, 0 when this is not an ARM chip whose every part the
- * table knows -- a raw hex part id is not an answer to print at somebody. */
+/* arm_core_groups -- big.LITTLE, from the per-processor "CPU part" lines of
+ * /proc/cpuinfo: lscpu names one model for a mixed chip (an RK3588's four
+ * A55s and four A76s read "Cortex-A55"). The number of kinds of core, 0 when
+ * this is not an ARM chip whose every part arm_core_name knows. */
 static int arm_core_groups(CoreGroup *g) {
     char *info;
     size_t len, pos = 0;
@@ -620,11 +615,9 @@ static int arm_core_groups(CoreGroup *g) {
 }
 
 /* cpu_has_l3 -- does this CPU see a level-3 cache? On Intel's tiled hybrids
- * (Meteor Lake and up) the two low-power E-cores live on the SoC tile, off
- * the ring and with no L3 at all, which is exactly what makes them LP E-cores
- * rather than ordinary E-cores -- the PMU lists them in cpu_atom with the
- * rest. Missing cache sysfs (a VM) answers "yes", so the split simply does
- * not happen rather than mislabelling every core. */
+ * (Meteor Lake and up) the LP E-cores sit on the SoC tile with no L3, while
+ * the PMU lists them in cpu_atom with the other E-cores. Missing cache sysfs
+ * (a VM) answers yes, so no core is mislabelled. */
 static int cpu_has_l3(long cpu) {
     int i;
     int seen = 0;
@@ -724,9 +717,9 @@ static void cpu_core_types(Facts *f) {
     }
 }
 
-/* On an ARM SoC lscpu's "Model name" is the CPU CORE ("Cortex-A72"), not the
- * chip anyone means when they ask what the CPU is. Prefix the chip from the
- * device tree: "BCM2711 Cortex-A72". */
+/* cpu_soc_name -- the device tree's SoC in front of the model: on ARM lscpu's
+ * "Model name" is the core ("Cortex-A72"), so this makes it
+ * "BCM2711 Cortex-A72". */
 static void cpu_soc_name(Facts *f) {
     Str soc;
     str_init(&soc);
@@ -742,11 +735,8 @@ static void cpu_soc_name(Facts *f) {
 }
 
 /* cpu_clock -- "CPU max MHz: 1800.0000" -> " @ 1.80GHz", appended only when
- * the model name does not already carry a clock. Intel and most AMD brand
- * strings do ("... CPU @ 3.90GHz"); an ARM core name never does, so without
- * this a Pi shows no speed at all. Integer math on the MHz whole part, so
- * 1800 -> 1.80 and 3893 -> 3.89. On a heterogeneous chip lscpu reports one
- * max, the fastest cluster's -- the honest reading of "how fast is this". */
+ * the model carries no clock: Intel and most AMD brand strings do, an ARM
+ * core name never does. A heterogeneous chip gets its fastest cluster's. */
 static void cpu_clock(Facts *f, const char *lscpu) {
     Str mhz;
     long v;
@@ -765,27 +755,14 @@ static void cpu_clock(Facts *f, const char *lscpu) {
     str_free(&mhz);
 }
 
-static void detect_cpu(Facts *f) {
-    char *cpu;
+/* cpu_lscpu -- vendor, model, arch and counts from lscpu's output (NULL
+ * reads as none). */
+static void cpu_lscpu(Facts *f, const char *cpu) {
     Str tmp;
 
-    str_reset(&f->cpu_arch);
-    str_addz(&f->cpu_arch, str_text(&f->arch));
-    if (!osr_path_lookup("lscpu", NULL)) {
-        cpu_core_types(f);
-        cpu_soc_name(f);
-        if (f->cpu_cores == 0) f->cpu_cores = f->cpu_threads;
-        return;
-    }
-    cpu = run_capture("lscpu");
     str_init(&tmp);
     field_after(&f->cpu_vendor, cpu, "Vendor ID:");
-    /* The model name is the one lscpu field whose INTERIOR whitespace matters:
-     * Intel's brand string is a fixed-width field padded with spaces, so
-     * "Core(TM) i7-8550U  CPU @ 1.80GHz" arrives with the padding in it and
-     * every consumer of OSR_CPU_MODEL prints the gap. Squeezed once, here,
-     * rather than at each of the places that print it. */
-    str_reset(&tmp);
+    /* Squeezed here, once: Intel pads its brand string inside the name. */
     if (field_after(&tmp, cpu, "Model name:")) {
         str_reset(&f->cpu_model);
         str_add_squeezed(&f->cpu_model, str_text(&tmp), tmp.len);
@@ -795,8 +772,7 @@ static void detect_cpu(Facts *f) {
         str_reset(&f->cpu_arch);
         str_addz(&f->cpu_arch, str_text(&tmp));
     }
-    /* `CPU(s)` is the logical count (threads). Physical cores = sockets x
-     * cores-per-socket; falls back to threads on a CPU without SMT info. */
+    /* `CPU(s)` counts threads; cores are sockets x cores per socket. */
     str_reset(&tmp);
     if (field_after(&tmp, cpu, "CPU(s):") && tmp.len > 0)
         f->cpu_threads = strtol(str_text(&tmp), NULL, 10);
@@ -812,6 +788,19 @@ static void detect_cpu(Facts *f) {
         f->cpu_cores = per * sockets;
     }
     str_free(&tmp);
+}
+
+/* detect_cpu -- the CPU facets: lscpu where there is one, the core mix, the
+ * SoC and the clock. No topology reported means cores = threads. */
+static void detect_cpu(Facts *f) {
+    char *cpu = NULL;
+
+    str_reset(&f->cpu_arch);
+    str_addz(&f->cpu_arch, str_text(&f->arch));
+    if (osr_path_lookup("lscpu", NULL)) {
+        cpu = run_capture("lscpu");
+        cpu_lscpu(f, cpu);
+    }
     cpu_core_types(f);
     cpu_soc_name(f);
     cpu_clock(f, cpu);
@@ -819,9 +808,9 @@ static void detect_cpu(Facts *f) {
     if (f->cpu_cores == 0) f->cpu_cores = f->cpu_threads;
 }
 
-/* dmi17 -- type-17 DMI records, or nothing. An unprivileged
- * dmidecode still prints its banner while failing, so emptiness is not a
- * usable signal: demand a real record, or the sudo retry would never fire. */
+/* dmi17 -- `<cmd_prefix> -t 17`'s type-17 DMI records, malloc'd, or NULL
+ * when it printed none. An unprivileged dmidecode still prints its banner,
+ * so a real record is demanded, or the sudo retry would never fire. */
 static char *dmi17(const char *cmd_prefix) {
     Str cmd;
     char *out;
@@ -837,12 +826,10 @@ static char *dmi17(const char *cmd_prefix) {
     return out;
 }
 
-/* ram_edac -- what the memory-controller driver itself knows, from
- * /sys/devices/system/edac/mc. It is the only per-module evidence a box
- * without DMI has: one mc* directory per controller (read as a channel), one
- * dimm* per populated rank, dimm_mem_type naming the technology ("LPDDR4").
- * ARM servers and SoCs with an EDAC driver have it; a Pi has the mc directory
- * with nothing under it, which is what ram_soc is for. */
+/* ram_edac -- what the memory-controller driver knows, the only per-module
+ * evidence without DMI: one mc* per controller (a channel), one dimm* per
+ * populated rank, dimm_mem_type naming the technology ("LPDDR4"). A Pi has
+ * the mc directory with nothing under it, which is what ram_soc is for. */
 static void ram_edac(Facts *f) {
     const char *root = env_str("OSR_EDAC", "/sys/devices/system/edac/mc");
     Str p;
@@ -877,13 +864,9 @@ static void ram_edac(Facts *f) {
     str_free(&p);
 }
 
-/* ram_soc -- soldered memory has no DMI record, no SPD and (on a Pi) no EDAC
- * driver: nothing on the running box reports its type or rating. `dmidecode`
- * says "No SMBIOS nor DMI entry point found", lshw prints the size and
- * nothing else, and the firmware reports the SDRAM clock as 0. The SoC fixes
- * both facts, so name them from the chip the device tree already gave us.
- * Datasheet values; a chip that is not in the table is left empty rather than
- * guessed at, and a probe that DID find something is never overwritten.
+/* ram_soc -- type and rating of soldered memory, from the SoC's datasheet:
+ * with no DMI, SPD or (on a Pi) EDAC, nothing on the box reports them. Only
+ * empty facts are filled, and an unknown chip leaves them empty.
  * ponytail: a table, not a probe -- add a row when a board turns up. */
 static void ram_soc(Facts *f) {
     static const char *table[] = { "BCM2835", "LPDDR2",    "400",     "BCM2836",
@@ -910,42 +893,38 @@ static void ram_soc(Facts *f) {
     str_free(&soc);
 }
 
-static void detect_ram(Facts *f) {
+/* ram_total -- MemTotal as "7.19GiB": two decimals, integer math only.
+ * MemTotal is a bit under the installed size (firmware and kernel
+ * reservations), and the fraction shows it. */
+static void ram_total(Facts *f) {
     char *mi;
     size_t len;
-    char *dmi = NULL;
-    Str dmidec;
-
-    str_reset(&f->ram_total);
-    str_reset(&f->ram_type);
-    str_reset(&f->ram_speed);
-    f->ram_sticks = 0;
-    f->ram_channels = 0;
+    Str kb;
 
     mi = slurp(env_str("OSR_MEMINFO", "/proc/meminfo"), &len);
-    if (mi != NULL) {
-        Str kb;
-        str_init(&kb);
-        if (field_after(&kb, mi, "MemTotal:") && kb.len > 0) {
-            /* Two decimals, integer math only: MemTotal is always a bit under
-             * the installed size (firmware/kernel reservations), so 8GiB reads
-             * 7.19 -- showing the fraction makes that visible. */
-            long v = strtol(str_text(&kb), NULL, 10);
-            char buf[64];
-            sprintf(buf, "%ld.%02ldGiB", v / 1048576,
-                    (v % 1048576) * 100 / 1048576);
-            str_addz(&f->ram_total, buf);
-        }
-        str_free(&kb);
-        free(mi);
+    if (mi == NULL) return;
+    str_init(&kb);
+    if (field_after(&kb, mi, "MemTotal:") && kb.len > 0) {
+        long v = strtol(str_text(&kb), NULL, 10);
+        char buf[64];
+        sprintf(buf, "%ld.%02ldGiB", v / 1048576,
+                (v % 1048576) * 100 / 1048576);
+        str_addz(&f->ram_total, buf);
     }
+    str_free(&kb);
+    free(mi);
+}
+
+/* ram_dmi -- the type-17 records, retried through a cached sudo ticket
+ * (`sudo -n` never prompts) when unprivileged; malloc'd, or NULL. */
+static char *ram_dmi(void) {
+    Str dmidec;
+    char *dmi = NULL;
 
     str_init(&dmidec);
     if (osr_path_lookup("dmidecode", &dmidec)) {
         dmi = dmi17(str_text(&dmidec));
-        /* Unprivileged: retry through a cached sudo ticket (-n never prompts).
-         * Pass the resolved path: sudo's secure_path would otherwise pick a
-         * different dmidecode than the one PATH selected. */
+        /* The resolved path: sudo's secure_path could pick another one. */
         if (dmi == NULL && osr_path_lookup("sudo", NULL)) {
             Str via;
             str_init(&via);
@@ -955,99 +934,112 @@ static void detect_ram(Facts *f) {
         }
     }
     str_free(&dmidec);
+    return dmi;
+}
 
+/* dmi_speed -- the larger of best and every number after a "Speed:" on line
+ * ("Speed: 3200 MT/s", "Configured Memory Speed: 2933 MT/s"). */
+static long dmi_speed(const char *line, long best) {
+    const char *p = line;
+    while ((p = strstr(p, "Speed:")) != NULL) {
+        const char *v = p + 6;
+        while (*v == ' ' || *v == '\t') v++;
+        if (*v >= '0' && *v <= '9') {
+            long s = strtol(v, NULL, 10);
+            if (s > best) best = s;
+        }
+        p += 6;
+    }
+    return best;
+}
+
+/* dmi_channel -- the character after "Channel" in a locator line
+ * ("ChannelA-DIMM0", "Channel B") added to the channels list; 1 when it was
+ * new. */
+static int dmi_channel(Str *channels, const char *line) {
+    const char *c = strstr(line, "Channel");
+    char one[2];
+
+    if (c == NULL) return 0;
+    c += 7;
+    if (*c == ' ') c++;
+    if (!((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')
+          || (*c >= '0' && *c <= '9')))
+        return 0;
+    one[0] = *c;
+    one[1] = '\0';
+    return uniq_add(channels, one);
+}
+
+/* ram_from_dmi -- sticks, type, speed and channels from type-17 records. A
+ * slot counts once its Size shows a number ("No Module Installed" is an empty
+ * slot), and the lines after it belong to that slot. Speed is the highest of
+ * any populated slot. */
+static void ram_from_dmi(Facts *f, const char *dmi) {
+    /* Over 40 lines: one pass over the records, one branch per field. */
+    size_t len = strlen(dmi);
+    size_t pos = 0;
+    Line line;
+    int populated = 0;
+    long speed = 0;
+    Str l, key, channels;
+
+    str_initv(&l, &key, &channels, (Str *)NULL);
+    while (next_line(dmi, len, &pos, &line)) {
+        const char *t;
+        const char *rest;
+
+        str_reset(&l);
+        str_add(&l, line.start, line.len);
+        t = str_text(&l);
+        if (strncmp(t, "Memory Device", 13) == 0) populated = 0;
+        str_reset(&key);
+        rest = t;
+        while (*rest == ' ' || *rest == '\t') rest++;
+        while (*rest != '\0' && *rest != ' ' && *rest != '\t')
+            str_addc(&key, *rest++);
+        while (*rest == ' ' || *rest == '\t') rest++;
+
+        if (strcmp(str_text(&key), "Size:") == 0) {
+            populated = (*rest >= '0' && *rest <= '9');
+            if (populated) f->ram_sticks++;
+        } else if (populated && strcmp(str_text(&key), "Type:") == 0
+                   && f->ram_type.len == 0
+                   && ((*rest >= 'A' && *rest <= 'Z')
+                       || (*rest >= 'a' && *rest <= 'z'))
+                   && strncmp(rest, "Unknown", 7) != 0) {
+            trim_field(&f->ram_type, rest);
+        } else if (populated && contains(t, "Speed:")) {
+            speed = dmi_speed(t, speed);
+        } else if (populated && contains(t, "Locator:")) {
+            f->ram_channels += dmi_channel(&channels, t);
+        }
+    }
+    if (speed > 0) {
+        str_addl(&f->ram_speed, speed);
+        str_addz(&f->ram_speed, "MT/s");
+    }
+    str_freev(&l, &key, &channels, (Str *)NULL);
+}
+
+/* detect_ram -- the RAM facets: MemTotal, then DMI; without DMI, or a DMI
+ * naming no module, the memory controller's view and then the SoC table,
+ * each filling only what is still empty. */
+static void detect_ram(Facts *f) {
+    char *dmi;
+
+    str_reset(&f->ram_total);
+    str_reset(&f->ram_type);
+    str_reset(&f->ram_speed);
+    f->ram_sticks = 0;
+    f->ram_channels = 0;
+
+    ram_total(f);
+    dmi = ram_dmi();
     if (dmi != NULL) {
-        /* One pass over the type-17 records: a slot counts only once its Size
-         * line shows a number ("No Module Installed" = empty slot), and the
-         * Type/Speed/Locator lines that follow belong to that populated slot.
-         */
-        size_t dlen = strlen(dmi);
-        size_t pos = 0;
-        Line line;
-        int populated = 0;
-        long speed = 0;
-        Str channels;
-        Str field;
-
-        str_initv(&channels, &field, (Str *)NULL);
-        while (next_line(dmi, dlen, &pos, &line)) {
-            Str l;
-            const char *t;
-            str_init(&l);
-            str_add(&l, line.start, line.len);
-            t = str_text(&l);
-            if (strncmp(t, "Memory Device", 13) == 0) populated = 0;
-            {
-                Str first;
-                const char *rest = t;
-                str_init(&first);
-                while (*rest == ' ' || *rest == '\t') rest++;
-                while (*rest != '\0' && *rest != ' ' && *rest != '\t')
-                    str_addc(&first, *rest++);
-                while (*rest == ' ' || *rest == '\t') rest++;
-                if (strcmp(str_text(&first), "Size:") == 0) {
-                    populated = (*rest >= '0' && *rest <= '9');
-                    if (populated) f->ram_sticks++;
-                } else if (populated && strcmp(str_text(&first), "Type:") == 0
-                           && f->ram_type.len == 0
-                           && ((*rest >= 'A' && *rest <= 'Z')
-                               || (*rest >= 'a' && *rest <= 'z'))
-                           && strncmp(rest, "Unknown", 7) != 0) {
-                    str_reset(&field);
-                    trim_field(&field, rest);
-                    str_addz(&f->ram_type, str_text(&field));
-                } else if (populated && contains(t, "Speed:")) {
-                    /* the highest numeric Speed of any populated slot */
-                    const char *p = t;
-                    while ((p = strstr(p, "Speed:")) != NULL) {
-                        const char *v = p + 6;
-                        while (*v == ' ' || *v == '\t') v++;
-                        if (*v >= '0' && *v <= '9') {
-                            long s = strtol(v, NULL, 10);
-                            if (s > speed) speed = s;
-                        }
-                        p += 6;
-                    }
-                } else if (populated && contains(t, "Locator:")) {
-                    const char *p = strstr(t, "Channel");
-                    if (p != NULL) {
-                        const char *c = p + 7;
-                        if (*c == ' ') c++;
-                        if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')
-                            || (*c >= '0' && *c <= '9')) {
-                            Str one;
-                            str_init(&one);
-                            str_addc(&one, *c);
-                            uniq_add(&channels, str_text(&one));
-                            str_free(&one);
-                        }
-                    }
-                }
-                str_free(&first);
-            }
-            str_free(&l);
-        }
-        /* count the distinct channels */
-        {
-            const char *p = str_text(&channels);
-            while (*p != '\0') {
-                while (*p == ' ') p++;
-                if (*p == '\0') break;
-                f->ram_channels++;
-                while (*p != '\0' && *p != ' ') p++;
-            }
-        }
-        if (speed > 0) {
-            str_addl(&f->ram_speed, speed);
-            str_addz(&f->ram_speed, "MT/s");
-        }
-        str_freev(&channels, &field, (Str *)NULL);
+        ram_from_dmi(f, dmi);
         free(dmi);
     }
-
-    /* No DMI, or a DMI that named no module: fall back to the kernel's own
-     * memory-controller view, then to what the SoC itself determines. Each
-     * only fills what is still empty. */
     if (f->ram_sticks == 0) ram_edac(f);
     if (f->ram_type.len == 0 || f->ram_speed.len == 0) ram_soc(f);
 }
@@ -1078,6 +1070,8 @@ static void each_vendor_id(const char *dir, const char *pattern,
     str_free(&p);
 }
 
+/* gpu_from_sysfs -- one GPU from a DRM card's PCI vendor id; an id not
+ * listed here is skipped. */
 static void gpu_from_sysfs(const char *id, void *ctx) {
     Facts *f = (Facts *)ctx;
     const char *n = NULL;
@@ -1128,6 +1122,7 @@ static void gpu_from_dt(const char *compat, void *ctx) {
     f->gpu_count = 1;
 }
 
+/* npu_from_sysfs -- one NPU from an accel device's PCI vendor id. */
 static void npu_from_sysfs(const char *id, void *ctx) {
     Facts *f = (Facts *)ctx;
     const char *n;
@@ -1143,13 +1138,66 @@ static void npu_from_sysfs(const char *id, void *ctx) {
     f->npu_count++;
 }
 
-/* lspci_lines -- `lspci -mm`, or NULL without lspci. Callers pick the class
- * lines they want. */
+/* lspci_lines -- `lspci -mm`, malloc'd, or NULL without lspci. Callers pick
+ * the class lines they want. */
 static char *lspci_lines(void) {
     if (!osr_path_lookup("lspci", NULL)) return NULL;
     return run_capture("lspci -mm");
 }
 
+/* lspci_tag -- the norm_gpu tag of an lspci -mm line's vendor and device. */
+static const char *lspci_tag(const char *line) {
+    Str vendor, dev;
+    const char *tag;
+
+    str_initv(&vendor, &dev, (Str *)NULL);
+    quoted_field(&vendor, line, 4);
+    quoted_field(&dev, line, 6);
+    str_addzz(&vendor, " ", str_text(&dev), (const char *)NULL);
+    tag = norm_gpu(str_text(&vendor));
+    str_freev(&vendor, &dev, (Str *)NULL);
+    return tag;
+}
+
+/* gpu_from_lspci -- one GPU from its lspci -mm line: the vendor tag, the
+ * marketing name into the model list, the codename into gpu_devices. */
+static void gpu_from_lspci(Facts *f, const char *line) {
+    const char *tag = lspci_tag(line);
+    const char *lbr;
+    const char *rbr;
+    const char *sp;
+    Str dev, model;
+
+    str_initv(&dev, &model, (Str *)NULL);
+    quoted_field(&dev, line, 6);
+    uniq_add(&f->gpu_vendor, tag);
+
+    /* lspci names a chip by codename with the marketing name bracketed
+     * ("Kaby Lake-S GT2 [HD Graphics 630]"): the bracket is the part anyone
+     * recognizes. No stutter: "Intel Arc A770", not "Intel Intel Arc". */
+    lbr = strchr(str_text(&dev), '[');
+    rbr = lbr != NULL ? strchr(lbr, ']') : NULL;
+    if (lbr != NULL && rbr != NULL)
+        str_add(&model, lbr + 1, (size_t)(rbr - lbr - 1));
+    else
+        str_addz(&model, str_text(&dev));
+    if (f->gpu_model.len > 0) str_addz(&f->gpu_model, ", ");
+    if (strncmp(str_text(&model), tag, strlen(tag)) != 0)
+        str_addzz(&f->gpu_model, tag, " ", (const char *)NULL);
+    str_addz(&f->gpu_model, str_text(&model));
+
+    /* The codename precedes the bracket ("Navi 22 [Radeon RX 6700 XT]"). */
+    sp = strstr(str_text(&dev), " [");
+    if (f->gpu_devices.len > 0) str_addc(&f->gpu_devices, '\n');
+    str_addzz(&f->gpu_devices, tag, "|", (const char *)NULL);
+    str_add(&f->gpu_devices, str_text(&dev),
+            sp != NULL ? (size_t)(sp - str_text(&dev)) : dev.len);
+    f->gpu_count++;
+    str_freev(&dev, &model, (Str *)NULL);
+}
+
+/* detect_gpu -- the GPU facets: lspci's display controllers, else the DRM
+ * cards' PCI vendor ids, else their device-tree names. */
 static void detect_gpu(Facts *f) {
     char *out;
 
@@ -1163,75 +1211,17 @@ static void detect_gpu(Facts *f) {
         size_t len = strlen(out);
         size_t pos = 0;
         Line line;
+        Str l;
+
+        str_init(&l);
         while (next_line(out, len, &pos, &line)) {
-            Str l;
-            Str vendor;
-            Str dev;
-            Str model;
-            const char *tag;
-            str_init(&l);
+            str_reset(&l);
             str_add(&l, line.start, line.len);
-            if (!contains(str_text(&l), "VGA compatible controller")
-                && !contains(str_text(&l), "3D controller")) {
-                str_free(&l);
-                continue;
-            }
-            str_initv(&vendor, &dev, (Str *)NULL);
-            quoted_field(&vendor, str_text(&l), 4);
-            quoted_field(&dev, str_text(&l), 6);
-            {
-                Str both;
-                str_init(&both);
-                str_addzz(&both, str_text(&vendor), " ", str_text(&dev),
-                          (const char *)NULL);
-                tag = norm_gpu(str_text(&both));
-                str_free(&both);
-            }
-            uniq_add(&f->gpu_vendor, tag);
-
-            /* lspci names a chip by codename with the marketing name bracketed
-             * ("Kaby Lake-S GT2 [HD Graphics 630]") -- the bracket is the part
-             * anyone recognizes, so prefer it and fall back to the whole
-             * string. Don't stutter "Intel Intel Arc A770". */
-            str_init(&model);
-            {
-                const char *open = strchr(str_text(&dev), '[');
-                const char *close = open != NULL ? strchr(open, ']') : NULL;
-                if (open != NULL && close != NULL)
-                    str_add(&model, open + 1, (size_t)(close - open - 1));
-                else
-                    str_addz(&model, str_text(&dev));
-            }
-            if (strncmp(str_text(&model), tag, strlen(tag)) != 0) {
-                Str prefixed;
-                str_init(&prefixed);
-                str_addzz(&prefixed, tag, " ", str_text(&model),
-                          (const char *)NULL);
-                str_free(&model);
-                model = prefixed;
-            }
-            if (f->gpu_model.len > 0) str_addz(&f->gpu_model, ", ");
-            str_addz(&f->gpu_model, str_text(&model));
-
-            /* The codename is what is left of the bracket ("Navi 22 [Radeon RX
-             * 6700 XT]" -> "Navi 22"); unbracketed strings are already one. */
-            {
-                Str chip;
-                const char *sp = strstr(str_text(&dev), " [");
-                str_init(&chip);
-                if (sp != NULL)
-                    str_add(&chip, str_text(&dev),
-                            (size_t)(sp - str_text(&dev)));
-                else
-                    str_addz(&chip, str_text(&dev));
-                if (f->gpu_devices.len > 0) str_addc(&f->gpu_devices, '\n');
-                str_addzz(&f->gpu_devices, tag, "|", str_text(&chip),
-                          (const char *)NULL);
-                str_free(&chip);
-            }
-            f->gpu_count++;
-            str_freev(&model, &vendor, &dev, &l, (Str *)NULL);
+            if (contains(str_text(&l), "VGA compatible controller")
+                || contains(str_text(&l), "3D controller"))
+                gpu_from_lspci(f, str_text(&l));
         }
+        str_free(&l);
         free(out);
     }
 
@@ -1245,92 +1235,66 @@ static void detect_gpu(Facts *f) {
     }
 }
 
+/* detect_npu -- the NPU facets: the accel class's PCI vendor ids, else
+ * lspci's processing accelerators. */
 static void detect_npu(Facts *f) {
+    char *out;
+    size_t len;
+    size_t pos = 0;
+    Line line;
+    Str l;
+
     str_reset(&f->npu_vendor);
     f->npu_count = 0;
     each_vendor_id(env_str("OSR_ACCEL", "/sys/class/accel"),
                    "accel*/device/vendor", npu_from_sysfs, f);
-    if (f->npu_vendor.len == 0) {
-        char *out = lspci_lines();
+    if (f->npu_vendor.len > 0) return;
+    out = lspci_lines();
+    if (out == NULL) return;
+    len = strlen(out);
+    str_init(&l);
+    while (next_line(out, len, &pos, &line)) {
+        str_reset(&l);
+        str_add(&l, line.start, line.len);
+        if (!contains(str_text(&l), "Processing accelerators")) continue;
+        uniq_add(&f->npu_vendor, lspci_tag(str_text(&l)));
+        f->npu_count++;
+    }
+    str_free(&l);
+    free(out);
+}
+
+/* detect_virt -- systemd-detect-virt's answer, else a hypervisor lscpu names,
+ * else "none". */
+static void detect_virt(Facts *f) {
+    static const char *const hv[] = { "VMware",     "vmware", "VirtualBox",
+                                      "virtualbox", "KVM",    "kvm",
+                                      "QEMU",       "qemu",   NULL };
+    char *out;
+    int i;
+
+    str_reset(&f->virt);
+    if (osr_path_lookup("systemd-detect-virt", NULL)) {
+        out = run_capture("systemd-detect-virt");
         if (out != NULL) {
-            size_t len = strlen(out);
-            size_t pos = 0;
-            Line line;
-            while (next_line(out, len, &pos, &line)) {
-                Str l;
-                Str vendor;
-                Str dev;
-                Str both;
-                str_init(&l);
-                str_add(&l, line.start, line.len);
-                if (!contains(str_text(&l), "Processing accelerators")) {
-                    str_free(&l);
-                    continue;
-                }
-                str_initv(&vendor, &dev, (Str *)NULL);
-                quoted_field(&vendor, str_text(&l), 4);
-                quoted_field(&dev, str_text(&l), 6);
-                str_init(&both);
-                str_addzz(&both, str_text(&vendor), " ", str_text(&dev),
-                          (const char *)NULL);
-                uniq_add(&f->npu_vendor, norm_gpu(str_text(&both)));
-                f->npu_count++;
-                str_freev(&both, &vendor, &dev, &l, (Str *)NULL);
-            }
+            trim_field(&f->virt, out);
+            str_trim_trailing(&f->virt, '\n');
             free(out);
         }
     }
-}
-
-static void detect_virt(Facts *f) {
-    str_reset(&f->virt);
-    str_addz(&f->virt, "none");
-    if (osr_path_lookup("systemd-detect-virt", NULL)) {
-        char *v = run_capture("systemd-detect-virt");
-        if (v != NULL) {
-            Str t;
-            str_init(&t);
-            trim_field(&t, v);
-            str_trim_trailing(&t, '\n');
-            if (t.len > 0) {
-                str_reset(&f->virt);
-                str_addz(&f->virt, str_text(&t));
-            }
-            str_free(&t);
-            free(v);
+    if (f->virt.len == 0) str_addz(&f->virt, "none");
+    if (strcmp(str_text(&f->virt), "none") != 0
+        || !osr_path_lookup("lscpu", NULL))
+        return;
+    out = run_capture("lscpu");
+    for (i = 0; out != NULL && hv[i] != NULL; i += 2) {
+        if (contains(out, hv[i])) {
+            str_setz(&f->virt, hv[i + 1], (const char *)NULL);
+            break;
         }
     }
-    if (strcmp(str_text(&f->virt), "none") == 0
-        && osr_path_lookup("lscpu", NULL)) {
-        char *cpu = run_capture("lscpu");
-        if (cpu != NULL) {
-            if (contains(cpu, "VMware")) {
-                str_reset(&f->virt);
-                str_addz(&f->virt, "vmware");
-            } else if (contains(cpu, "VirtualBox")) {
-                str_reset(&f->virt);
-                str_addz(&f->virt, "virtualbox");
-            } else if (contains(cpu, "KVM")) {
-                str_reset(&f->virt);
-                str_addz(&f->virt, "kvm");
-            } else if (contains(cpu, "QEMU")) {
-                str_reset(&f->virt);
-                str_addz(&f->virt, "qemu");
-            }
-            free(cpu);
-        }
-    }
+    free(out);
 }
-
-/* --- publishing the facts --------------------------------------------------
- *
- * A fact reaches its consumer one of two ways, and both must name the same set:
- * printed as a shell assignment for `eval`, or set in this process's
- * environment for the runner and every child it forks. So the emitters take a
- * SINK and the two spellings are one list, not two: a fact added to one is
- * added to both, which is the drift this shape exists to prevent. Sink itself
- * is declared above the split, since both bodies publish through it.
- */
 
 /* detect_all -- every probe, in the order `osr detect all` runs them, published
  * through `put`. Returns 0 when no package manager was found, the one case the
@@ -1354,39 +1318,42 @@ static int detect_all(Sink put, void *ctx, Facts *f) {
     return f->pkg.len != 0;
 }
 
-/* osr_detect_export -- osr_detect, straight into this process's environment.
- * `what` is "all" or one probe's name ("ram", the one the runner re-runs after
- * warming a sudo ticket, because the DMI half of it needs root). */
+/* detect_what -- the probes `what` names ("all", "cpu", "ram", "gpu", "npu",
+ * "virt") into f, published through put. -1 for an unknown what, 0 when
+ * "all" found no package manager, else 1. */
+static int detect_what(const char *what, Sink put, void *ctx, Facts *f) {
+    if (strcmp(what, "all") == 0) return detect_all(put, ctx, f);
+    if (strcmp(what, "cpu") == 0) {
+        detect_arch(f);
+        detect_cpu(f);
+        emit_cpu(put, ctx, f);
+    } else if (strcmp(what, "ram") == 0) {
+        detect_ram(f);
+        emit_ram(put, ctx, f);
+    } else if (strcmp(what, "gpu") == 0) {
+        detect_gpu(f);
+        emit_gpu(put, ctx, f);
+    } else if (strcmp(what, "npu") == 0) {
+        detect_npu(f);
+        emit_npu(put, ctx, f);
+    } else if (strcmp(what, "virt") == 0) {
+        detect_virt(f);
+        put(ctx, "OSR_VIRT", str_text(&f->virt));
+    } else {
+        return -1;
+    }
+    return 1;
+}
+
 void osr_detect_export(const char *what) {
     Facts f;
 
     facts_init(&f);
-    if (strcmp(what, "all") == 0) {
-        if (!detect_all(env_sink, NULL, &f))
-            osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
-                      str_text(&f.distro));
-    } else if (strcmp(what, "cpu") == 0) {
-        detect_arch(&f);
-        detect_cpu(&f);
-        emit_cpu(env_sink, NULL, &f);
-    } else if (strcmp(what, "ram") == 0) {
-        detect_ram(&f);
-        emit_ram(env_sink, NULL, &f);
-    } else if (strcmp(what, "gpu") == 0) {
-        detect_gpu(&f);
-        emit_gpu(env_sink, NULL, &f);
-    } else if (strcmp(what, "npu") == 0) {
-        detect_npu(&f);
-        emit_npu(env_sink, NULL, &f);
-    } else if (strcmp(what, "virt") == 0) {
-        detect_virt(&f);
-        osr_setenv("OSR_VIRT", str_text(&f.virt));
-    }
+    if (detect_what(what, env_sink, NULL, &f) == 0)
+        osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
+                  str_text(&f.distro));
 }
 
-/* osr_gpu_chip -- the chip codename of the first <vendor> GPU, "" when unknown
- * (no lspci, or a device lspci could not name). Reads OSR_GPU_DEVICES from the
- * environment, where osr_detect_export put it. */
 int osr_gpu_chip(Str *out, const char *vendor) {
     const char *devices = env_str("OSR_GPU_DEVICES", "");
     size_t len = strlen(devices);
@@ -1405,16 +1372,18 @@ int osr_gpu_chip(Str *out, const char *vendor) {
     return found;
 }
 
+/* cmd_gpu_chip -- `osr detect gpu-chip <vendor>`: the codename and a newline,
+ * or no output at all; exit 0 either way. */
 static int cmd_gpu_chip(const char *vendor) {
     Str out;
     str_init(&out);
-    /* A line only for a match: no row, no output at all. */
     if (osr_gpu_chip(&out, vendor)) str_addc(&out, '\n');
     out_flush(&out);
     str_free(&out);
     return 0;
 }
 
+/* usage -- the subcommands on stderr; exit status 2. */
 static int usage(void) {
     fputs("usage: osr detect <subcommand>\n\n", stderr);
     fputs("  all                every fact, as shell assignments\n", stderr);
@@ -1427,47 +1396,24 @@ static int usage(void) {
 int osr_detect_main(int argc, char **argv) {
     Facts f;
     Str out;
-    const char *what;
+    int rc;
 
     if (argc < 2) return usage();
-    what = argv[1];
-    if (strcmp(what, "gpu-chip") == 0 && argc == 3)
+    if (strcmp(argv[1], "gpu-chip") == 0 && argc == 3)
         return cmd_gpu_chip(argv[2]);
 
     facts_init(&f);
     str_init(&out);
-
-    if (strcmp(what, "all") == 0) {
-        int found = detect_all(sh_sink, &out, &f);
-        out_flush(&out);
-        str_free(&out);
-        if (!found)
-            osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
-                      str_text(&f.distro));
-        return 0;
-    }
-    if (strcmp(what, "cpu") == 0) {
-        detect_arch(&f);
-        detect_cpu(&f);
-        emit_cpu(sh_sink, &out, &f);
-    } else if (strcmp(what, "ram") == 0) {
-        detect_ram(&f);
-        emit_ram(sh_sink, &out, &f);
-    } else if (strcmp(what, "gpu") == 0) {
-        detect_gpu(&f);
-        emit_gpu(sh_sink, &out, &f);
-    } else if (strcmp(what, "npu") == 0) {
-        detect_npu(&f);
-        emit_npu(sh_sink, &out, &f);
-    } else if (strcmp(what, "virt") == 0) {
-        detect_virt(&f);
-        sh_assign(&out, "OSR_VIRT", str_text(&f.virt));
-    } else {
+    rc = detect_what(argv[1], sh_sink, &out, &f);
+    if (rc < 0) {
         str_free(&out);
         return usage();
     }
     out_flush(&out);
     str_free(&out);
+    if (rc == 0)
+        osr_warnf("could not detect a package manager (OSR_DISTRO='%s')",
+                  str_text(&f.distro));
     return 0;
 }
 
@@ -1475,30 +1421,19 @@ int osr_detect_main(int argc, char **argv) {
 
 /* --- the Windows body ------------------------------------------------------
  *
- * The same job and the same variable names, out of a different place. A Linux
- * box answers "what am I" out of /etc/os-release, /proc and /sys; a Windows one
- * answers it out of the registry and a handful of system calls, and there is
- * no lspci to walk.
- *
- * What matters is that the FACET NAMES are identical, because they are what
- * lib/pkgmap's `name@facet` keys are matched against (DESIGN section 1a) and
- * what a rice's `require:` predicates read (section 10). So:
+ * The same names (§1a, §10), from the registry and a few system calls:
  *
  *   OSR_DISTRO      windows
  *   OSR_VERSION_ID  the product major, 11 or 10       (~ a distro's version)
  *   OSR_CODENAME    DisplayVersion, e.g. 24H2         (~ trixie, noble)
  *   OSR_ARCH        x86_64 | arm64 | x86              (the same three names)
- *   OSR_PKG         windows -- which names the map, lib/pkgmap/windows.map,
- *                   exactly as `apt` names apt.map. Not scoop/choco/winget:
- *                   which of those serves a package is a per-ROW decision,
- *                   not a property of the machine.
+ *   OSR_PKG         windows: the map, lib/pkgmap/windows.map, as `apt` names
+ *                   apt.map. Which of scoop/choco/winget serves a package is
+ *                   a per-row decision, not a property of the machine.
  *   OSR_INIT        scm, the one service manager there is
  *
- * The hardware facets (section 7) are what a rice reports and preflights
- * against, so they are answered too, from the registry and
- * GlobalMemoryStatusEx. There is no GPU or NPU probe yet: the honest answer is
- * "not detected", and a wrong vendor is worse than none. Every consumer
- * already handles that, because a Linux box with no lspci gives it too.
+ * No GPU or NPU probe yet: "not detected" is honest where a wrong vendor is
+ * not, and every consumer handles it, as a Linux box with no lspci gives it.
  * ------------------------------------------------------------------------ */
 
 #define OSR_WINVER_KEY "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
@@ -1508,9 +1443,7 @@ int osr_detect_main(int argc, char **argv) {
 #define PROCESSOR_ARCHITECTURE_ARM64 12
 #endif
 
-/* reg -- one REG_SZ into a Str, empty when it is not there. lib/pkg.c owns the
- * reader (it reads the same hive to refresh the environment after an install);
- * this is the Str shape the emitters want. */
+/* reg -- one HKLM REG_SZ value into out, empty when it is not there. */
 static void reg(Str *out, const char *subkey, const char *value) {
     char buf[512];
     str_reset(out);
@@ -1519,6 +1452,7 @@ static void reg(Str *out, const char *subkey, const char *value) {
     }
 }
 
+/* detect_release -- the release facets, from the registry. */
 static void detect_release(Facts *f) {
     Str tmp;
 
@@ -1539,21 +1473,18 @@ static void detect_release(Facts *f) {
     str_addz(&f->version_id,
              (tmp.len > 0 && atoi(str_text(&tmp)) >= 22000) ? "11" : "10");
 
-    /* OSR_VERSION is the full one on the POSIX side (VERSION= from
-     * os-release); here that is the build, which is what a support answer
-     * ever actually asks for. */
+    /* OSR_VERSION is os-release's VERSION on POSIX; here, the build. */
     str_add(&f->version, str_text(&tmp), tmp.len);
 
     str_free(&tmp);
 }
 
+/* detect_arch -- the machine's native architecture, in OSR_ARCH's names. */
 static void detect_arch(Facts *f) {
     SYSTEM_INFO si;
 
-    /* GetNativeSystemInfo, not GetSystemInfo: under WOW64 the latter reports
-     * the EMULATED architecture, which is the wrong facet to key a package
-     * choice on -- an arm64 machine would ask for the x86_64 row and get a
-     * binary it can only emulate. Names match the POSIX branch's OSR_ARCH. */
+    /* Not GetSystemInfo: under WOW64 it reports the EMULATED architecture,
+     * and an arm64 machine would pick the x86_64 row. */
     GetNativeSystemInfo(&si);
     switch (si.wProcessorArchitecture) {
     case PROCESSOR_ARCHITECTURE_AMD64: str_addz(&f->arch, "x86_64"); break;
@@ -1561,17 +1492,15 @@ static void detect_arch(Facts *f) {
     case PROCESSOR_ARCHITECTURE_INTEL: str_addz(&f->arch, "x86"); break;
     default: break;
     }
-    /* No dpkg here, so no Debian architecture name to carry. */
 }
 
+/* detect_cpu -- model, vendor and thread count; cores stay 0. */
 static void detect_cpu(Facts *f) {
     SYSTEM_INFO si;
     Str tmp;
 
     str_init(&tmp);
-    /* The brand string, out of the registry key every tool reads it from.
-     * Squeezed because Intel pads its own brand string internally -- see
-     * str_add_squeezed, which exists for this one field. */
+    /* Squeezed: Intel pads its brand string inside the name. */
     reg(&tmp, OSR_CPU_KEY, "ProcessorNameString");
     str_add_squeezed(&f->cpu_model, str_text(&tmp), tmp.len);
     reg(&tmp, OSR_CPU_KEY, "VendorIdentifier");
@@ -1579,24 +1508,21 @@ static void detect_cpu(Facts *f) {
     str_add(&f->cpu_arch, str_text(&f->arch), f->arch.len);
     str_free(&tmp);
 
-    /* dwNumberOfProcessors is logical processors, i.e. threads. The physical
-     * core count needs GetLogicalProcessorInformation and is left at 0 rather
-     * than guessed: a benchmark that divides by a wrong core count reports a
-     * wrong number confidently. */
+    /* dwNumberOfProcessors counts threads. Cores would need
+     * GetLogicalProcessorInformation; 0 beats a guess a benchmark divides
+     * by. */
     GetNativeSystemInfo(&si);
     f->cpu_threads = (long)si.dwNumberOfProcessors;
 }
 
+/* detect_ram -- the total, in whole GiB rounded ("16G"). Type, speed, sticks
+ * and channels would come from SMBIOS, which nothing here reads yet. */
 static void detect_ram(Facts *f) {
     MEMORYSTATUSEX mem;
 
     mem.dwLength = sizeof(mem);
     if (!GlobalMemoryStatusEx(&mem)) return;
 
-    /* Whole GB, rounded, which is the unit and the rounding the POSIX branch
-     * gives MemTotal -- so the two report one number the same way. The type,
-     * speed, stick and channel counts come from SMBIOS, which is what
-     * dmidecode reads on the other side and what nothing here reads yet. */
     str_addl(&f->ram_total,
              (long)((mem.ullTotalPhys + (1024UL * 1024UL * 512UL))
                     / (1024UL * 1024UL * 1024UL)));
@@ -1609,11 +1535,8 @@ static void detect_ram(Facts *f) {
  * gives on a machine it cannot classify. */
 static void detect_virt(Facts *f) { (void)f; }
 
-/* detect_all -- every probe, published through the shared emitters above. The
- * same variable set the POSIX branch publishes, including the ones this side
- * leaves empty: a consumer must see the name whatever the answer, or "unset"
- * and "no such device" become the same thing. That is exactly why the emitters
- * are shared rather than retyped here -- the name set IS the contract. */
+/* detect_all -- every probe, published through the shared emitters, the
+ * empty GPU and NPU names included. 0 when no package manager was set. */
 static int detect_all(Sink put, void *ctx, Facts *f) {
     detect_release(f);
     detect_arch(f);
@@ -1625,7 +1548,6 @@ static int detect_all(Sink put, void *ctx, Facts *f) {
     detect_ram(f);
     emit_ram(put, ctx, f);
 
-    /* No GPU or NPU probe on this side; the names are published empty. */
     emit_gpu(put, ctx, f);
     emit_npu(put, ctx, f);
 
@@ -1645,15 +1567,13 @@ void osr_detect_export(const char *what) {
     detect_all(env_sink, NULL, &f);
 }
 
-/* osr_gpu_chip -- no GPU probe on this side, so the honest answer is "no such
- * device". A module branching on a chip codename gets the same 0 a Linux box
- * with no lspci gives it, which is a path they all already handle. */
 int osr_gpu_chip(Str *out, const char *vendor) {
     (void)out;
     (void)vendor;
     return 0;
 }
 
+/* usage -- the subcommands on stderr; exit status 2. */
 static int usage(void) {
     fputs("usage: osr detect <what>\n\n", stderr);
     fputs("  all              every fact, as shell assignments to eval\n",

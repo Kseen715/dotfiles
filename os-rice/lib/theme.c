@@ -23,13 +23,11 @@
  * The comment rule is narrower than a rice manifest's (everything from the
  * first `#`) because a palette value IS a hash: `color: bg #2e3440` would
  * strip to nothing. A comment is therefore `#` at the start of a line, or a
- * hash with whitespace on BOTH sides -- and `#rrggbb` never has a space after
- * the hash, so the two can never be confused.
+ * hash with whitespace on both sides, and `#rrggbb` never has a space after
+ * the hash. test/unit_c/theme_test.c states what the parser must accept and
+ * refuse.
  *
- * What the parser must accept, and what it must refuse, is stated in
- * test/unit_c/theme_test.c.
- *
- * C89 + POSIX.
+ * C89 + POSIX, and C89 + Win32.
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
@@ -44,20 +42,19 @@
 
 #include "render.h"
 
-static const char *osr_root(void) { return env_str("OSR_ROOT", "."); }
-
 /* path_of -- "<root>/<a>/<b>[/<c>]" into out. */
 static void path_of(Str *out, const char *a, const char *b, const char *c) {
-    str_setz(out, osr_root(), "/", a, "/", b, (const char *)NULL);
+    str_setz(out, osr_mod_root(), "/", a, "/", b, (const char *)NULL);
     if (c != NULL) {
         str_addc(out, '/');
         str_addz(out, c);
     }
 }
 
-/* --- the manifest parser --------------------------------------------------
- *
- * strip_directive's rules, in order; an empty result is dropped:
+/* --- the manifest parser -------------------------------------------------- */
+
+/* strip_directive -- line as a directive into out (replaced), by these rules
+ * in order; an empty result means the line holds none:
  *
  *   1. a line whose first non-blank is `#` is a comment and vanishes
  *   2. a trailing ` # comment` (whitespace, hash, whitespace) is cut off
@@ -70,34 +67,32 @@ static void strip_directive(Str *out, const char *line, size_t len) {
     size_t end = len;
 
     str_reset(out);
-    /* rule 1: leading whitespace then '#' -> the line is a comment */
+    /* rule 1 */
     for (i = 0; i < len && is_space(line[i]); i++) { /* scan */
     }
     if (i < len && line[i] == '#') return;
 
-    /* rule 2: the first " # " and everything after it */
+    /* rule 2 */
     for (i = 0; i + 2 < end; i++) {
         if (is_space(line[i]) && line[i + 1] == '#' && is_space(line[i + 2])) {
             end = i;
             break;
         }
     }
-    /* rule 3: a trailing " #" */
+    /* rule 3 */
     if (end >= 2 && line[end - 1] == '#' && is_space(line[end - 2])) end -= 2;
 
-    /* rule 4: trim both ends */
+    /* rule 4 */
     while (start < end && is_space(line[start])) start++;
     while (end > start && is_space(line[end - 1])) end--;
     str_add(out, line + start, end - start);
 }
 
-/* theme_lines -- every directive line of a manifest, already stripped and with
- * the empty ones dropped. Returns 0 when the file is not there.
- */
+/* Directives -- a manifest's directive lines, stripped, empty ones dropped. */
 typedef struct {
     Str *items;
     size_t count;
-    /* last_incomplete -- the manifest's final line had no newline AND survived
+    /* last_incomplete -- the manifest's final line had no newline and survived
      * the strip. Some consumers treat that line as a `while read` loop over
      * the file would, which never runs its body for it: osr_theme_read_lines
      * and the _dec/_sgr pass of osr_theme_rules skip it, and cmd_sed's script
@@ -105,6 +100,8 @@ typedef struct {
     int last_incomplete;
 } Directives;
 
+/* theme_lines -- every directive line of the manifest at path into out; free
+ * with directives_free. Returns 0, out empty, when the file is not there. */
 static int theme_lines(Directives *out, const char *path) {
     char *buf;
     size_t len;
@@ -142,6 +139,7 @@ static int theme_lines(Directives *out, const char *path) {
     return 1;
 }
 
+/* directives_free -- free every line and empty d. */
 static void directives_free(Directives *d) {
     size_t i;
     for (i = 0; i < d->count; i++) str_free(&d->items[i]);
@@ -150,10 +148,6 @@ static void directives_free(Directives *d) {
     d->count = 0;
 }
 
-/* osr_theme_read_lines -- a manifest's directive lines, one per entry, each
- * newline-terminated. The manifest's FINAL line is dropped when the file ended
- * without a newline, as a `while read` loop would drop it (see
- * last_incomplete). */
 void osr_theme_read_lines(Str *out, const char *path) {
     Directives d;
     size_t i;
@@ -202,20 +196,16 @@ static const char *match_color_role(const char *directive, const char *role) {
 
 /* --- the readers ---------------------------------------------------------- */
 
-/* osr_theme_list -- every theme name, one per line. A theme is a directory
- * under themes/ that carries a theme.list; anything else in there is not one.
- */
 void osr_theme_list(Str *out) {
     Str dir;
 
     str_init(&dir);
-    str_addzz(&dir, osr_root(), "/themes", (const char *)NULL);
-    /* "carries a theme.list" is the definition, not a convention: a stray
-     * folder under themes/ is not a theme and is not offered as one. */
+    str_addzz(&dir, osr_mod_root(), "/themes", (const char *)NULL);
     osr_list_dir(out, str_text(&dir), "theme.list", NULL);
     str_free(&dir);
 }
 
+/* cmd_list -- `theme list`: every theme name, one per line. */
 static int cmd_list(void) {
     Str out;
     str_init(&out);
@@ -225,12 +215,12 @@ static int cmd_list(void) {
     return 0;
 }
 
+/* theme_list_path -- themes/<name>/theme.list into out; 1 when it exists. */
 static int theme_list_path(Str *out, const char *name) {
     path_of(out, "themes", name, "theme.list");
     return file_exists(str_text(out));
 }
 
-/* osr_theme_exists -- is <name> a real theme (a themes/<name>/theme.list)? */
 int osr_theme_exists(const char *name) {
     Str p;
     int ok;
@@ -240,11 +230,13 @@ int osr_theme_exists(const char *name) {
     return ok;
 }
 
+/* cmd_exists -- `theme exists`: exit 0 when name is a real theme. */
 static int cmd_exists(const char *name) {
     return osr_theme_exists(name) ? 0 : 1;
 }
 
-/* first_value -- the first directive matching "<key>:", value only. */
+/* first_value -- the value of the manifest's first "<key>:" directive,
+ * appended to out. 0 when there is none or no manifest. */
 static int first_value(Str *out, const char *manifest, const char *key) {
     Directives d;
     size_t i;
@@ -262,8 +254,6 @@ static int first_value(Str *out, const char *manifest, const char *key) {
     return found;
 }
 
-/* osr_theme_meta -- the first "<key>:" value of a theme's manifest. Appends
- * nothing when the theme does not define the key. */
 void osr_theme_meta(Str *out, const char *name, const char *key) {
     Str manifest;
     str_init(&manifest);
@@ -282,7 +272,8 @@ static int cmd_meta(const char *name, const char *key) {
     return 0;
 }
 
-/* split_words -- one space-separated word per line. */
+/* split_words -- value's space-separated words appended to out, one per
+ * line. */
 static void split_words(Str *out, const char *value) {
     const char *p = value;
     while (*p != '\0') {
@@ -297,8 +288,6 @@ static void split_words(Str *out, const char *value) {
     }
 }
 
-/* osr_theme_configs -- the whole config/ dirs the theme drops into ~/.config on
- * apply (every `config:` line, not just the first), one per line. */
 void osr_theme_configs(Str *out, const char *name) {
     Str manifest;
     Directives d;
@@ -317,6 +306,7 @@ void osr_theme_configs(Str *out, const char *name) {
     str_free(&manifest);
 }
 
+/* cmd_configs -- `theme configs`: osr_theme_configs to stdout. */
 static int cmd_configs(const char *name) {
     Str out;
     str_init(&out);
@@ -326,7 +316,8 @@ static int cmd_configs(const char *name) {
     return 0;
 }
 
-/* cmd_color -- one palette entry: the first match_color_role hit. */
+/* cmd_color -- `theme color`: the value of the theme's first `color: <role>`
+ * directive, nothing when it has none. */
 static int cmd_color(const char *name, const char *role) {
     Str manifest;
     Str out;
@@ -352,7 +343,8 @@ static int cmd_color(const char *name, const char *role) {
     return 0;
 }
 
-/* hex_dec -- `#rrggbb` -> "r<sep>g<sep>b". */
+/* hex_dec -- `#rrggbb` (the `#` optional) appended to out as decimal
+ * "r<sep>g<sep>b"; missing digits read as 0. */
 static void hex_dec(Str *out, const char *hex, char sep) {
     const char *h = (*hex == '#') ? hex + 1 : hex;
     int i;
@@ -366,6 +358,7 @@ static void hex_dec(Str *out, const char *hex, char sep) {
     }
 }
 
+/* cmd_hex_dec -- `theme hex-dec`: "r,g,b" to stdout. */
 static int cmd_hex_dec(const char *hex) {
     Str out;
     str_init(&out);
@@ -387,9 +380,9 @@ static int is_hex6(const char *s) {
     return s[6] == '\0';
 }
 
-/* split_color -- a `color: <role> <value>` directive into its two halves.
- * Returns 0 when the line is not one (no value after the role), which leaves
- * it to the generic `key: value` rule. */
+/* split_color -- a `color: <role> <value>` directive into role and value
+ * (both replaced). 0 when the line is not one (no value after the role),
+ * which leaves it to the generic `key: value` rule. */
 static int split_color(const char *directive, Str *role, Str *value) {
     const char *p = directive;
     const char *q;
@@ -428,8 +421,9 @@ static int split_color(const char *directive, Str *role, Str *value) {
     return 0;
 }
 
-/* generic_key -- the fallback rule that turns any `key: value` whose key is
- * [a-z][a-z0-9_]* into a {{key}} substitution. */
+/* generic_key -- a `key: value` directive whose key is [a-z][a-z0-9_]* into
+ * key and value (both replaced), the fallback {{key}} rule. 0 when the line is
+ * not one. */
 static int generic_key(const char *directive, Str *key, Str *value) {
     const char *p = directive;
     const char *start = p;
@@ -447,7 +441,8 @@ static int generic_key(const char *directive, Str *key, Str *value) {
     return 1;
 }
 
-/* rules_add -- one {{key}} -> value substitution. */
+/* rules_add -- append the substitution {{<key_open><key_extra>}} -> value;
+ * key_extra may be NULL. */
 static void rules_add(Rules *r, const char *key_open, const char *key_extra,
                       const char *value, size_t value_len) {
     Rule *bigger;
@@ -482,10 +477,8 @@ void osr_theme_rules_free(Rules *r) {
     r->cap = 0;
 }
 
-/* osr_theme_rules -- every {{key}} the theme defines: what makes a theme a
- * palette instead of a directory of app configs. Every color role gets four
- * spellings, because a color is written four ways across the configs os-rice
- * owns and a template must never hard-code one:
+/* Every color role gets four spellings, because a color is written four ways
+ * across the configs os-rice owns and a template must never hard-code one:
  *
  *   {{role}}      #rrggbb     GTK, Xresources, most TUIs
  *   {{role_rgb}}  rrggbb      foot, and anything CSS-adjacent that adds its
@@ -493,11 +486,10 @@ void osr_theme_rules_free(Rules *r) {
  *   {{role_dec}}  r,g,b       KDE color schemes, konsole, CSS rgba()
  *   {{role_sgr}}  r;g;b       ANSI truecolor escapes
  *
- * Order matters: {{THEME}}, then the _dec/_sgr pair of every hash color, then
- * one rule per remaining directive. *drop_final_newline reports the
- * trailing-newline quirk cmd_sed has to reproduce (see last_incomplete).
- */
+ * The order is {{THEME}}, then the _dec/_sgr pair of every hash color, then
+ * one rule per remaining directive. */
 void osr_theme_rules(Rules *out, const char *name, int *drop_final_newline) {
+    /* Over 40 lines: two ordered passes over the manifest. */
     Str manifest;
     Directives d;
     Str role;
@@ -554,8 +546,8 @@ void osr_theme_rules(Rules *out, const char *name, int *drop_final_newline) {
     str_freev(&tmp, &role, &value, &manifest, (Str *)NULL);
 }
 
-/* cmd_sed -- the rules as a script for `sed -f`. lib/render.c applies the
- * same rules in process. */
+/* cmd_sed -- `theme sed`: the rules as a script for `sed -f`, which
+ * lib/render.c applies in process. */
 static int cmd_sed(const char *name) {
     Str out;
     Rules rules;
@@ -580,7 +572,8 @@ static int cmd_sed(const char *name) {
     return 0;
 }
 
-/* cmd_session -- any | x11 | wayland, defaulting to any. */
+/* cmd_session -- `theme session`: the theme's `session:`, any | x11 |
+ * wayland, "any" when it declares none. */
 static int cmd_session(const char *name) {
     Str manifest;
     Str out;
@@ -596,8 +589,8 @@ static int cmd_session(const char *name) {
     return 0;
 }
 
-/* cmd_rice_themes -- the `themes:` line of a rice, falling back to its
- * `theme:` when it declares no set. */
+/* cmd_rice_themes -- `theme rice-themes`: a rice's `themes:` set, one per
+ * line, falling back to its `theme:` when it declares no set. */
 static int cmd_rice_themes(const char *rice) {
     Str manifest;
     Str value;
@@ -617,8 +610,6 @@ static int cmd_rice_themes(const char *rice) {
     return 0;
 }
 
-/* osr_rice_default_theme -- a rice's `theme:` line: the theme installed with
- * it. Appends nothing when the manifest names none. */
 void osr_rice_default_theme(Str *out, const char *rice) {
     Str manifest;
     str_init(&manifest);
@@ -627,6 +618,7 @@ void osr_rice_default_theme(Str *out, const char *rice) {
     str_free(&manifest);
 }
 
+/* cmd_rice_default -- `theme rice-default`: the rice's own `theme:`. */
 static int cmd_rice_default(const char *rice) {
     Str out;
     str_init(&out);
@@ -638,7 +630,7 @@ static int cmd_rice_default(const char *rice) {
 
 /* --- the picker ----------------------------------------------------------- */
 
-/* SWATCH_ROLES -- `-` is a gap, not a role: it splits the theme's own
+/* swatch_roles -- `-` is a gap, not a role: it splits the theme's own
  * surface/text/accent colors from the fixed-meaning status trio. */
 static const char *const swatch_roles[] = {
     "background", "surface", "text_muted", "foreground", "accent",
@@ -646,49 +638,38 @@ static const char *const swatch_roles[] = {
 };
 #define SWATCH_ROLE_COUNT (sizeof(swatch_roles) / sizeof(swatch_roles[0]))
 
-/* swatch -- colored blocks for a theme's palette. 48;2;r;g;b (truecolor) on
- * purpose, never the 0-15 palette indices: the point of the preview is to show
- * the theme's OWN colors, and an indexed color would be repainted by whatever
- * palette the terminal is currently wearing -- every theme would look the same.
- */
+/* swatch -- colored blocks for a theme's palette, appended to out. Truecolor
+ * (48;2;r;g;b) on purpose, never the 0-15 indices: an indexed color is
+ * repainted by whatever palette the terminal wears, and every theme would
+ * look the same. */
 static void swatch(Str *out, const char *name) {
     Str manifest;
-    Str value;
-    size_t i;
+    Directives d;
+    size_t i, j;
 
     str_init(&manifest);
     path_of(&manifest, "themes", name, "theme.list");
-    str_init(&value);
+    (void)theme_lines(&d, str_text(&manifest));
     for (i = 0; i < SWATCH_ROLE_COUNT; i++) {
-        Directives d;
-        size_t j;
-        int found = 0;
+        const char *v = NULL;
 
         if (strcmp(swatch_roles[i], "-") == 0) {
             str_addz(out, "\033[0m  ");
             continue;
         }
-        str_reset(&value);
-        if (theme_lines(&d, str_text(&manifest))) {
-            for (j = 0; j < d.count && !found; j++) {
-                const char *v =
-                    match_color_role(str_text(&d.items[j]), swatch_roles[i]);
-                if (v != NULL) {
-                    str_addz(&value, v);
-                    found = 1;
-                }
-            }
-            directives_free(&d);
-        }
-        if (!found || value.len != 7 || value.p[0] != '#') continue;
+        for (j = 0; j < d.count && v == NULL; j++)
+            v = match_color_role(str_text(&d.items[j]), swatch_roles[i]);
+        if (v == NULL || strlen(v) != 7 || v[0] != '#') continue;
         str_addz(out, "\033[48;2;");
-        hex_dec(out, str_text(&value), ';');
+        hex_dec(out, v, ';');
         str_addz(out, "m    ");
     }
     str_addz(out, "\033[0m");
-    str_freev(&value, &manifest, (Str *)NULL);
+    directives_free(&d);
+    str_free(&manifest);
 }
 
+/* cmd_swatch -- `theme swatch`: the palette blocks to stdout. */
 static int cmd_swatch(const char *name) {
     Str out;
     str_init(&out);
@@ -698,67 +679,90 @@ static int cmd_swatch(const char *name) {
     return 0;
 }
 
-/* osr_theme_menu -- the numbered picker. Prompt and input go through /dev/tty,
- * never stdout: `osr theme menu` runs inside a `$(...)`, where stdout is the
- * captured answer. Empty, invalid or EOF input falls back to the default
- * theme. */
-void osr_theme_menu(Str *out) {
+/* theme_names -- every theme name as a malloc'd vector of malloc'd strings,
+ * its length in *count; free each, then the vector. */
+static char **theme_names(size_t *count) {
     Str names;
-    Str prompt;
     char **items = NULL;
-    size_t count = 0;
     size_t cap = 0;
     size_t pos = 0;
     Line line;
-    FILE *tty;
-    FILE *tty_out;
-    const char *dflt = env_str("OSR_DEFAULT_THEME", "xin");
-    char answer[128];
-    size_t i;
 
+    *count = 0;
     str_init(&names);
     osr_theme_list(&names);
-    while (next_line(names.p != NULL ? names.p : "", names.len, &pos, &line)) {
+    while (next_line(str_text(&names), names.len, &pos, &line)) {
         if (line.len == 0) continue;
-        if (count == cap) {
+        if (*count == cap) {
             cap = cap ? cap * 2 : 8;
             items = (char **)realloc(items, cap * sizeof(char *));
             if (items == NULL) osr_die_oom();
         }
-        items[count] = (char *)malloc(line.len + 1);
-        if (items[count] == NULL) osr_die_oom();
-        memcpy(items[count], line.start, line.len);
-        items[count][line.len] = '\0';
-        count++;
+        items[*count] = (char *)malloc(line.len + 1);
+        if (items[*count] == NULL) osr_die_oom();
+        memcpy(items[*count], line.start, line.len);
+        items[*count][line.len] = '\0';
+        (*count)++;
     }
+    str_free(&names);
+    return items;
+}
 
+/* menu_prompt -- the numbered list, each name padded to 12 columns and
+ * followed by its swatch, then the question, appended to out. */
+static void menu_prompt(Str *out, char **items, size_t count,
+                        const char *dflt) {
+    size_t i;
+
+    str_addz(out, "Select a theme:\n");
+    for (i = 0; i < count; i++) {
+        char num[32];
+        size_t pad;
+        sprintf(num, "  %lu) ", (unsigned long)(i + 1));
+        str_addzz(out, num, items[i], (const char *)NULL);
+        for (pad = strlen(items[i]); pad < 12; pad++) str_addc(out, ' ');
+        str_addc(out, ' ');
+        swatch(out, items[i]);
+        str_addc(out, '\n');
+    }
+    str_addzz(out, "Enter number [default ", dflt, "]: ", (const char *)NULL);
+}
+
+/* parse_pick -- the 1-based pick an answer names, 0 when it is not all
+ * digits or out of 1..count. */
+static long parse_pick(const char *answer, size_t count) {
+    const char *p;
+    long pick;
+
+    if (*answer == '\0') return 0;
+    for (p = answer; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') return 0;
+    }
+    pick = strtol(answer, NULL, 10);
+    return (pick >= 1 && pick <= (long)count) ? pick : 0;
+}
+
+void osr_theme_menu(Str *out) {
+    Str prompt;
+    char **items;
+    size_t count;
+    FILE *tty;
+    FILE *tty_out;
+    const char *dflt = env_str("OSR_DEFAULT_THEME", "xin");
+    char answer[128];
+    long pick;
+    size_t i;
+
+    items = theme_names(&count);
     if (count == 0) {
         str_addz(out, dflt);
-        str_free(&names);
         free(items);
         return;
     }
 
     tty = osr_tty_open(&tty_out);
     str_init(&prompt);
-    str_addz(&prompt, "Select a theme:\n");
-    for (i = 0; i < count; i++) {
-        Str sw;
-        char num[32];
-        size_t pad;
-        sprintf(num, "  %lu) ", (unsigned long)(i + 1));
-        str_addzz(&prompt, num, items[i], (const char *)NULL);
-        for (pad = strlen(items[i]); pad < 12; pad++)
-            str_addc(&prompt, ' '); /* %-12s */
-        str_addc(&prompt, ' ');
-        str_init(&sw);
-        swatch(&sw, items[i]);
-        str_add(&prompt, str_text(&sw), sw.len);
-        str_addc(&prompt, '\n');
-        str_free(&sw);
-    }
-    str_addzz(&prompt, "Enter number [default ", dflt,
-              "]: ", (const char *)NULL);
+    menu_prompt(&prompt, items, count, dflt);
     if (tty_out != NULL) {
         fwrite(str_text(&prompt), 1, prompt.len, tty_out);
         fflush(tty_out);
@@ -772,24 +776,13 @@ void osr_theme_menu(Str *out) {
     if (tty != NULL) fclose(tty);
     answer[strcspn(answer, "\r\n")] = '\0';
 
-    {
-        long pick = 0;
-        int numeric = answer[0] != '\0';
-        char *p;
-        for (p = answer; *p != '\0'; p++) {
-            if (*p < '0' || *p > '9') numeric = 0;
-        }
-        if (numeric) pick = strtol(answer, NULL, 10);
-        if (numeric && pick >= 1 && pick <= (long)count)
-            str_addz(out, items[pick - 1]);
-        else
-            str_addz(out, dflt);
-    }
-    str_free(&names);
+    pick = parse_pick(answer, count);
+    str_addz(out, pick > 0 ? items[pick - 1] : dflt);
     for (i = 0; i < count; i++) free(items[i]);
     free(items);
 }
 
+/* cmd_menu -- `theme menu`: the picked theme's name to stdout. */
 static int cmd_menu(void) {
     Str out;
     str_init(&out);
@@ -799,18 +792,8 @@ static int cmd_menu(void) {
     return 0;
 }
 
-/* --- the run's theme -------------------------------------------------------
- *
- * osr_resolve_theme and osr_unset_theme SET OSR_THEME/OSR_THEME_DIR in the
- * environment, so everything downstream sees them, including every child this
- * process forks.
- */
+/* --- the run's theme, exported to every child ---------------------------- */
 
-/* osr_resolve_theme -- set OSR_THEME + OSR_THEME_DIR. Resolution order:
- * explicit name > interactive menu > default theme. After this, modules find
- * the theme's files under $OSR_THEME_DIR/config/. Fatal on a name that is not
- * a theme: that one the user typed, and guessing at it would paint the wrong
- * desktop silently. */
 void osr_resolve_theme(const char *want) {
     Str pick, dir;
 
@@ -827,7 +810,7 @@ void osr_resolve_theme(const char *want) {
                   str_text(&pick));
     }
 
-    str_addzz(&dir, osr_root(), "/themes/", str_text(&pick),
+    str_addzz(&dir, osr_mod_root(), "/themes/", str_text(&pick),
               (const char *)NULL);
     osr_setenv("OSR_THEME", str_text(&pick));
     osr_setenv("OSR_THEME_DIR", str_text(&dir));
@@ -835,22 +818,12 @@ void osr_resolve_theme(const char *want) {
     str_freev(&pick, &dir, (Str *)NULL);
 }
 
-/* osr_unset_theme -- "this run paints nothing", explicitly.
- *
- * The counterpart to osr_resolve_theme for a module set where no module reads
- * the theme (osr_module_themable says no for all of them): every theme guard
- * needs a non-empty OSR_THEME_DIR, so empty-and-exported is the value that
- * makes them all decline, and nothing is asked of the user for an answer
- * nothing consumes.
- */
 void osr_unset_theme(void) {
     osr_setenv("OSR_THEME", "");
     osr_setenv("OSR_THEME_DIR", "");
 }
 
-/* osr_apply_theme_configs -- drop the whole config/ dirs the current theme
- * declares (`config:` in theme.list) into ~/.config. These are the appearance
- * dirs no module owns; a module-owned layer is installed by its module. */
+/* A module-owned layer is installed by its module, not here. */
 int osr_apply_theme_configs(void) {
     const char *theme = env_str("OSR_THEME", "");
     Str list;
@@ -873,6 +846,7 @@ int osr_apply_theme_configs(void) {
     return ok;
 }
 
+/* usage -- the `osr theme` help, to stderr. Returns 2. */
 static int usage(void) {
     fputs("usage: osr theme <subcommand> [args]\n\n", stderr);
     fputs("  list | exists <name> | session <name>\n", stderr);

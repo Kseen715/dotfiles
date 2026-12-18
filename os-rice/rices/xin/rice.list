@@ -20,6 +20,8 @@ theme: xin
 themes: catppuccin nord gruvbox xin
 
 rust
+clang
+clang-format
 theming
 starship
 zsh

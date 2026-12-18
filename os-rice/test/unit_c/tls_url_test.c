@@ -1,10 +1,11 @@
-/* test/unit_c/tls_url_test.c -- lib/tls.c's URL handling.
- * Platform-independent: exercises only the code above tls.c's #ifdef _WIN32,
- * which is what decides where a redirect chain actually goes.
+/* test/unit_c/tls_url_test.c -- lib/tls.c's URL handling, which decides
+ * where a redirect chain goes. Platform-independent: the parsers sit outside
+ * tls.c's #ifdef OSR_HAVE_BEARSSL.
  */
 #include "../c_test.h"
 #include "../../lib/tls.h"
 
+/* test_split -- the parts of the URLs osr_url_split accepts. */
 static void test_split(void) {
     char scheme[16];
     char host[256];
@@ -32,6 +33,15 @@ static void test_split(void) {
     osr_t_eq_int("split: explicit port", ok, 1);
     osr_t_eq_str("split: host without the port", host, "example.com");
     osr_t_eq_int("split: port as given", port, 8443);
+}
+
+/* test_split_rejects -- the URLs this client must not act on. */
+static void test_split_rejects(void) {
+    char scheme[16];
+    char host[256];
+    char path[2048];
+    int port;
+    int ok;
 
     ok = osr_url_split("example.com/x", scheme, sizeof(scheme), host,
                        sizeof(host), &port, path, sizeof(path));
@@ -48,6 +58,7 @@ static void test_split(void) {
     osr_t_eq_int("split: rejects an empty host", ok, 0);
 }
 
+/* test_resolve -- each kind of Location against its base. */
 static void test_resolve(void) {
     char out[512];
     int ok;
@@ -82,9 +93,39 @@ static void test_resolve(void) {
     osr_t_eq_int("resolve: refuses to truncate into a short buffer", ok, 0);
 }
 
+/* test_resolve_rfc3986 -- the reference forms a naive resolver gets wrong. */
+static void test_resolve_rfc3986(void) {
+    char out[512];
+    int ok;
+
+    ok = osr_url_resolve("https://a.example/dl/x", "//cdn.example/y", out,
+                         sizeof(out));
+    osr_t_eq_int("resolve: network-path Location", ok, 1);
+    osr_t_eq_str("resolve: network-path names its own host", out,
+                 "https://cdn.example/y");
+
+    ok = osr_url_resolve("https://a.example/dl/x",
+                         "/login?next=https://b.example/", out, sizeof(out));
+    osr_t_eq_int("resolve: root-relative with a URL in its query", ok, 1);
+    osr_t_eq_str("resolve: a \"://\" in the query does not make it absolute",
+                 out, "https://a.example/login?next=https://b.example/");
+
+    ok = osr_url_resolve("https://a.example/dl/x?from=/a/b", "y", out,
+                         sizeof(out));
+    osr_t_eq_int("resolve: relative against a base with a query", ok, 1);
+    osr_t_eq_str("resolve: the base's query is not part of its directory", out,
+                 "https://a.example/dl/y");
+
+    ok = osr_url_resolve("https://a.example/x", "https://b.example/long", out,
+                         12);
+    osr_t_eq_int("resolve: refuses to truncate an absolute Location", ok, 0);
+}
+
 int main(void) {
     OSR_T_INIT();
     test_split();
+    test_split_rejects();
     test_resolve();
+    test_resolve_rfc3986();
     return osr_t_finish();
 }

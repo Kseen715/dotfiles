@@ -27,23 +27,18 @@ int osrm_dkms(void) {
      * -headers package for a kernel that is not installed is a pointless
      * download and, on a rerun, a pointless upgrade. */
     for (i = 0; kernels[i] != NULL; i++) {
-        char *q[4];
-        q[0] = (char *)"pacman";
-        q[1] = (char *)"-Qq";
-        q[2] = (char *)kernels[i];
-        q[3] = NULL;
-        if (osr_run_quiet(q) == 0) {
-            Str desc, pkg;
-            const char *one[2];
-            str_initv(&desc, &pkg, (Str *)NULL);
-            str_addzz(&desc, "Installing ", kernels[i], " headers",
-                      (const char *)NULL);
-            str_addzz(&pkg, kernels[i], "-headers", (const char *)NULL);
-            one[0] = str_text(&pkg);
-            one[1] = NULL;
-            ok = osr_pkg_install_step(str_text(&desc), one) && ok;
-            str_freev(&desc, &pkg, (Str *)NULL);
-        }
+        Str desc, pkg;
+        const char *one[2];
+
+        if (!osr_pkg_native_installed(kernels[i])) continue;
+        str_initv(&desc, &pkg, (Str *)NULL);
+        str_addzz(&desc, "Installing ", kernels[i], " headers",
+                  (const char *)NULL);
+        str_addzz(&pkg, kernels[i], "-headers", (const char *)NULL);
+        one[0] = str_text(&pkg);
+        one[1] = NULL;
+        ok = osr_pkg_install_step(str_text(&desc), one) && ok;
+        str_freev(&desc, &pkg, (Str *)NULL);
     }
     return ok;
 }

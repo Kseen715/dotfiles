@@ -1,7 +1,7 @@
 /* test/unit_c/user_test.c -- the user model, and the file primitives every
  * module writes through.
  *
- * SS8: os-rice runs with root somewhere in the chain but rices ONE account, and
+ * §8: os-rice runs with root somewhere in the chain but rices ONE account, and
  * everything it puts in that account's home has to end up owned by them. So
  * "which account" is a decision made once, here, and getting it wrong means a
  * home directory full of root-owned files the user cannot edit.
@@ -10,7 +10,7 @@
  * someone else wrote -- ~/.zshrc, /etc/passwd, ~/.profile:
  *
  *   needs-line   -- ensure_line's probe. Idempotency for an appended line.
- *   compose-block -- the SS5 owned region: rewrite between the markers, keep
+ *   compose-block -- the §5 owned region: rewrite between the markers, keep
  *                    every byte outside them.
  *
  * The block is the sharp one. It is the mechanism by which os-rice writes into
@@ -20,7 +20,7 @@
  * Hermetic: /etc/passwd and /etc/shells are fixture paths the unit lets the
  * caller name, so nothing here reads or rewrites the real ones.
  *
- * Replaces test/unit/user_c_parity.sh and login_shell.sh. See test/harness.h.
+ * See test/harness.h.
  */
 #include "../harness.c"
 
@@ -59,6 +59,8 @@ static const char *abs_of(const char *rel) {
     return hs_text(p);
 }
 
+/* user_cmd -- `osr user <a> <b> <c> <d>`, trailing NULLs ending the list;
+ * returns the exit status. */
 static int user_cmd(const char *a, const char *b, const char *c,
                     const char *d) {
     osr_sb_reset(&sb);
@@ -77,6 +79,7 @@ static void block(const char *rel, const char *name, const char *body) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another over a shared sandbox. */
     osr_sb_init(&sb);
 
     osr_sb_env(&sb, "OSR_PASSWD_FILE", abs_of("etc/passwd"));
@@ -221,21 +224,21 @@ int main(void) {
                  0644);
     osr_assert_true(
         user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin", NULL) != 0,
-        "needs-line: a line already there does not need appending (SS2)");
+        "needs-line: a line already there does not need appending");
 
     osr_sb_write(&sb, "rc", "# export PATH=/opt/bin (commented out)\n", 0644);
     osr_assert_true(
         user_cmd("needs-line", abs_of("rc"), "export PATH=/opt/bin", NULL) != 0,
         "needs-line: a COMMENTED-OUT occurrence still counts as present -- the "
         "match is a substring, and a user who commented our line out did so "
-        "deliberately (G2)");
+        "deliberately (§2)");
 
     osr_sb_rm(&sb, "rc");
     osr_assert_rc(user_cmd("needs-line", abs_of("rc"), "anything", NULL), 0,
                   "needs-line: a file that does not exist needs the line");
 
     /* ================================================================
-     * 6. compose-block -- the SS5 owned region
+     * 6. compose-block -- the §5 owned region
      *
      * Everything outside the markers survives. That is the entire contract,
      * and it is what makes it acceptable for os-rice to write into ~/.zshrc
@@ -256,14 +259,13 @@ int main(void) {
     /* A rerun with the same body changes nothing at all -- not even the
      * marker positions. */
     block("zshrc", "loader", "SOURCE THE RC DIR\n");
-    file_is(
-        "zshrc",
-        "before\n"
-        "after\n"
-        "# >>> os-rice:loader >>>\n"
-        "SOURCE THE RC DIR\n"
-        "# <<< os-rice:loader <<<\n",
-        "block: a rerun with the same body leaves the file byte-identical (SS2)");
+    file_is("zshrc",
+            "before\n"
+            "after\n"
+            "# >>> os-rice:loader >>>\n"
+            "SOURCE THE RC DIR\n"
+            "# <<< os-rice:loader <<<\n",
+            "block: a rerun with the same body leaves the file byte-identical");
 
     osr_sb_write(&sb, "zshrc",
                  "before\n"
@@ -358,7 +360,7 @@ int main(void) {
         "that follows actually happens");
 
     /* ================================================================
-     * 8. resolve -- which account is being riced (SS8)
+     * 8. resolve -- which account is being riced (§8)
      *
      * The precedence is --user, then $SUDO_USER, then $USER, then whoever we
      * are. $SUDO_USER is the important one: `sudo osr install` runs as root

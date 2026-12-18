@@ -14,15 +14,6 @@
 # run` -- the installer itself, in the harness core (lib/install.c): the option
 # loop, the manifest, the detected-facts report, the theme resolution, the
 # module loop and the closing line.
-#
-# It was the last unit to stay shell, and for one reason: it SOURCED each
-# module, and only a shell can source a shell script into itself. No module is
-# a shell script any more (DESIGN §11a), so the orchestration moved into the
-# core and what is left here is the entry point people and scripts already
-# type.
-#
-# A `.sh` module that appears again still runs: the core hands it to a shell
-# with the libs sourced around it, which is the same command this file ran.
 set -eu
 
 # Delegates to ./osr rather than resolving the binary itself. Locating (and on

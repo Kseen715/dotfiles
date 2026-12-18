@@ -29,17 +29,9 @@
 #include "reload.h"
 #include "config.h"
 
-/* The markers that make a module theme-carrying. */
-static const char *const THEME_MARKERS[] = { "OSR_THEME_DIR",
-                                             "install_theme_layer",
-                                             "osr_theme_source", NULL };
-
-/* def_name -- the function a C definition line declares.
- *
- * The shape every definition in lib/ has: it starts in column 0, and the line
- * ends in `{`. The name is the identifier immediately before the `(`, which
- * skips past the return type and any `static`. A prototype ends in `;` and a
- * call is indented, so neither is mistaken for a definition. */
+/* def_name -- append the name a column-0 C definition line declares; 0 when
+ * the line is not one. A prototype ends in `;` and a call is indented, so
+ * neither is mistaken for a definition. */
 static int def_name(Str *out, const Line *line) {
     const char *p = line->start;
     const char *end = line->start + line->len;
@@ -49,12 +41,11 @@ static int def_name(Str *out, const Line *line) {
 
     if (p >= end) return 0;
     if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || *p == '_'))
-        return 0; /* indented: not a definition */
+        return 0;
     while (end > p && is_space(end[-1])) end--;
     if (end == p) return 0;
-    /* `{` ends a definition; `,` or `)` ends the FIRST line of one whose
-     * parameter list is split across lines, which several here are. A `;`
-     * ends a prototype and is the one shape to refuse. */
+    /* `,` or `)` ends the first line of a definition whose parameter list is
+     * split across lines. */
     if (end[-1] != '{' && end[-1] != ',' && end[-1] != ')') return 0;
 
     open = NULL;
@@ -78,10 +69,10 @@ static int def_name(Str *out, const Line *line) {
     return 1;
 }
 
-/* line_has_call -- is `needle` CALLED on this line? The lines are not
- * NUL-terminated, so strstr is not available -- and a match immediately after
- * a double quote is the needle inside a string literal, which is how this
- * very function would otherwise report itself. */
+/* line_has_call -- is `needle` called on this line? The line is not
+ * NUL-terminated, so no strstr; a match right after a double quote is the
+ * needle inside a string literal, such as the one in scan_verbs. A comment
+ * here must not spell the needle with its parenthesis. */
 static int line_has_call(const Line *line, const char *needle) {
     size_t n = strlen(needle);
     size_t i;
@@ -99,130 +90,103 @@ static int cmp_str(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
+/* out_has -- is name already one of the lines in out? */
+static int out_has(const Str *out, const char *name) {
+    size_t pos = 0;
+    Line l;
+    size_t n = strlen(name);
+
+    while (next_line(str_text(out), out->len, &pos, &l))
+        if (l.len == n && memcmp(l.start, name, n) == 0) return 1;
+    return 0;
+}
+
+/* add_sorted -- append the lines of `lines` to out in byte order, keeping only
+ * those keep() accepts when keep is not NULL. Splits `lines` in place. */
+static void add_sorted(Str *out, Str *lines, int (*keep)(const char *)) {
+    char **names;
+    char *p;
+    size_t n = 0, i;
+
+    names = (char **)malloc((lines->len + 1) * sizeof *names);
+    if (names == NULL) osr_die_oom();
+    for (p = lines->p; p != NULL && *p != '\0';) {
+        char *nl = strchr(p, '\n');
+        if (nl != NULL) *nl = '\0';
+        names[n++] = p;
+        if (nl == NULL) break;
+        p = nl + 1;
+    }
+    qsort(names, n, sizeof *names, cmp_str);
+    for (i = 0; i < n; i++)
+        if (keep == NULL || keep(names[i]))
+            str_addzz(out, names[i], "\n", (const char *)NULL);
+    free(names);
+}
+
+/* scan_verbs -- append to found, once each, the functions of one source file
+ * that ask osr_theme_only before acting. */
+static void scan_verbs(Str *found, const char *path) {
+    Str current;
+    char *buf;
+    size_t len = 0;
+    size_t pos = 0;
+    Line line;
+
+    buf = slurp(path, &len);
+    if (buf == NULL) return;
+
+    str_init(&current);
+    while (next_line(buf, len, &pos, &line)) {
+        Str name;
+        str_init(&name);
+        if (def_name(&name, &line)) {
+            str_reset(&current);
+            str_add(&current, str_text(&name), name.len);
+        } else if (current.len > 0 && line_has_call(&line, "osr_theme_only(")) {
+            if (!out_has(found, str_text(&current)))
+                str_addzz(found, str_text(&current), "\n", (const char *)NULL);
+            str_reset(&current);
+        }
+        str_free(&name);
+    }
+    str_free(&current);
+    free(buf);
+}
+
 void osr_apply_verbs(Str *out) {
-    Str dir, list;
-    char **found = NULL;
-    size_t count = 0;
-    size_t cap = 0;
-    size_t i;
+    Str dir, list, found;
     size_t at = 0;
     Line file;
 
-    str_init(&dir);
+    str_initv(&dir, &list, &found, (Str *)NULL);
     str_addzz(&dir, osr_mod_root(), "/lib", (const char *)NULL);
-    /* osr_list_dir rather than readdir: it is the same glob-shaped listing --
-     * every *.c under lib/, sorted, dotfiles skipped -- and it is the one
-     * enumeration this tree has that both systems answer, MSVC having no
-     * <dirent.h>. The ".c" it strips is put back below, because what is
-     * wanted here is the file to read, not the unit's name. */
-    str_init(&list);
+    /* osr_list_dir rather than readdir: MSVC has no <dirent.h>. It strips the
+     * ".c", which is put back to name the file to read. */
     osr_list_dir(&list, str_text(&dir), NULL, ".c");
 
     while (next_line(str_text(&list), list.len, &at, &file)) {
-        Str path, current;
-        char *buf;
-        size_t len = 0;
-        size_t pos = 0;
-        Line line;
-
+        Str path;
         str_init(&path);
         str_add(&path, str_text(&dir), dir.len);
         str_addc(&path, '/');
         str_add(&path, file.start, file.len);
         str_addz(&path, ".c");
-        buf = slurp(str_text(&path), &len);
+        scan_verbs(&found, str_text(&path));
         str_free(&path);
-        if (buf == NULL) continue;
-
-        str_init(&current);
-        while (next_line(buf, len, &pos, &line)) {
-            Str name;
-            str_init(&name);
-            if (def_name(&name, &line)) {
-                str_reset(&current);
-                str_add(&current, str_text(&name), name.len);
-            } else if (current.len > 0
-                       && line_has_call(&line, "osr_theme_only(")) {
-                /* This function asks before acting, so it is neutralized. */
-                int seen = 0;
-                for (i = 0; i < count && !seen; i++)
-                    if (strcmp(found[i], str_text(&current)) == 0) seen = 1;
-                if (!seen) {
-                    if (count == cap) {
-                        cap = cap ? cap * 2 : 16;
-                        found = (char **)realloc(found, cap * sizeof(char *));
-                        if (found == NULL) osr_die_oom();
-                    }
-                    found[count] = (char *)malloc(current.len + 1);
-                    if (found[count] == NULL) osr_die_oom();
-                    memcpy(found[count], str_text(&current), current.len + 1);
-                    count++;
-                }
-                str_reset(&current); /* one entry per function */
-            }
-            str_free(&name);
-        }
-        str_free(&current);
-        free(buf);
     }
-    str_freev(&list, &dir, (Str *)NULL);
 
-    /* Sorted, so the listing is the same on every filesystem. */
-    qsort(found, count, sizeof(found[0]), cmp_str);
-    for (i = 0; i < count; i++) {
-        str_addzz(out, found[i], "\n", (const char *)NULL);
-        free(found[i]);
-    }
-    free(found);
-}
-
-/* is_theme_module -- does this module name one of the markers anywhere? A
- * plain substring search over the whole file. */
-static int is_theme_module(const char *path) {
-    char *buf;
-    size_t len = 0;
-    size_t i;
-    int hit = 0;
-
-    buf = slurp(path, &len);
-    if (buf == NULL) return 0;
-    for (i = 0; !hit && THEME_MARKERS[i] != NULL; i++)
-        if (strstr(buf, THEME_MARKERS[i]) != NULL) hit = 1;
-    free(buf);
-    return hit;
-}
-
-/* module_is_themable -- does this module carry a theme layer, C or `.sh`? A
- * .sh module answers from the markers in its own text, a search that cannot go
- * stale; a C module answers from its registry row (lib/modules.c). */
-static int module_is_themable(const char *name) {
-    Str path;
-    int ok;
-
-    str_init(&path);
-    str_addzz(&path, osr_mod_root(), "/modules/", name, ".sh",
-              (const char *)NULL);
-    ok = file_exists(str_text(&path)) ? is_theme_module(str_text(&path))
-                                      : osr_module_themable(name);
-    str_free(&path);
-    return ok;
+    add_sorted(out, &found, NULL);
+    str_freev(&found, &list, &dir, (Str *)NULL);
 }
 
 /* --- the apply itself ---------------------------------------------------- */
 
-/* run_layer -- one module's theme pass, with its output on the run log.
- *
- * A single broken module must not abort a theme switch and leave the desktop
- * half-painted. On POSIX that is bought with a fork: a module's osr_die kills
- * only its layer, and its chatter goes to $OSR_LOG rather than the terminal,
- * because the interesting output of a theme apply is the one success line.
- *
- * There is no fork on Windows, so the layer runs in this process and an
- * osr_die inside it ends the whole apply. That is a real difference and worth
- * naming rather than hiding: the isolation is what the fork was FOR. It is
- * survivable here because a theme pass has had every mutating verb neutralized
- * before it starts (osr_set_theme_only) -- what is left is file copying, whose
- * failure paths warn and return rather than dying. */
+/* run_layer -- one module's theme pass, its output on the run log; 1 when it
+ * succeeded. On POSIX it forks, so a module's osr_die ends only its layer.
+ * Windows has no fork: the layer runs in process and an osr_die ends the
+ * apply, survivable because every mutating verb is neutralized and what is
+ * left, file copying, warns rather than dies. */
 static int run_layer(const char *name) {
 #ifndef _WIN32
     pid_t pid;
@@ -230,13 +194,10 @@ static int run_layer(const char *name) {
     pid = osr_fork();
     if (pid < 0) return 0;
     if (pid == 0) {
-        /* stdout to the log, stderr left on the terminal. A layer's normal
-         * chatter ("applying config ...") is per-file and would bury the six
-         * lines the apply itself prints, so it goes to the log; a warning does
-         * not -- it is the one thing in a layer the user has to act on (a theme
-         * that names an uninstalled GTK theme, a key that would not take), and
-         * in the log it is seen by nobody, because the log is only ever
-         * mentioned when the layer FAILED. */
+        /* stdout to the log, stderr left on the terminal: a layer's per-file
+         * chatter would bury the apply's own lines, but a warning is the one
+         * thing the user has to act on, and the log is only mentioned when a
+         * layer failed. */
         int fd = open(env_str("OSR_LOG", "/dev/null"),
                       O_WRONLY | O_CREAT | O_APPEND, 0644);
         if (fd >= 0) {
@@ -251,36 +212,25 @@ static int run_layer(const char *name) {
 #endif
 }
 
-int osr_apply_theme(const char *name) {
-    Str rice, mods, msg;
-    size_t pos = 0;
-    size_t total = 0, n = 0;
-    Line line;
+/* export_rice -- OSR_RICE, and OSR_RICE_DIR when a rice is recorded, for the
+ * modules the apply runs. */
+static void export_rice(const char *rice) {
+    Str dir;
+
+    osr_setenv("OSR_RICE", rice);
+    if (rice[0] == '\0') return;
+    str_init(&dir);
+    str_addzz(&dir, env_str("OSR_ROOT", "."), "/rices/", rice,
+              (const char *)NULL);
+    osr_setenv("OSR_RICE_DIR", str_text(&dir));
+    str_free(&dir);
+}
+
+/* announce -- start the step counter at 0 of total and say which theme is
+ * applied over which rice. */
+static void announce(const char *rice, size_t total) {
+    Str msg;
     char num[32];
-
-    osr_resolve_theme(name);
-
-    /* Neutralize every install/build/download/service verb for the rest of this
-     * process, then run the same modules a rice install runs. What is left of
-     * them is the file copying. */
-    osr_set_theme_only(1);
-
-    str_init(&rice);
-    osr_state_get(&rice, "rice");
-    osr_setenv("OSR_RICE", str_text(&rice));
-    if (rice.len > 0) {
-        Str dir;
-        str_init(&dir);
-        str_addzz(&dir, env_str("OSR_ROOT", "."), "/rices/", str_text(&rice),
-                  (const char *)NULL);
-        osr_setenv("OSR_RICE_DIR", str_text(&dir));
-        str_free(&dir);
-    }
-
-    str_init(&mods);
-    osr_theme_modules(&mods, str_text(&rice));
-    while (next_line(str_text(&mods), mods.len, &pos, &line))
-        if (line.len > 0) total++;
 
     sprintf(num, "%lu", (unsigned long)total);
     osr_setenv("OSR_STEP_TOTAL", num);
@@ -289,18 +239,24 @@ int osr_apply_theme(const char *name) {
     str_init(&msg);
     str_addzz(&msg, "applying theme '", env_str("OSR_THEME", ""), "'",
               (const char *)NULL);
-    if (rice.len > 0) {
-        str_addzz(&msg, " over rice '", str_text(&rice), "'",
-                  (const char *)NULL);
-    }
+    if (rice[0] != '\0')
+        str_addzz(&msg, " over rice '", rice, "'", (const char *)NULL);
     str_addz(&msg, " (");
     str_addl(&msg, (long)total);
     str_addz(&msg, " layers)");
     osr_info(str_text(&msg));
     str_free(&msg);
+}
 
-    pos = 0;
-    while (next_line(str_text(&mods), mods.len, &pos, &line)) {
+/* run_layers -- run_layer for each module in mods, one per line, counted as
+ * steps. A failing layer is warned about and skipped. */
+static void run_layers(const Str *mods) {
+    size_t pos = 0, n = 0;
+    Line line;
+    char num[32];
+    char prefix[32];
+
+    while (next_line(str_text(mods), mods->len, &pos, &line)) {
         Str mod;
         if (line.len == 0) continue;
         n++;
@@ -308,49 +264,71 @@ int osr_apply_theme(const char *name) {
         osr_setenv("OSR_STEP_N", num);
         str_init(&mod);
         str_add(&mod, line.start, line.len);
-        {
-            char prefix[32];
-            osr_debugf("%slayer: %s", osr_step_prefix(prefix, sizeof(prefix)),
-                       str_text(&mod));
-        }
+        osr_debugf("%slayer: %s", osr_step_prefix(prefix, sizeof(prefix)),
+                   str_text(&mod));
         if (!run_layer(str_text(&mod)))
             osr_warnf("layer '%s' failed - skipped (see %s)", str_text(&mod),
                       env_str("OSR_LOG", "the run log"));
         str_free(&mod);
     }
-    str_free(&mods);
+}
+
+int osr_apply_theme(const char *name) {
+    Str rice, mods;
+    size_t pos = 0;
+    size_t total = 0;
+    Line line;
+    char stamp[32];
+
+    osr_resolve_theme(name);
+    osr_set_theme_only(1);
+
+    str_initv(&rice, &mods, (Str *)NULL);
+    osr_state_get(&rice, "rice");
+    export_rice(str_text(&rice));
+
+    osr_theme_modules(&mods, str_text(&rice));
+    while (next_line(str_text(&mods), mods.len, &pos, &line))
+        if (line.len > 0) total++;
+    announce(str_text(&rice), total);
+    run_layers(&mods);
 
     (void)osr_apply_theme_configs();
     (void)osr_apply_wallpaper();
     (void)osr_state_set("theme", env_str("OSR_THEME", ""));
-    {
-        char stamp[32];
-        sprintf(stamp, "%ld", (long)time(NULL));
-        (void)osr_state_set("applied", stamp);
-    }
-    str_free(&rice);
+    sprintf(stamp, "%ld", (long)time(NULL));
+    (void)osr_state_set("applied", stamp);
+    str_freev(&mods, &rice, (Str *)NULL);
     return 1;
 }
 
-/* out_has -- is this module name already one of the lines in out? The rice
- * manifest and the installed set overlap in the ordinary case, and a module
- * listed twice would run its layer twice and be counted twice in the
- * "(N layers)" line. */
-static int out_has(const Str *out, const char *name) {
+/* add_manifest -- append the themable modules a rice manifest names, in its
+ * order. */
+static void add_manifest(Str *out, const char *path) {
+    Str lines;
     size_t pos = 0;
-    Line l;
-    size_t n = strlen(name);
+    Line line;
 
-    while (next_line(str_text(out), out->len, &pos, &l))
-        if (l.len == n && memcmp(l.start, name, n) == 0) return 1;
-    return 0;
+    str_init(&lines);
+    osr_theme_read_lines(&lines, path);
+    while (next_line(str_text(&lines), lines.len, &pos, &line)) {
+        Str name;
+        if (memchr(line.start, ':', line.len) != NULL)
+            continue; /* require: / theme: / themes: are not modules */
+        str_init(&name);
+        str_add(&name, line.start, line.len);
+        if (osr_module_themable(str_text(&name))) {
+            str_add(out, str_text(&name), name.len);
+            str_addc(out, '\n');
+        }
+        str_free(&name);
+    }
+    str_free(&lines);
 }
 
-/* add_installed -- the modules this machine has actually had installed, from
- * the `modules` half of ~/.config/osr/state.yaml (lib/state.c). The manifest
- * says what the rice shipped; this says what is really here, and a theme has
- * to repaint both. Appended after the manifest so manifest order still decides
- * the order layers land in, with anything installed since trailing it. */
+/* add_installed -- append the themable modules this machine has had installed
+ * (osr_installed_get) that out does not already hold. A theme repaints those
+ * as well as the manifest's, and a module listed twice would run twice. */
 static void add_installed(Str *out) {
     Str installed;
     size_t pos = 0;
@@ -363,7 +341,7 @@ static void add_installed(Str *out) {
         if (l.len == 0) continue;
         str_init(&name);
         str_add(&name, l.start, l.len);
-        if (module_is_themable(str_text(&name))
+        if (osr_module_themable(str_text(&name))
             && !out_has(out, str_text(&name))) {
             str_add(out, str_text(&name), name.len);
             str_addc(out, '\n');
@@ -386,106 +364,20 @@ void osr_theme_modules(Str *out, const char *rice) {
     }
 
     if (buf != NULL) {
-        Str lines;
-        size_t pos = 0;
-        Line line;
-
-        /* The manifest's directive lines, comments and blanks already
-         * gone. */
-        str_init(&lines);
-        osr_theme_read_lines(&lines, str_text(&list));
         free(buf);
-
-        while (next_line(str_text(&lines), lines.len, &pos, &line)) {
-            Str name;
-            if (memchr(line.start, ':', line.len) != NULL)
-                continue; /* require: / theme: / themes: -- not modules */
-            str_init(&name);
-            str_add(&name, line.start, line.len);
-            if (module_is_themable(str_text(&name))) {
-                str_add(out, str_text(&name), name.len);
-                str_addc(out, '\n');
-            }
-            str_free(&name);
-        }
-        str_free(&lines);
+        add_manifest(out, str_text(&list));
         add_installed(out);
     } else {
-        /* No recorded rice (first run, or a hand-built system): every module
-         * that can paint something. */
-        Str dir, sh;
-        char **names = NULL;
-        size_t n = 0;
-        size_t cap = 0;
-        size_t i;
-        size_t at = 0;
-        Line f;
-
-        str_init(&dir);
-        str_addzz(&dir, osr_mod_root(), "/modules", (const char *)NULL);
-        /* Every *.sh under modules/, through osr_list_dir, which both systems
-         * can answer. The ".sh" comes back on immediately: the names go into
-         * the same sorted sweep as the C modules' below, and that sweep strips
-         * three characters off each. */
-        str_init(&sh);
-        osr_list_dir(&sh, str_text(&dir), NULL, ".sh");
-        while (next_line(str_text(&sh), sh.len, &at, &f)) {
-            if (n == cap) {
-                cap = cap ? cap * 2 : 32;
-                names = (char **)realloc(names, cap * sizeof *names);
-                if (names == NULL) break;
-            }
-            names[n] = (char *)malloc(f.len + 4);
-            if (names[n] == NULL) break;
-            memcpy(names[n], f.start, f.len);
-            memcpy(names[n] + f.len, ".sh", 4);
-            n++;
-        }
-        str_free(&sh);
-        /* The C modules go into the same sorted sweep, with the same ".sh"
-         * tail. */
-        {
-            Str reg;
-            size_t pos = 0;
-            Line l;
-            str_init(&reg);
-            osr_module_names(&reg);
-            while (next_line(str_text(&reg), reg.len, &pos, &l)) {
-                if (n == cap) {
-                    cap = cap ? cap * 2 : 32;
-                    names = (char **)realloc(names, cap * sizeof *names);
-                    if (names == NULL) break;
-                }
-                names[n] = (char *)malloc(l.len + 4);
-                if (names[n] == NULL) break;
-                memcpy(names[n], l.start, l.len);
-                memcpy(names[n] + l.len, ".sh", 4);
-                n++;
-            }
-            str_free(&reg);
-        }
-        /* Two sorted listings concatenated are not one sorted listing, and
-         * the module order decides the order layers land in -- so the merged
-         * set is sorted again. */
-        if (names != NULL) qsort(names, n, sizeof *names, cmp_str);
-
-        for (i = 0; i < n; i++) {
-            Str name;
-            str_init(&name);
-            str_add(&name, names[i], strlen(names[i]) - 3);
-            if (module_is_themable(str_text(&name))) {
-                str_add(out, str_text(&name), name.len);
-                str_addc(out, '\n');
-            }
-            str_free(&name);
-            free(names[i]);
-        }
-        free(names);
-        str_free(&dir);
+        Str reg;
+        str_init(&reg);
+        osr_module_names(&reg);
+        add_sorted(out, &reg, osr_module_themable);
+        str_free(&reg);
     }
     str_free(&list);
 }
 
+/* apply_usage -- the `osr apply` help, on stderr; returns 2. */
 static int apply_usage(void) {
     fputs("usage: osr apply <subcommand> [args]\n\n", stderr);
     fputs(
@@ -493,9 +385,8 @@ static int apply_usage(void) {
         stderr);
     fputs("  modules [rice]      the modules that carry a theme layer\n",
           stderr);
-    fputs(
-        "  theme [name]        apply a theme only (SS6a): layers, no packages\n",
-        stderr);
+    fputs("  theme [name]        apply a theme only: layers, no packages\n",
+          stderr);
     return 2;
 }
 
@@ -510,15 +401,9 @@ int osr_apply_main(int argc, char **argv) {
     } else if (strcmp(argv[1], "modules") == 0 && argc <= 3) {
         osr_theme_modules(&out, argc == 3 ? argv[2] : "");
     } else if (strcmp(argv[1], "theme") == 0 && argc <= 3) {
-        /* The whole §6a apply. `osr theme <name>` is this, and so is the
-         * runner's --theme-only path.
-         *
-         * And the reload, because rendering the layers only rewrites files:
-         * a running GTK app re-reads gtk.css when it is told to and not
-         * before, so an apply without this leaves every open window in the
-         * old palette and looks like the switch did nothing. The runner's
-         * path reloads for itself (it has --no-reload to turn that off);
-         * this one is the direct call, and it had no way to ask. */
+        /* Reload too: a running GTK app re-reads gtk.css only when told
+         * to, so an apply without it looks like it did nothing. The runner's
+         * --theme-only path reloads for itself. */
         int ok;
         str_free(&out);
         ok = osr_apply_theme(argc == 3 ? argv[2] : "");

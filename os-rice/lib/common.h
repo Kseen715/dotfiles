@@ -1,31 +1,11 @@
-/* lib/common.h -- the shared kit behind the harness core, on either system.
+/* lib/common.h -- the shared kit behind the core, one header on both systems:
+ * Str buffers, the environment read the way sh reads it, printf's %b, the log
+ * line shape, small file and path helpers, and running other programs.
+ * lib/common.c has a POSIX and a Win32 body only where a kernel answers.
  *
- * There is one binary per host (build/osr, build/osr.exe), built by nob.c from
- * osr.c plus one translation unit per subsystem, and this is the kit those
- * units are written against. It is deliberately the SAME header on both:
- * lib/common.c carries a POSIX body and a Win32 body for the handful of
- * questions only a kernel can answer, and everything else in it is one piece
- * of C89 that both cores compile. That is what lets osr.c, lib/modules.c and
- * every module be one file rather than two. These are the pieces more than
- * one unit needs:
- *
- *   Str          a grow-on-append byte buffer, so a command can compose its
- *                whole output and write it once
- *   expand_b     printf's `%b` conversion: the palette variables hold their
- *                escapes as literal text ('\033[0;36m')
- *   env_*        getenv with sh's "unset and empty are the same" reading,
- *                which is how `${VAR:-}` and `[ -z "$VAR" ]` behave
- *   log_line     every log line's shape:
- *                printf '%b%-8s%b%s\n' <color> <tag> <reset> <message>
- *   palette      the `[ -t 1 ] && [ -z "$NO_COLOR" ]` decision, plus the six
- *                escape strings it hands out
- *   sh_quote     values handed back to a shell to eval
- *   osr_*f       the same five log lines taking a printf format, which is how
- *                a module and the package layer say things
- *
- * These helpers reproduce a few of sh's behaviours on purpose -- word
- * splitting, `printf %b`, the way a missing value reads as empty -- because
- * the formats and manifests they parse were written against sh's rules.
+ * Some helpers reproduce sh on purpose (word splitting, `printf %b`, a missing
+ * value reading as empty): the formats and manifests they parse were written
+ * against sh's rules.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -37,7 +17,7 @@
 #include <string.h>
 
 /* ---------------------------------------------------------------------
- * Str -- a grow-on-append byte buffer
+ * Str -- a grow-on-append byte buffer, always NUL-terminated once used
  * ------------------------------------------------------------------ */
 typedef struct {
     char *p;
@@ -45,43 +25,45 @@ typedef struct {
     size_t cap;
 } Str;
 
+/* osr_die_oom -- print "out of memory" and exit 1: the one answer to a
+ * failed allocation. */
 void osr_die_oom(void);
+/* str_init -- an empty Str, with nothing allocated yet. */
 void str_init(Str *s);
+/* str_add -- append n bytes; dies on out of memory. */
 void str_add(Str *s, const char *b, size_t n);
+/* str_addz -- append a NUL-terminated string. */
 void str_addz(Str *s, const char *z);
+/* str_addc -- append one byte. */
 void str_addc(Str *s, char c);
+/* str_addl -- append n in decimal. */
 void str_addl(Str *s, long n);
-/* str_setz -- reset and append every argument, NULL-terminated:
+/* str_setz -- reset, then append every argument up to a required NULL:
  *   str_setz(&path, home, "/.config/", name, (const char *)NULL);
- * The whole tree composes paths and command words this way, one value per
- * statement. The NULL is required; a missing one walks off the argument list.
- */
+ * A missing NULL walks off the argument list. */
 void str_setz(Str *s, const char *first, ...);
-/* str_addzz -- the same, without the reset. */
+/* str_addzz -- str_setz without the reset. */
 void str_addzz(Str *s, const char *first, ...);
 /* str_addlines -- append each string of a NULL-terminated array: the form for
  * text longer than the 509 bytes C89 promises a single literal. */
 void str_addlines(Str *s, const char *const lines[]);
 /* str_reset -- empty the buffer, keeping the allocation. */
 void str_reset(Str *s);
+/* str_free -- release the buffer; s is left empty and reusable. */
 void str_free(Str *s);
-/* str_initv / str_freev -- init or free several buffers at once,
- * NULL-terminated: str_initv(&src, &dst, (Str *)NULL); */
+/* str_initv -- str_init each buffer up to a NULL:
+ * str_initv(&src, &dst, (Str *)NULL). */
 void str_initv(Str *first, ...);
+/* str_freev -- str_free each buffer up to a NULL. */
 void str_freev(Str *first, ...);
 /* str_text -- the bytes, never NULL (an untouched Str reads as ""). */
 const char *str_text(const Str *s);
 /* str_trim_trailing -- drop trailing bytes equal to c, as `$(...)` drops
  * trailing newlines. */
 void str_trim_trailing(Str *s, char c);
-/* str_add_squeezed -- append `len` bytes with every run of whitespace collapsed
- * to one space and the ends trimmed.
- *
- * This is a display rule, not a parsing one, and it exists for one field: the
- * CPU model. Intel pads its brand string inside the name -- "Intel(R) Core(TM)
- * i7-8550U  CPU @ 1.80GHz" reaches userspace with the runs intact, and lscpu
- * and /proc/cpuinfo both hand it over verbatim -- so trimming only the ends
- * leaves a ragged gap in the middle of every line the name appears on. */
+/* str_add_squeezed -- append len bytes with every whitespace run collapsed to
+ * one space and the ends trimmed. For the CPU model: Intel pads its brand
+ * string inside the name ("i7-8550U  CPU"), and lscpu passes it on as is. */
 void str_add_squeezed(Str *s, const char *p, size_t len);
 
 /* out_flush -- write everything composed so far in one go, then flush. */
@@ -90,28 +72,29 @@ void out_flush(Str *s);
 void err_flush(Str *s);
 
 /* sh_quote -- append 'value' with sh single-quote escaping, so any byte
- * survives an eval; sh_assign adds NAME= in front and a newline after. */
+ * survives an eval. */
 void sh_quote(Str *out, const char *value);
+/* sh_assign -- append NAME='value' and a newline, for a shell to eval. */
 void sh_assign(Str *out, const char *name, const char *value);
 
 /* ---------------------------------------------------------------------
  * printf %b
  * ------------------------------------------------------------------ */
 
-/* expand_b -- append s to out with printf's `%b` conversion applied:
- * backslash escapes are interpreted, `\c` stops output (and swallows the
- * rest of that printf, its trailing newline included). Returns 1 when a
- * `\c` was hit, so callers can drop what the shell would have dropped.
- */
+/* expand_b -- append s with printf's `%b` applied: backslash escapes are
+ * interpreted (octal is `\0ddd`; an unknown escape stays literal, as in dash
+ * and bash). Returns 1 when a `\c` stopped output: the caller drops the rest
+ * of that printf, its newline included, as the shell would. */
 int expand_b(Str *out, const char *s);
 
 /* ---------------------------------------------------------------------
  * environment, terminal, palette
  * ------------------------------------------------------------------ */
 
-/* env_str -- getenv, with sh's "unset and empty are the same thing"
- * reading (`${VAR:-}` / `[ -z "$VAR" ]`). */
+/* env_str -- getenv, with sh's "unset and empty are the same" reading
+ * (`${VAR:-}`): dflt for either. */
 const char *env_str(const char *name, const char *dflt);
+/* env_is_set -- is the variable set and non-empty? */
 int env_is_set(const char *name);
 /* env_long -- numeric env var; anything sh's `[ x -gt 0 ]` could not use
  * (empty, non-numeric, trailing junk) reads as dflt. */
@@ -121,32 +104,26 @@ long env_long(const char *name, long dflt);
  * it: the LITERAL text '\033[0;31m', still to be run through expand_b. */
 const char *color(const char *name);
 
+/* fd_is_open -- is this descriptor open? */
 int fd_is_open(int fd);
-/* query_fd -- which descriptor answers "is stdout a terminal?". Normally
- * fd 1; a helper called inside a `$(...)` has a capture pipe there, so a
- * caller can dup the shell's real stdout to fd 3, which wins when open. */
+/* query_fd -- which descriptor answers "is stdout a terminal?": fd 3 when
+ * open (a caller inside `$(...)` dups the shell's real stdout there), else
+ * fd 1. Always 1 on Windows, where no shell wraps the core. */
 int query_fd(void);
 
-/* osr_color_mode -- how, if at all, this descriptor can be colored.
- *
- * Three answers rather than two, because "can it take color" and
- * "can it take an ESCAPE SEQUENCE" are not the same question off POSIX. ANSI
- * is `[ -t 1 ] && [ -z "$NO_COLOR" ]` and everything the palette assumes;
- * CLASSIC is a Windows console old enough to interpret no escape at all,
- * where color exists but only through the console API (lib/common.c's
- * osr_paint_tagged); NONE is a pipe, a file, or NO_COLOR.
- *
- * A POSIX build never returns CLASSIC. Callers that only want "should there
- * be color" can compare against OSR_COLOR_NONE and ignore the distinction. */
 #define OSR_COLOR_NONE    0
 #define OSR_COLOR_ANSI    1
 #define OSR_COLOR_CLASSIC 2
+/* osr_color_mode -- how fd can be colored: OSR_COLOR_ANSI (escapes),
+ * OSR_COLOR_CLASSIC (an old Windows console: color only through the console
+ * API) or OSR_COLOR_NONE (a pipe, a file, NO_COLOR). POSIX never returns
+ * CLASSIC; a caller asking "any color?" compares against NONE. */
 int osr_color_mode(int fd);
 
-/* osr_paint_tagged -- log_line's shape printed through whatever this terminal
- * actually supports: the ANSI composition on POSIX and on a modern console,
- * the console API on an old one. prefix may be NULL. Used by the log lines
- * themselves; a caller composing its own text wants log_line. */
+/* osr_paint_tagged -- log_line's shape printed to stream through whatever the
+ * terminal supports: composed ANSI, or the console API on an old Windows
+ * console. prefix may be NULL. A caller composing its own text wants
+ * log_line. */
 void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
                       const char *prefix, const char *msg);
 
@@ -186,19 +163,21 @@ void tag_pad(Str *out, size_t tag_len);
 /* log_line -- printf '%b%-8s%b%s\n' "$color" "$tag" "$OSR_NC" "$msg",
  * appended to out. color_env names the palette variable ("OSR_CYAN"), tag
  * is the bracketed label ("[INFO]"), prefix is the runner's "[03/12] "
- * step counter or NULL. The message is a plain `%s`: no expansion, ever -
- * log text is data.
- */
+ * step counter or NULL. The message is a plain `%s`: log text is data. */
 void log_line(Str *out, const char *color_env, const char *tag,
               const char *prefix, const char *msg);
-/* osr_info / osr_warn / osr_error_line -- one whole log line, printed now.
- * osr_error_line does NOT exit; osr_die is the fatal form. */
+/* osr_info -- an [INFO] line on stdout, printed now. */
 void osr_info(const char *msg);
+/* osr_warn -- a [WARN] line on stderr, printed now. */
 void osr_warn(const char *msg);
-
-/* osr_debug_line -- the same, gated on $OSR_DEBUG. */
+/* osr_debug_line -- a [DEBUG] line on stderr, only when $OSR_DEBUG is set: a
+ * theme apply skips dozens of steps by design, and printing each one would
+ * bury the lines that say what changed. */
 void osr_debug_line(const char *msg);
+/* osr_success_line -- a [DONE] line on stdout, printed now. */
 void osr_success_line(const char *msg);
+/* osr_error_line -- an [ERROR] line on stderr. Does not exit: osr_die is the
+ * fatal form. */
 void osr_error_line(const char *msg);
 
 /* OSR_LOG_MSG_MAX -- how much of one formatted log line is kept. Log text is
@@ -206,18 +185,18 @@ void osr_error_line(const char *msg);
  * line, a path, or a package name. */
 #define OSR_LOG_MSG_MAX 2048
 
-/* The same five lines taking a printf format. This is the form a module and
- * the package layer use (lib/module.h documents them as the module's saying
- * verbs); the plain-string forms above are what the commands themselves use
- * when they already hold a finished string.
- *
- * osr_die prints and exits 1: the one fatal path.
- * The formatted text is passed on as data: a log message is never itself
- * used as a format string. */
+/* osr_infof -- osr_info with a printf format, cut at OSR_LOG_MSG_MAX. Here
+ * and in the four below, the formatted text is never itself used as a
+ * format. */
 void osr_infof(const char *fmt, ...);
+/* osr_debugf -- osr_debug_line with a printf format. */
 void osr_debugf(const char *fmt, ...);
+/* osr_warnf -- osr_warn with a printf format. */
 void osr_warnf(const char *fmt, ...);
+/* osr_successf -- osr_success_line with a printf format. */
 void osr_successf(const char *fmt, ...);
+/* osr_die -- osr_error_line with a printf format, then exit 1: the one fatal
+ * path. */
 void osr_die(const char *fmt, ...);
 
 /* osr_stepf -- osr_infof carrying the runner's "[03/12] " step counter.
@@ -230,43 +209,45 @@ void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...);
  * ------------------------------------------------------------------ */
 
 /* slurp -- a whole file as a malloc'd NUL-terminated buffer (*len excludes
- * the NUL), NULL when it cannot be read. */
+ * the NUL), NULL when it cannot be read. The caller frees it. */
 char *slurp(const char *path, size_t *len);
+/* file_exists -- `[ -f path ]`: a regular file, or a symlink to one. */
 int file_exists(const char *path);
+/* dir_exists -- `[ -d path ]`. */
 int dir_exists(const char *path);
-/* osr_on_termux -- is this process running inside Termux? Termux is Debian
- * shaped (apt-get, dpkg) but it is not a Linux distribution: it is an Android
- * app, running as that app's unprivileged uid with its tree under $PREFIX.
- * Two facts follow from it and nothing else in the tree can derive them --
- * the package manager is `pkg` with its own names (lib/pkgmap/termux.map),
- * and there is no root and no sudo, so "as root" is just "as us"
- * ($PREFIX is owned by the app uid). Always 0 on Windows. */
+/* file_is_exec -- path exists and its owner may execute it; on Windows,
+ * that it exists. */
+int file_is_exec(const char *path);
+/* osr_on_termux -- is this process running inside Termux? Debian-shaped
+ * (apt, dpkg) but an Android app: its own package names under `pkg`
+ * (lib/pkgmap/termux.map), and no root or sudo, so "as root" is "as us".
+ * Probed once; 0 on Windows. */
 int osr_on_termux(void);
-/* osr_path_taken -- `[ -e path ]`: is anything at all at this path? Not the
- * same question as file_exists -- a dangling symlink is not openable but IS
- * already spoken for, and a seed-once layer must not overwrite one. */
+/* osr_path_taken -- is anything at all at this path, a dangling symlink
+ * included? Unlike file_exists: a seed-once layer must not overwrite a
+ * deliberate link. */
 int osr_path_taken(const char *path);
 /* osr_absolute_dir -- an existing directory's canonical absolute path, the
  * `cd -- "$dir" && pwd` that turns a relative pick into something storable.
  * 0 when it cannot be resolved, and the caller keeps what it had. */
 int osr_absolute_dir(const char *dir, char *out, unsigned long out_sz);
-/* next_line -- iterate a buffer line by line. A final line without a
- * newline is still a line, to sed, to grep, and here. */
+/* Line -- one line of a buffer, as next_line hands it out. */
 typedef struct {
     const char *start;
     size_t len; /* without the newline */
     int had_newline;
 } Line;
+/* next_line -- the line of buf at *pos into out, advancing *pos past it; 0
+ * at the end. A final line without a newline is still a line, as to sed. */
 int next_line(const char *buf, size_t buf_len, size_t *pos, Line *out);
-/* osr_read_trim -- a file's contents with surrounding whitespace removed, 1
- * when it was readable. Every sysfs value this tree reads is short and
- * newline-terminated, which is the whole reason this is not just slurp.
- *
- * osr_read_long / osr_read_ulong -- the same, then strtol/strtoul over the
- * WHOLE string. An attribute that exists but holds junk reads as absent, in
- * both: acting on a half-parsed wattage is worse than acting on none. */
+/* osr_read_trim -- a file's contents with surrounding whitespace removed,
+ * appended to out; 1 when it was readable. For short sysfs values. */
 int osr_read_trim(Str *out, const char *path);
+/* osr_read_long -- osr_read_trim, then strtol over the WHOLE string; 0 when
+ * the file is missing or holds anything else: acting on a half-parsed value
+ * is worse than acting on none. */
 int osr_read_long(const char *path, long *out);
+/* osr_read_ulong -- osr_read_long with strtoul. */
 int osr_read_ulong(const char *path, unsigned long *out);
 
 /* is_space -- POSIX [[:space:]] in the C locale. */
@@ -281,40 +262,41 @@ int ends_with(const char *s, const char *suffix);
  * and the helpers below refuse rather than truncate when a path exceeds it. */
 #define OSR_PATH_MAX 1024
 
-/* Bounded path composition. Each returns 0 and leaves the buffer EMPTY when
- * the result would not fit, because a truncated path is a command that acts
- * on the wrong file -- never a shortened path that still looks usable.
- *
- * osr_path_join writes '/' as the separator on both systems: every Windows
- * API this tree calls accepts it, and one separator keeps a path comparable
- * no matter which half of the tree composed it. */
+/* osr_copy_bounded -- copy src into dst. Like the two below, 0 and an EMPTY
+ * dst when it does not fit: a truncated path acts on the wrong file. */
 int osr_copy_bounded(char *dst, unsigned long dst_sz, const char *src);
+/* osr_append_bounded -- append suffix to dst; 0 and an empty dst when it does
+ * not fit. */
 int osr_append_bounded(char *dst, unsigned long dst_sz, const char *suffix);
+/* osr_path_join -- a, '/', b into out, with no second separator when a ends
+ * in one; 0 and an empty out when it does not fit. '/' on both systems: every
+ * Windows API this tree calls takes it. */
 int osr_path_join(char *out, unsigned long out_sz, const char *a,
                   const char *b);
 /* osr_dirname -- the directory holding path, "." when it has none. Both
- * separators are honoured: argv[0] on Windows carries whichever was typed. */
+ * separators count: argv[0] on Windows carries whichever was typed. Unlike
+ * the helpers above, cut short to fit out. */
 void osr_dirname(const char *path, char *out, unsigned long out_sz);
 /* osr_basename -- the last component, as a pointer into path itself. */
 const char *osr_basename(const char *path);
 
-/* osr_home -- the home directory of the account being riced: $OSR_HOME first
- * (a sudo'd or elevated run is not running as that account), else $HOME or
- * %USERPROFILE%. osr_expand_home rewrites a leading "~" with it, and leaves a
- * path that has none alone. */
+/* osr_home -- the riced account's home: $OSR_HOME first (a sudo'd or
+ * elevated run is not that account), else $HOME or %USERPROFILE%. */
 const char *osr_home(void);
+/* osr_expand_home -- path into out with a leading "~" replaced by osr_home();
+ * a path without one is copied as is. */
 void osr_expand_home(const char *path, char *out, unsigned long out_sz);
 
-/* osr_mkdir_parents -- `mkdir -p`, without the fork. */
+/* osr_mkdir_parents -- `mkdir -p`, without the fork; 0 when the last
+ * component could not be made. A bare drive letter ("C:") is skipped. */
 int osr_mkdir_parents(const char *dir);
-/* osr_copy_file -- copy src over dst, creating dst's parent tree first.
- * Overwrites unconditionally: this is a dotfiles rice, and the repository is
- * the source of truth. A caller that must not clobber an edit wants
- * osr_seed_file (lib/module.h) instead. */
+/* osr_copy_file -- copy src over dst, creating dst's parent tree first; 1 on
+ * success. Overwrites unconditionally: a caller that must not clobber an
+ * edit wants osr_seed_file (lib/module.h). */
 int osr_copy_file(const char *src, const char *dst);
 /* base_of -- `basename "$p"`: the last component, trailing slashes ignored. */
 void base_of(Str *out, const char *path);
-/* osr_files_equal -- `cmp -s a b`. */
+/* osr_files_equal -- `cmp -s a b`: both readable and byte for byte equal. */
 int osr_files_equal(const char *a, const char *b);
 
 /* ---------------------------------------------------------------------
@@ -325,7 +307,8 @@ int osr_files_equal(const char *a, const char *b);
  * on $PATH? The resolved path is appended to out when out is not NULL. */
 int osr_path_lookup(const char *name, Str *out);
 /* osr_run_quiet -- run argv with stdout and stderr on /dev/null, returning its
- * exit status, for a probe whose output is noise. */
+ * exit status (127 when it could not run), for a probe whose output is
+ * noise. */
 int osr_run_quiet(char *const argv[]);
 
 #ifndef _WIN32
@@ -342,55 +325,37 @@ int osr_wait(pid_t pid);
  * the process, the filesystem, the terminal
  * ------------------------------------------------------------------ */
 
-/* osr_setenv / osr_unsetenv -- this process's environment, which is what
- * every child it spawns inherits. That inheritance is the point: the runner
- * detects the facts once and every module sees them. There is no setenv() in
- * the Microsoft C runtime, so this is not a macro over one. */
+/* osr_setenv -- set name=value in this process's environment, which every
+ * child inherits: the runner detects the facts once and every module sees
+ * them. */
 void osr_setenv(const char *name, const char *value);
+/* osr_unsetenv -- remove name from this process's environment. */
 void osr_unsetenv(const char *name);
 
+/* osr_pid -- this process's id. */
 long osr_pid(void);
 
-/* osr_tmpdir -- where a scratch file goes: $TMPDIR, then %TEMP%/%TMP% where
- * those exist. Honoured on both systems, so a test that points TMPDIR at a
- * sandbox is obeyed wherever it runs. */
+/* osr_tmpdir -- where a scratch file goes: $TMPDIR, else /tmp, or on Windows
+ * %TEMP%, %TMP%, then ".". $TMPDIR is honoured on both, so a test's sandbox
+ * is obeyed wherever it runs. */
 const char *osr_tmpdir(void);
 
-/* osr_scratch_fd -- text laid down in a private scratch file, handed back as a
- * descriptor already rewound to its first byte, or -1 when that could not be
- * done. tag names the file (`osr-<tag>-<pid>` under osr_tmpdir).
- *
- * It exists because a caller cannot simply pipe the text to the child instead:
- * nothing reads the pipe until the child is running, so a payload larger than
- * one pipe buffer wedges the writer against a child it has not spawned yet.
- * The file is dropped from the filesystem the moment it is open: unlink(2) on
- * POSIX, the CRT's delete-on-close on Windows. The name is gone either way;
- * the descriptor is the only handle left, and closing it is what reclaims the
- * bytes.
- *
- * Here because the descriptor is one of the questions only a kernel answers,
- * and this file is where those live. */
+/* osr_scratch_fd -- len bytes of text in a private scratch file
+ * (`osr-<tag>-<pid>` under osr_tmpdir), as a descriptor rewound to the start,
+ * or -1. The name is gone once the file is open; osr_scratch_close frees it.
+ * For feeding a child more than a pipe holds: a pipe written to before the
+ * child runs would wedge the writer. */
 int osr_scratch_fd(const char *tag, const char *text, size_t len);
 
-/* osr_scratch_close -- give back what osr_scratch_fd handed out. Its own name
- * rather than close(): the caller is not allowed a <unistd.h> either, and on
- * Windows this is the close that finally unlinks the file. */
+/* osr_scratch_close -- close what osr_scratch_fd handed out (on Windows, the
+ * close deletes the file). A negative fd is ignored. */
 void osr_scratch_close(int fd);
 
-/* osr_list_dir -- the listing behind every "what is available" answer: rices,
- * themes, modules.
- *
- * With `marker`, the SUBDIRECTORIES of dir containing a file of that name --
- * which is what makes "a theme is a directory carrying a theme.list" a
- * definition rather than a convention. With `strip_suffix`, the FILES whose
- * name ends with it, that suffix removed. With NEITHER, every entry. A name
- * beginning with a dot is never listed, in any of the three, just as a shell
- * glob's `*` skips one.
- *
- * Names are sorted and appended one per line, for next_line to walk. Sorted
- * because a person reads this and a listing whose order changes between two
- * machines is one they cannot diff. Not glob(): the Windows C runtime has
- * none. */
+/* osr_list_dir -- the names in dir, sorted, appended one per line. With
+ * marker: the subdirectories holding a file of that name (a theme is a
+ * directory with a theme.list). With strip_suffix: the files ending in it,
+ * suffix removed. With neither: every entry. Dot names are never listed, and
+ * a missing dir lists nothing. */
 void osr_list_dir(Str *out, const char *dir, const char *marker,
                   const char *strip_suffix);
 
@@ -398,12 +363,10 @@ void osr_list_dir(Str *out, const char *dir, const char *marker,
  * A picker has to print a prompt AND read an answer. */
 int osr_interactive(void);
 
-/* osr_tty_open -- the controlling terminal, past any redirection, or NULL.
- * A picker must not read from stdin or print to stdout: either may be a pipe
- * carrying the value being asked for. Returns the read half and, through
- * out_stream (which may be NULL), the write half -- two streams because
- * Windows names them separately (CONIN$/CONOUT$) where POSIX has the one
- * read-write /dev/tty. Closing them is the caller's. */
+/* osr_tty_open -- the controlling terminal past any redirection, or NULL: a
+ * picker's stdin or stdout may be a pipe carrying the answer. Returns the
+ * read half, and the write half through out_stream (may be NULL). On POSIX
+ * both are one FILE, so the caller closes it once. */
 FILE *osr_tty_open(FILE **out_stream);
 
 #endif /* OSR_COMMON_H */

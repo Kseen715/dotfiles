@@ -29,90 +29,83 @@
 #include "common.h"
 
 /* --- seeded layers (00-env, 99-local) ------------------------------------- */
-/* osr_seed_once -- copy src to dst only when dst is absent. After seeding, dst
- * is the machine's and os-rice never rewrites it. */
+/* osr_seed_once -- copy src to dst as the riced user only when nothing is at
+ * dst (a dangling symlink counts as something). After that dst is the
+ * machine's and os-rice never rewrites it. */
 int osr_seed_once(const char *src, const char *dst);
-/* osr_seed_empty -- create dst empty when absent (99-local). */
+/* osr_seed_empty -- create dst empty when nothing is there (99-local). */
 int osr_seed_empty(const char *dst);
 
 /* --- owned blocks inside a file os-rice does not own ---------------------- */
-/* osr_compose_block -- what the file should look like with the os-rice block
- * for `name` holding `body`: everything outside the markers verbatim, the
- * region between them replaced, appended when there is no region yet. This is
- * the whole of osr_ensure_block except the writing, and
- * `osr user compose-block` is this function with the body on stdin. */
+/* osr_compose_block -- append to out what path should hold with the os-rice
+ * block `name` holding body: everything outside the markers verbatim, the
+ * region between them replaced, appended when there is none yet. This is
+ * osr_ensure_block without the write (`osr user compose-block`). */
 void osr_compose_block(Str *out, const char *path, const char *name,
                        const char *body);
-/* osr_ensure_block -- the same, written back as the riced user. */
+/* osr_ensure_block -- osr_compose_block written back to path as the riced
+ * user, creating its directory. Returns 1 on success. */
 int osr_ensure_block(const char *path, const char *name, const char *body);
 
-/* The three blocks os-rice owns, each a loader that sources a drop-in dir in
- * lexical order (§5), except the zshenv one, which has to be .zshenv and not
- * an rc.d layer: see osr_install_zsh_zshenv in lib/config.c. */
+/* osr_install_zsh_loader -- own the block in zshrc that sources every *.zsh
+ * in rc_dir in lexical order (§5). */
 int osr_install_zsh_loader(const char *rc_dir, const char *zshrc);
+/* osr_install_zsh_zshenv -- own the block in zshenv that sets
+ * skip_global_compinit=1: only .zshenv runs before Debian's global compinit.
+ */
 int osr_install_zsh_zshenv(const char *zshenv);
+/* osr_install_xprofile_loader -- own the block in xprofile that sources
+ * every *.sh in dir in lexical order (§5). */
 int osr_install_xprofile_loader(const char *dir, const char *xprofile);
 
 /* --- composed configs (no include mechanism) ------------------------------ */
-/* osr_compose_json_config -- the dotfiles base with the rice's keys merged
- * over it. Falls back to the base alone when there is no fragment or no
- * python3: a missing merge tool is a cosmetic loss, not a failed rice (§9). */
+/* osr_compose_json_config -- install at dst the dotfiles base with the rice
+ * fragment's top-level keys merged over it (python3). No fragment or no
+ * python3 installs the base alone (§9). Dies when base is missing or the
+ * merge fails. */
 int osr_compose_json_config(const char *base, const char *frag,
                             const char *dst);
-/* osr_compose_starship_config -- the base body (its default palette table,
- * which must stay last in the file, stripped) followed by the rice's. */
+/* osr_compose_starship_config -- install at dst the base up to its default
+ * palette table (which must stay last in the file) followed by the rice's
+ * frag. Dies when either is missing. */
 int osr_compose_starship_config(const char *base, const char *frag,
                                 const char *dst);
 
 /* --- configs adapted to the installed app (§9: degrade, never break) ------ */
-/* osr_install_foot_palette -- foot 1.26 renamed the palette sections; the
- * palettes are written with the new names and downgraded for an older foot,
- * which would otherwise refuse to start. */
+/* osr_install_foot_palette -- install the palette src at dst, its
+ * [colors-dark]/[colors-light] sections renamed [colors]/[colors2] unless
+ * the installed foot is 1.26+: an older foot refuses to start on them. */
 int osr_install_foot_palette(const char *src, const char *dst);
-/* osr_install_alacritty_config -- Alacritty 0.14 moved `import` into
- * [general]; the section is dropped for 0.13, which would ignore the whole
- * file and lose the palette with it. */
+/* osr_install_alacritty_config -- install src at dst, its [general] header
+ * dropped for Alacritty 0.13 (0.14 moved `import` into it, and 0.13 would
+ * ignore the whole file). Below 0.13 it warns that the file is ignored. */
 int osr_install_alacritty_config(const char *src, const char *dst);
 
 /* --- whole directories ---------------------------------------------------- */
-/* osr_apply_config -- themes/<theme>/config/<name> into ~/.config/<name>, for
- * the theme.list `config:` directive. */
+/* osr_apply_config -- copy themes/<theme>/config/<name> into
+ * ~/.config/<name>, for the theme.list `config:` directive. A theme without
+ * it is warned about and returns 1. */
 int osr_apply_config(const char *name);
 
 /* --- Mozilla profiles ---------------------------------------------------- */
-/* osr_mozilla_profiles -- every profile directory under root (~/.mozilla/
- * firefox), one per line: profiles.ini when there is one, else the *.default*
- * glob so a profile made before that file still gets the layer. */
+/* osr_mozilla_profiles -- append every profile directory under root
+ * (~/.mozilla/firefox) to out, one per line: from profiles.ini when there is
+ * one, else the *.default* and *.dev-edition* directories. */
 void osr_mozilla_profiles(Str *out, const char *root);
-/* osr_install_mozilla_layer -- user.js and/or chrome/userChrome.css into every
- * profile. Either path may be NULL or "". A profile-less app warns rather than
- * guessing a name the app would ignore. */
+/* osr_install_mozilla_layer -- user.js and/or chrome/userChrome.css into
+ * every profile. Either path may be NULL or "". A profile-less app warns
+ * rather than guessing a name the app would ignore. Returns 1. */
 int osr_install_mozilla_layer(const char *root, const char *user_js,
                               const char *user_chrome);
 
-/* --- .desktop launcher switches ------------------------------------------
- *
- * osr_desktop_add_flags -- add command-line switches to every installed
- * launcher matching pattern ("*chromium*.desktop"), by writing a patched copy
- * into ~/.local/share/applications, which XDG ranks above the system one: the
- * vendor's file is never touched and a package update cannot fight it (SS5).
- *
- * The switches go straight after the binary in each Exec= line, before the %U
- * field code. The copy is REBUILT from the vendor's file every run, never from
- * itself, so a switch dropped from `flags` is gone on the next run instead of
- * surviving in the copy that used to be its own input. What every OTHER module
- * asked for is kept: each caller's list is recorded under its own
- * `X-OSR-Flags-<id>` key in the copy and merged back in id order, so two
- * modules stamping the same browser keep both sets whichever runs last, and a
- * run that changes nothing rewrites nothing.
- *
- * `id` names the caller (the module, normally) and is the identity the copy
- * remembers a list by; two callers must not share one.
- *
- * Returns how many launchers matched -- 0 means the app is not installed (or
- * ships no entry), which is the caller's cue to say the switches went nowhere.
- * Reads OSR_DESKTOP_DIRS for the system directories to scan. */
+/* --- .desktop launcher switches ------------------------------------------ */
 #ifndef _WIN32
+/* osr_desktop_add_flags -- add the switches flags to every launcher in
+ * $OSR_DESKTOP_DIRS matching pattern ("*chromium*.desktop"), through a copy in
+ * ~/.local/share/applications, which XDG ranks above the vendor's (§5). The
+ * copy is rebuilt from the vendor file each run and keeps every caller's
+ * switches under its own id (the module; two callers must not share one).
+ * Returns how many launchers matched: 0 means the app is not installed. */
 int osr_desktop_add_flags(const char *id, const char *pattern,
                           const char *flags);
 #endif
@@ -129,27 +122,29 @@ int osr_desktop_add_flags(const char *id, const char *pattern,
  * command over them.
  */
 
-/* osr_is_image -- a file whose extension says it is an image. Filtered by
- * extension on purpose: a theme's `wallpapers/README.txt` must never resolve
- * to a wallpaper, because painting a text file is worse than painting none. */
+/* osr_is_image -- 1 for an existing file whose extension says image
+ * (case-sensitive: .jpg .jpeg .png .webp .bmp .gif and the uppercase .JPG
+ * .JPEG .PNG .WEBP). By extension, so a theme's wallpapers/README.txt is
+ * never painted. */
 int osr_is_image(const char *path);
 
-/* osr_theme_wallpapers -- every image a theme ships, one per line, in glob
- * order. The first is its default; the rest are what the picker scrolls. */
+/* osr_theme_wallpapers -- append every image in theme_dir/wallpapers to out,
+ * one per line, sorted. The first is the default; the picker scrolls the rest.
+ */
 void osr_theme_wallpapers(Str *out, const char *theme_dir);
 
-/* osr_theme_wallpaper -- the wallpaper the current theme should use, "" when
- * it ships none. A recorded per-theme choice wins over the theme default,
- * which is what makes a picked wallpaper survive switching away and back. */
+/* osr_theme_wallpaper -- out set to the wallpaper the current theme should
+ * use, "" when it ships none. A recorded per-theme choice that still exists
+ * wins over the theme default, so a pick survives switching away and back. */
 void osr_theme_wallpaper(Str *out);
 
-/* osr_install_wallpaper -- install the current theme's wallpaper and yield
- * where it landed ("" when there is none). */
+/* osr_install_wallpaper -- install the current theme's wallpaper; out set to
+ * where it landed, "" when there is none. */
 void osr_install_wallpaper(Str *out);
 
-/* osr_install_wallpaper_file -- copy one image into ~/Pictures/Wallpapers and
- * yield the installed path. That copy, not the path inside the checkout, is
- * what the configs point at, so the wallpaper survives moving the repo. */
+/* osr_install_wallpaper_file -- copy src into ~/Pictures/Wallpapers (unless
+ * an identical copy is there); out set to the installed path. The configs
+ * point at that copy, so the wallpaper survives moving the repo. */
 void osr_install_wallpaper_file(Str *out, const char *src);
 
 /* osr_install_wallpaper_layer -- install a config layer carrying the
@@ -162,24 +157,24 @@ int osr_install_wallpaper_layer(const char *src, const char *dst);
  * paint and that is not a failure (§9). */
 void osr_wallpaper_set_live(const char *img);
 
-/* osr_wallpaper_record -- the one place the applied wallpaper is written
- * down: ~/.config/osr/wallpaper for non-shell consumers, and the state file
- * keyed by theme so a per-theme choice survives a switch. */
+/* osr_wallpaper_record -- write the applied wallpaper down, the one place
+ * that does: ~/.config/osr/wallpaper for non-shell consumers, and the
+ * `wallpaper` key of the state file. */
 void osr_wallpaper_record(const char *img);
 
-/* osr_apply_wallpaper -- install + record + paint, the whole theme-apply
- * step. Degrades to record-only when headless. */
+/* osr_apply_wallpaper -- install, record and paint the theme's wallpaper,
+ * the whole theme-apply step; record-only when headless. Returns 1. */
 int osr_apply_wallpaper(void);
 
-/* osr_wallpaper_library -- every image the user can choose between: the
- * theme's own first, then ~/Pictures/Wallpapers (which accretes across
- * themes), deduplicated by basename. */
+/* osr_wallpaper_library -- append every image the user can choose between to
+ * out, one per line: the theme's own first, then ~/Pictures/Wallpapers,
+ * deduplicated by basename. */
 void osr_wallpaper_library(Str *out);
 
-/* osr_choose_wallpaper -- make `path` the current theme's wallpaper: record
- * the choice, install a copy into the library, paint it. Yields the installed
- * path; the setter's own logging goes to stderr, because this function's
- * stdout IS its answer. */
+/* osr_choose_wallpaper -- make path the current theme's wallpaper: record the
+ * choice, install a copy into the library, paint it. out set to the installed
+ * path; logging goes to stderr, because stdout is the answer. Dies when path
+ * is not an image. */
 void osr_choose_wallpaper(Str *out, const char *path);
 
 #endif /* OSR_CONFIG_H */

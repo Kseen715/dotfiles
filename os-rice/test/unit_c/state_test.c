@@ -17,22 +17,17 @@
  * That is why the read side is the vendored parser (thirdparty/yaml.h) while
  * the write side is plain always-double-quoted text.
  *
- * THE LEGACY FILE. Before this, state was a flat `key=value` file at
- * ~/.config/osr/state. A machine that has one still reads it, and the first
- * write migrates: state.yaml appears, the flat file goes. One source of
- * truth, or the next apply reads a stale one.
+ * THE LEGACY FILE. A machine riced before the YAML has a flat `key=value` file
+ * at ~/.config/osr/state. It is still read, and the first write migrates:
+ * state.yaml appears, the flat file goes. One source of truth, or the next
+ * apply reads a stale one.
  *
- * ON THE DOT IN A KEY
- *
- * `wallpaper.nord` is a real key -- lib/config.c composes one per theme. The
- * shell tier looked it up with `sed`, where `.` is a BASIC REGULAR EXPRESSION
- * matching any character, so `wallpaperXnord` would have matched it. The
+ * `wallpaper.nord` is a real key (lib/config.c composes one per theme), and a
+ * regular-expression lookup would match `wallpaperXnord` with it. The
  * scenario below pins that the lookup is literal.
  *
  * Hermetic: $OSR_HOME is inside the sandbox, and the escalated write goes
- * through the sandbox's sudo stub.
- *
- * Replaces test/unit/state_c_parity.sh. See test/harness.h.
+ * through the sandbox's sudo stub. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -68,24 +63,27 @@ static void seed_legacy(const char *contents) {
     osr_sb_reset(&sb);
 }
 
-/* get -- `osr state get <key>`, and what it printed. */
+/* get_is -- `osr state get <key>` printed exactly expected. */
 static void get_is(const char *key, const char *expected, const char *label) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "state", "get", key, (const char *)NULL);
     osr_assert_out_is(&sb, expected, label);
 }
 
+/* set -- `osr state set <key> <value>`; its exit status. */
 static int set(const char *key, const char *value) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "state", "set", key, value, (const char *)NULL);
 }
 
+/* installed_is -- `osr state installed` printed exactly expected. */
 static void installed_is(const char *expected, const char *label) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "state", "installed", (const char *)NULL);
     osr_assert_out_is(&sb, expected, label);
 }
 
+/* installed_add -- `osr state installed add <name>`. */
 static void installed_add(const char *name) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "state", "installed", "add", name, (const char *)NULL);
@@ -104,6 +102,7 @@ static void file_is(const char *expected, const char *label) {
 }
 
 int main(void) {
+    /* Over 40 lines: the scenarios, in the order a reader follows them. */
     osr_sb_init(&sb);
 
     /* ================================================================
@@ -122,13 +121,11 @@ int main(void) {
     seed("theme: nord\ntheme: gruvbox\ntheme: xin\n");
     get_is("theme", "xin\n", "get: the last assignment of a repeated key wins");
 
-    /* A wallpaper path is the value most likely to contain something that
-     * used to be a delimiter, back when the file was `key=value`. */
+    /* A wallpaper path is the value most likely to hold an '=', the
+     * delimiter of the in-memory `key=value` lines. */
     seed("wallpaper: \"/img/a=b=c.png\"\ntheme: nord\n");
-    get_is(
-        "wallpaper", "/img/a=b=c.png\n",
-        "get: a value containing = is just a value -- the old flat file split "
-        "on the first one, and wallpaper paths are where that showed");
+    get_is("wallpaper", "/img/a=b=c.png\n",
+           "get: a value containing = is just a value");
 
     /* Comments, blank lines and unquoted scalars are all things a hand edit
      * leaves, and none of them is what this program writes. */
@@ -284,7 +281,7 @@ int main(void) {
      * `osr install` usually runs with sudo somewhere in the chain, and a state
      * file written as root in the user's home is one they cannot rewrite
      * afterwards -- so the next `osr apply theme` they run as themselves
-     * fails on a file os-rice created (SS8).
+     * fails on a file os-rice created (§8).
      * ================================================================ */
     seed(NULL);
     set("theme", "nord");
@@ -293,7 +290,7 @@ int main(void) {
         "sudo -u tester mkdir -p ROOT/home/.config/osr\n"
         "sudo -u tester tee ROOT/home/.config/osr/state.yaml\n",
         "both the mkdir and the write run as the target user, so everything "
-        "under their home stays theirs (SS8)");
+        "under their home stays theirs");
     file_is(HEAD "theme: \"nord\"\n",
             "and the file the escalated write produced is the composed one");
 
@@ -347,7 +344,7 @@ int main(void) {
         "added after it is not mistaken for a module");
     get_is("rice", "xin\n", "and that key is still read as a key");
 
-    /* Same escalation as the state file: same file, in fact (SS8). */
+    /* Same escalation as the state file: same file, in fact (§8). */
     seed(NULL);
     installed_add("btop");
     osr_assert_log_is(
@@ -399,6 +396,28 @@ int main(void) {
              "  - btop\n",
         "legacy: a module write migrates the same way, missing final newline "
         "and all");
+
+    /* ================================================================
+     * 8. A write that does not reach the disk
+     *
+     * With no $OSR_USER the write is the plain one, here into a file that
+     * fails at the flush the way a full disk does.
+     * ================================================================ */
+    if (access("/dev/full", W_OK) == 0) {
+        seed_legacy("rice=i3\ntheme=nord\n");
+        osr_sb_mkdir(&sb, "home/.config/osr");
+        if (symlink("/dev/full", osr_sb_at(&sb, STATE)) != 0)
+            h_die("symlink /dev/full");
+        osr_sb_env(&sb, "OSR_USER", "");
+        osr_sb_reset(&sb);
+        osr_assert_rc(osr_sb_run_core(&sb, "state", "set", "theme", "xin",
+                                      (const char *)NULL),
+                      1, "set: a write that fails at the flush is a failure");
+        osr_assert_file(&sb, LEGACY, "theme=nord",
+                        "set: and the flat file is kept, since the YAML that "
+                        "replaces it never got written");
+        osr_sb_env(&sb, "OSR_USER", "tester");
+    }
 
     osr_sb_free(&sb);
     return osr_finish();

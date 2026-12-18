@@ -7,7 +7,6 @@
  * differently and changes that spelling between versions:
  *
  *   btop     btop-x86_64-unknown-linux-musl.tar.gz   (uname arch)
- *   gh       gh_1.2.3_linux_amd64.tar.gz             (dpkg arch, no `v`)
  *   lsd      lsd-v1.2.3-x86_64-...tar.gz             (tag repeated, `v`
  *                                                    and all)
  *   fzf      fzf-1.2.3-linux_amd64.tar.gz            (no `v`, underscore arch)
@@ -16,21 +15,20 @@
  * so the failure is at least loud. Get the ARCH wrong and it silently installs
  * the binary for another machine. Both are asserted, per builder, by name.
  *
- * IDEMPOTENCY IS SOMETIMES A VERSION, NOT PRESENCE. fzf and chafa are already
- * installed on most boxes at a version too old to be useful -- fzf below 0.66
- * has no --gutter and its up-arrow widget dies the moment it is pressed, and
- * chafa below 1.16 has no --probe and yazi's image preview does nothing. So
- * those two builders compare versions rather than asking `command -v`.
+ * IDEMPOTENCY IS A VERSION, NOT PRESENCE. A release builder compares what is
+ * installed with the newest release: equal skips, older upgrades. fzf and
+ * chafa also have a floor the modules check before calling them -- fzf below
+ * 0.66 has no --gutter and its up-arrow widget dies the moment it is pressed,
+ * and chafa below 1.16 has no --probe and yazi's image preview does nothing.
+ *
+ * A VENDOR APT REPO is added with its key scoped by signed-by=, and then the
+ * package is an ordinary apt package that system upgrades keep current.
  *
  * Hermetic: curl serves canned release JSON and writes a payload where the
  * fetch asked for one; tar and unzip PLANT the binaries the builder is about
  * to look for, inside the sandbox only -- a builder that unpacks into a real
  * prefix (zig into /usr/local/zig-<v>) must not have that prefix created here.
  * Everything that mutates the system logs and does nothing.
- *
- * Replaces test/unit/build_c_parity.sh, chafa_provider.sh, fzf_provider.sh,
- * yazi_provider.sh, ueberzug_module.sh and amneziavpn_source.sh. See
- * test/harness.h.
  */
 #include "../harness.c"
 
@@ -101,8 +99,11 @@ int main(void) {
             "  case \"$_a\" in https://*) _url=$_a ;; esac\n"
             "  _prev=$_a\n"
             "done\n"
+            "[ -n \"$OFFLINE\" ] && [ -z \"$_dest\" ] && exit 22\n"
             "case \"$_url\" in\n"
-            "  *api.github.com*/releases/latest) _json='{\"tag_name\": \"v1.2.3\"}' ;;\n"
+            "  *apt.llvm.org/stonking/*) exit 22 ;;\n"
+            "  *api.github.com*/releases/latest)\n"
+            "    _json=\"{\\\"tag_name\\\": \\\"${TAG:-v1.2.3}\\\"}\" ;;\n"
             "  *api.github.com*) _json='[{\"name\": \"v1.2.3\"}]' ;;\n"
             /* Both asset namings upstream has used -- zig-<arch>-linux on
              * 0.15+, zig-linux-<arch> on 0.14 and older -- newest first, which
@@ -116,9 +117,12 @@ int main(void) {
             "    \"x86_64-linux\": { \"tarball\": \"https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz\" }\n"
             "  }\n"
             "}' ;;\n"
+            "  *packages.mozilla.org*) _armored=1 ;;\n",
             "  *) _json= ;;\n"
             "esac\n"
-            "if [ -n \"$_dest\" ]; then printf 'payload\\n' >\"$_dest\"\n",
+            "if [ -n \"$_dest\" ] && [ -n \"${_armored:-}\" ]; then\n"
+            "  printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\\n' >\"$_dest\"\n"
+            "elif [ -n \"$_dest\" ]; then printf 'payload\\n' >\"$_dest\"\n",
             "elif [ -n \"$_json\" ]; then printf '%s\\n' \"$_json\"\n"
             "fi\n"
             "exit 0\n",
@@ -217,22 +221,52 @@ int main(void) {
     /* ================================================================
      * 1. The tarball builders -- one asset naming each
      * ================================================================ */
-    plant("gh");
-    build("provide_gh_tarball");
-    ran("gh_1.2.3_linux_amd64.tar.gz",
-        "gh: the asset carries the resolved version with no `v`, and the DPKG "
-        "arch");
-    ran("install -m 0755",
-        "gh: the binary is installed 0755 -- an executable nobody can execute "
-        "is the same as one that is not there");
-    ran("/usr/local/bin/gh",
-        "gh: into /usr/local/bin, which is ours and not the package manager's");
-    ran("sudo install", "gh: and it escalates to put it there");
-
     plant("btop");
     build("provide_btop_tarball");
     ran("btop-x86_64-unknown-linux-musl.tar.gz",
         "btop: the asset arch is uname-style, not dpkg-style");
+    said("installing btop 1.2.3",
+         "btop: and the version being installed is named");
+    ran("install -m 0755",
+        "btop: the binary is installed 0755 -- an executable nobody can "
+        "execute is the same as one that is not there");
+    ran("/usr/local/bin/btop",
+        "btop: into /usr/local/bin, which is ours and not the package "
+        "manager's");
+    ran("sudo install", "btop: and it escalates to put it there");
+
+    /* A rerun is the update path: the installed version decides. */
+    osr_sb_stub_body(&sb, "btop", "printf 'btop version: 1.0.0\\n'\n");
+    plant("btop");
+    build("provide_btop_tarball");
+    said("upgrading btop 1.0.0 -> 1.2.3",
+         "btop: an older install is upgraded, naming both versions");
+    ran("btop-x86_64-unknown-linux-musl.tar.gz", "btop: from the new release");
+
+    osr_sb_stub_body(&sb, "btop", "printf 'btop version: 1.2.3\\n'\n");
+    build("provide_btop_tarball");
+    did_not("btop-x86_64",
+            "btop: the newest release already installed downloads nothing");
+    said("btop 1.2.3 is already installed", "btop: and says so");
+
+    osr_sb_stub_body(&sb, "btop", "printf 'btop version: 1.10.0\\n'\n");
+    build("provide_btop_tarball");
+    did_not("btop-x86_64", "btop: a build newer than the release is never "
+                           "downgraded");
+    said("btop 1.10.0 is newer than the release 1.2.3 - keeping it",
+         "btop: and says so");
+
+    osr_sb_env(&sb, "OFFLINE", "1");
+    osr_sb_stub_body(&sb, "btop", "printf 'btop version: 1.0.0\\n'\n");
+    osr_assert_true(build("provide_btop_tarball") == 0,
+                    "btop: with the release lookup down, an installed btop is "
+                    "kept rather than failing the run");
+    said("keeping btop 1.0.0", "btop: and the warning names what was kept");
+    osr_sb_rm(&sb, "bin/btop");
+    osr_assert_true(build("provide_btop_tarball") != 0,
+                    "btop: with nothing installed and no release resolved, the "
+                    "builder stops");
+    osr_sb_env(&sb, "OFFLINE", "");
 
     plant("lsd");
     build("provide_lsd_tarball");
@@ -278,9 +312,13 @@ int main(void) {
         "present -- below 0.66 there is no --gutter, and the up-arrow history "
         "widget dies the moment it is pressed");
 
-    osr_sb_stub_body(&sb, "fzf", "printf '0.74.3 (abc)\\n'\n");
+    said("upgrading fzf 0.30.0 -> 1.2.3",
+         "fzf: and the replacement names both versions");
+
+    osr_sb_stub_body(&sb, "fzf", "printf '1.2.3 (abc)\\n'\n");
     build("provide_fzf");
-    did_not("curl", "fzf: a new enough fzf is left alone (SS2)");
+    did_not("fzf-1.2.3-linux",
+            "fzf: an fzf at the newest release is left alone");
     said("already", "fzf: and the version comparison is reported");
     osr_sb_rm(&sb, "bin/fzf");
 
@@ -309,6 +347,94 @@ int main(void) {
         "rather than giving up -- upstream may well ship it");
     osr_sb_env(&sb, "OSR_ARCH", "x86_64");
     osr_sb_env(&sb, "OSR_ARCH_DEB", "amd64");
+
+    /* ================================================================
+     * 4b. Vendor apt repositories
+     *
+     * The vendor's repo turns the app into an apt package, so the system's
+     * own upgrades keep it current. Its key is scoped to that repo alone.
+     * ================================================================ */
+    osr_sb_mkdir(&sb, "etc/apt/sources.list.d");
+    osr_sb_env(&sb, "OSR_APT_DIR", osr_sb_at(&sb, "etc/apt"));
+    {
+        char *list;
+
+        build("provide_gh_apt");
+        ran("https://cli.github.com/packages/githubcli-archive-keyring.gpg",
+            "gh: GitHub's own signing key is fetched");
+        ran("ROOT/etc/apt/keyrings/githubcli.gpg",
+            "gh: into a keyring file of its own, named for a binary key");
+        list = osr_sb_slurp(&sb, "etc/apt/sources.list.d/githubcli.list");
+        osr_assert_true(
+            strstr(list, "deb [signed-by=") != NULL
+                && strstr(list,
+                          "githubcli.gpg] https://cli.github.com/packages "
+                          "stable main\n")
+                       != NULL,
+            "gh: the list trusts that key for this repo only");
+        free(list);
+        ran("apt-get install -y -q gh",
+            "gh: and gh is then an apt package that upgrades with the system");
+
+        osr_sb_write(&sb, "etc/apt/sources.list.d/githubcli.list",
+                     "deb https://cli.github.com/packages stable main\n", 0644);
+        build("provide_gh_apt");
+        list = osr_sb_slurp(&sb, "etc/apt/sources.list.d/githubcli.list");
+        osr_assert_true(strstr(list, "signed-by") == NULL,
+                        "gh: a list that already names the repo is left "
+                        "alone: a second signed-by for one repo is fatal to "
+                        "apt 3.0");
+        free(list);
+
+        /* mkdir is a logging stub here: the directory is the fixture's. */
+        osr_sb_mkdir(&sb, "etc/apt/preferences.d");
+        build("provide_firefox_mozilla");
+        ran("mkdir -p ROOT/etc/apt/preferences.d",
+            "firefox: the pin directory is made first");
+        ran("ROOT/etc/apt/keyrings/mozilla.asc",
+            "firefox: Mozilla's armored key is kept as .asc, though its URL "
+            "says .gpg");
+        list = osr_sb_slurp(&sb, "etc/apt/preferences.d/mozilla");
+        osr_assert_true(strstr(list, "Pin: origin packages.mozilla.org\n"
+                                     "Pin-Priority: 1000\n")
+                            != NULL,
+                        "firefox: Mozilla's repo outranks the snap stub");
+        free(list);
+        ran("apt-get install -y -q firefox",
+            "firefox: installed from it, upgraded by apt from then on");
+
+        build("provide_fastfetch_ppa");
+        list = osr_sb_slurp(&sb, "etc/apt/sources.list.d/fastfetch.list");
+        osr_assert_true(
+            strstr(list, "fastfetch/ubuntu noble main") != NULL,
+            "fastfetch: Ubuntu takes the maintainer's PPA for its own release");
+        free(list);
+        ran("apt-get install -y -q fastfetch",
+            "fastfetch: installed from it by apt");
+
+        build("provide_clang_format");
+        list = osr_sb_slurp(&sb, "etc/apt/sources.list.d/apt.llvm.org.list");
+        osr_assert_true(
+            strstr(list, "https://apt.llvm.org/noble/ "
+                         "llvm-toolchain-noble-23 main")
+                != NULL,
+            "clang-format: apt.llvm.org's suite for this release and major");
+        free(list);
+        ran("apt-get install -y -q clang-format-23",
+            "clang-format: the versioned package is installed");
+        ran("ln -sf /usr/bin/clang-format-23 /usr/local/bin/clang-format",
+            "clang-format: and put on PATH under its plain name");
+
+        osr_sb_env(&sb, "OSR_CODENAME", "stonking");
+        osr_assert_true(build("provide_clang_format") == 0,
+                        "clang-format: a release apt.llvm.org does not carry "
+                        "is a warning, not a failure: the older one works");
+        said("found no llvm-toolchain-stonking-23 on apt.llvm.org",
+             "clang-format: naming the suite it looked for");
+        did_not("apt-get", "clang-format: and nothing is installed");
+        osr_sb_env(&sb, "OSR_CODENAME", "noble");
+    }
+    osr_sb_env(&sb, "OSR_APT_DIR", "");
 
     /* ================================================================
      * 5. yazi -- a .zip holding TWO binaries, with a cargo fallback
@@ -385,6 +511,9 @@ int main(void) {
     plant_paths("chafa-1.2.3/configure");
     build("provide_chafa");
     ran("chafa-1.2.3.tar.xz", "chafa: a source tarball, not a binary release");
+    ran("/releases/download/v1.2.3/chafa-1.2.3.tar.xz",
+        "chafa: the URL keeps the tag as the release spells it, v and all, "
+        "while the asset name drops the v");
     ran("configure --prefix=/usr/local",
         "chafa: configured into /usr/local, which is ours");
     ran("PKG_CONFIG_PATH=",
@@ -392,14 +521,12 @@ int main(void) {
     ran("make -j4", "chafa: built with the parallelism the caller asked for");
     ran("sudo make", "chafa: and installed as root");
 
-    osr_sb_stub_body(&sb, "chafa", "printf 'chafa version 1.20.0\\n'\n");
+    osr_sb_stub_body(&sb, "chafa", "printf 'chafa version 1.2.3\\n'\n");
     plant_paths("chafa-1.2.3/configure");
     build("provide_chafa");
-    did_not(
-        "configure",
-        "chafa: a new enough chafa is left alone -- like fzf, this one's "
-        "idempotency is a version, because below 1.16 there is no --probe and "
-        "yazi's image preview silently does nothing");
+    did_not("configure",
+            "chafa: a chafa at the newest release is left alone -- like fzf, "
+            "this one's idempotency is a version, and a rebuild is minutes");
     said("already", "chafa: and the comparison is reported");
     osr_sb_rm(&sb, "bin/chafa");
     plant_paths("");
@@ -451,52 +578,14 @@ int main(void) {
     did_not("git clone", "wezterm: and nothing is cloned first");
 
     /* ================================================================
-     * 9. The version floors, one release either side
+     * 9. The chafa floor, one release either side
      *
-     * fzf and chafa are the two builders whose idempotency is a version, and
-     * a floor that is off by one release is the worst kind of wrong: the box
-     * looks correct, and the feature that needed the newer version fails
-     * silently at the moment somebody uses it.
+     * modules/yazi.c checks the floor before it calls the builder (the fzf
+     * floor is the same check in modules/zsh.c, see zsh_test), and a floor
+     * that is off by one release is the worst kind of wrong: the box looks
+     * correct, and the feature that needed the newer version fails silently
+     * at the moment somebody uses it.
      * ================================================================ */
-    {
-        static const struct {
-            const char *ver;
-            int build_it;
-            const char *why;
-        } fzf_cases[] = {
-            { "0.29.0 (abc)", 1, "0.29 (Ubuntu 22.04) is replaced" },
-            { "0.60 (devel)", 1,
-              "0.60 (Debian 13 / Ubuntu 25.04) is replaced" },
-            { "0.65.2 (abc)", 1,
-              "0.65.2 -- ONE release under the floor -- is replaced" },
-            { "0.66.0 (abc)", 0, "0.66.0, the exact minimum, is accepted" },
-            { "0.74.3 (abc)", 0, "0.74.3 (Arch/Void/Alpine) is accepted" },
-            { "1.0.0 (abc)", 0,
-              "1.0.0 is accepted: a major bump beats the minor floor" }
-        };
-        size_t i;
-        for (i = 0; i < sizeof(fzf_cases) / sizeof(fzf_cases[0]); i++) {
-            HStr body, label;
-            hs_init(&body);
-            hs_add(&body, "printf '");
-            hs_add(&body, fzf_cases[i].ver);
-            hs_add(&body, "\\n'\n");
-            osr_sb_stub_body(&sb, "fzf", hs_text(&body));
-            hs_free(&body);
-            plant("fzf");
-            build("provide_fzf");
-            hs_init(&label);
-            hs_add(&label, "fzf: ");
-            hs_add(&label, fzf_cases[i].why);
-            if (fzf_cases[i].build_it)
-                ran("curl", hs_text(&label));
-            else
-                did_not("curl", hs_text(&label));
-            hs_free(&label);
-        }
-        osr_sb_rm(&sb, "bin/fzf");
-    }
-
     {
         static const struct {
             const char *ver;
@@ -513,6 +602,10 @@ int main(void) {
               "2.0.0 is accepted: a major bump beats the minor floor" }
         };
         size_t i;
+        /* yazi is current, and an accepted chafa is the latest release, so
+         * only the chafa floor decides. */
+        osr_sb_stub_body(&sb, "yazi", "printf 'Yazi 1.99.0\\n'\n");
+        osr_sb_stub_body(&sb, "ya", "exit 0\n");
         for (i = 0; i < sizeof(chafa_cases) / sizeof(chafa_cases[0]); i++) {
             HStr body, label;
             hs_init(&body);
@@ -520,9 +613,15 @@ int main(void) {
             hs_add(&body, chafa_cases[i].ver);
             hs_add(&body, "\\n'\n");
             osr_sb_stub_body(&sb, "chafa", hs_text(&body));
+            hs_reset(&body);
+            hs_add(&body, "v");
+            hs_add(&body, strrchr(chafa_cases[i].ver, ' ') + 1);
+            osr_sb_env(&sb, "TAG",
+                       chafa_cases[i].build_it ? "v1.99.0" : hs_text(&body));
             hs_free(&body);
-            plant_paths("chafa-1.2.3/configure");
-            build("provide_chafa");
+            plant_paths("chafa-1.99.0/configure");
+            osr_sb_reset(&sb);
+            osr_sb_run_core(&sb, "module", "run", "yazi", (const char *)NULL);
             hs_init(&label);
             hs_add(&label, "chafa: ");
             hs_add(&label, chafa_cases[i].why);
@@ -533,6 +632,7 @@ int main(void) {
             hs_free(&label);
         }
         osr_sb_rm(&sb, "bin/chafa");
+        osr_sb_env(&sb, "TAG", "");
         plant_paths("");
     }
 
@@ -614,7 +714,8 @@ int main(void) {
 
         /* yazi and a new-enough chafa are already installed, so the module
          * reaches the adapter decision instead of stopping in a build. */
-        osr_sb_stub_body(&sb, "yazi", "exit 0\n");
+        /* yazi itself is current. */
+        osr_sb_stub_body(&sb, "yazi", "printf 'Yazi 1.2.3\\n'\n");
         osr_sb_stub_body(&sb, "ya", "exit 0\n");
         osr_sb_stub_body(&sb, "chafa", "printf 'Chafa version 1.20.0\\n'\n");
         for (i = 0; i < sizeof(sessions) / sizeof(sessions[0]); i++) {

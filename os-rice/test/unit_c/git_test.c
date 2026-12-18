@@ -2,7 +2,7 @@
  *
  * Three verbs: keep a clone in sync with a remote, put an oh-my-zsh plugin
  * where oh-my-zsh looks for it, and install oh-my-zsh itself. All three are
- * rerun on every `osr install`, so SS2 is the whole design: a second run must
+ * rerun on every `osr install`, so §2 is the whole design: a second run must
  * pull rather than re-clone, and a third must do nothing visible at all.
  *
  * Hermetic: $PATH is a directory of stubs. git answers off marker files under
@@ -18,10 +18,7 @@
  * a stub, which logs again. So `sudo -u tester git ...` followed by `git ...`
  * is one invocation seen twice: that it escalated, and what it escalated to.
  * Both halves matter, because running git as root in a user's home is how a
- * checkout ends up with files the user cannot write (SS8).
- *
- * Replaces test/unit/git_c_parity.sh and omz_install.sh, which drove
- * lib/git.sh. See test/harness.h for why the expectations are stated here.
+ * checkout ends up with files the user cannot write (§8). See test/harness.h.
  */
 #include "../harness.c"
 
@@ -73,6 +70,7 @@ static int repo(const char *url, const char *flag) {
 }
 
 int main(void) {
+    /* Over 40 lines: the scenarios, in the order a reader follows them. */
     osr_sb_init(&sb);
 
     /* git answers from marker files, so a scenario states the repository's
@@ -161,7 +159,7 @@ int main(void) {
     repo(URL, "--depth 1");
     osr_assert_log_is(
         &sb,
-        "sudo chown -R tester:tester ROOT/home/demo\n"
+        "sudo chown -R tester: ROOT/home/demo\n"
         "sudo -u tester git -C ROOT/home/demo remote get-url origin\n"
         "git -C ROOT/home/demo remote get-url origin\n"
         "sudo -u tester git -C ROOT/home/demo diff --quiet\n"
@@ -170,7 +168,7 @@ int main(void) {
         "git -C ROOT/home/demo diff --cached --quiet\n"
         "sudo -u tester git -C ROOT/home/demo pull --ff-only\n"
         "git -C ROOT/home/demo pull --ff-only\n",
-        "an existing clone of the same remote is pulled, never re-cloned (SS2)");
+        "an existing clone of the same remote is pulled, never re-cloned");
     osr_refute_log(
         &sb, "git clone",
         "a rerun does not throw away a working checkout to fetch it again");
@@ -179,8 +177,9 @@ int main(void) {
      * by the user, and every git command after it would fail on ownership
      * rather than on anything to do with the repository. */
     osr_assert_log(
-        &sb, "sudo chown -R tester:tester ROOT/home/demo",
-        "the checkout is handed to the user before anything is asked of it (SS8)");
+        &sb, "sudo chown -R tester: ROOT/home/demo",
+        "the checkout is handed to the user and their login group, whatever "
+        "its name, before anything is asked of it");
 
     /* --ff-only, never a merge: a rebase or a merge commit in a directory the
      * user did not ask to be a working copy is a mess os-rice cannot resolve.
@@ -209,7 +208,7 @@ int main(void) {
      * 3. A dirty tree is reset before the pull
      *
      * --ff-only fails on a dirty tree, so the choice is between resetting and
-     * failing every rerun. These are os-rice-owned checkouts (SS5), not the
+     * failing every rerun. These are os-rice-owned checkouts (§5), not the
      * user's work, so resetting is the right answer -- but it says so.
      * ================================================================ */
     fresh();
@@ -219,7 +218,7 @@ int main(void) {
     repo(URL, NULL);
     osr_assert_log_is(
         &sb,
-        "sudo chown -R tester:tester ROOT/home/demo\n"
+        "sudo chown -R tester: ROOT/home/demo\n"
         "sudo -u tester git -C ROOT/home/demo remote get-url origin\n"
         "git -C ROOT/home/demo remote get-url origin\n"
         "sudo -u tester git -C ROOT/home/demo diff --quiet\n"
@@ -255,7 +254,7 @@ int main(void) {
     repo(URL, "--depth 1");
     osr_assert_log_is(
         &sb,
-        "sudo chown -R tester:tester ROOT/home/demo\n"
+        "sudo chown -R tester: ROOT/home/demo\n"
         "sudo -u tester git -C ROOT/home/demo remote get-url origin\n"
         "git -C ROOT/home/demo remote get-url origin\n"
         "sudo -u tester git clone --depth 1 " URL " ROOT/home/demo\n"
@@ -314,9 +313,8 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "plugin", "zsh-autosuggestions", URL,
                     (const char *)NULL);
-    osr_refute_log(
-        &sb, "git clone",
-        "an existing plugin is updated in place, not re-cloned (SS2)");
+    osr_refute_log(&sb, "git clone",
+                   "an existing plugin is updated in place, not re-cloned");
 
     /* ================================================================
      * 7. oh-my-zsh itself
@@ -324,8 +322,8 @@ int main(void) {
      * The probe is the FILE, not the directory, and that distinction is the
      * whole reason this has a test. On any box where the distro packages
      * oh-my-zsh system-wide (Armbian ships /etc/oh-my-zsh and exports $ZSH at
-     * it), ~/.oh-my-zsh exists as an empty shell -- install_zsh_plugin above
-     * creates custom/plugins/ inside it. A directory probe would call that
+     * it), ~/.oh-my-zsh exists as an empty shell -- osr_zsh_plugin creates
+     * custom/plugins/ inside it. A directory probe would call that
      * "installed", leaving `source $ZSH/oh-my-zsh.sh` pointing at nothing and
      * every plugin silently unloaded, up-arrow history included.
      * ================================================================ */
@@ -333,7 +331,7 @@ int main(void) {
     osr_sb_write(&sb, "home/.oh-my-zsh/oh-my-zsh.sh", "core\n", 0644);
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "omz", (const char *)NULL);
-    osr_assert_log_empty(&sb, "a real oh-my-zsh is left alone entirely (SS2)");
+    osr_assert_log_empty(&sb, "a real oh-my-zsh is left alone entirely");
     osr_assert_out(&sb, "oh-my-zsh already installed - skipping",
                    "the skip says what it recognised");
 
@@ -377,7 +375,7 @@ int main(void) {
      * a second one recognises it and stops. */
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "git", "omz", (const char *)NULL);
-    osr_assert_log_empty(&sb, "the repair is a no-op the second time (SS2)");
+    osr_assert_log_empty(&sb, "the repair is a no-op the second time");
 
     /* Nothing there at all: upstream's own installer, PATCHED.
      *
@@ -409,6 +407,15 @@ int main(void) {
         &sb, "chsh -s",
         "no `chsh -s` survives in the patched installer (--skip-chsh on the "
         "command line is the flag, not a call)");
+
+    /* Offline, the installer never arrives: that is a failure, not an
+     * empty script run successfully. */
+    fresh();
+    osr_sb_stub(&sb, "curl", 6);
+    osr_sb_reset(&sb);
+    osr_assert_true(osr_sb_run_core(&sb, "git", "omz", (const char *)NULL) != 0,
+                    "a failed installer download fails the install");
+    osr_refute_log(&sb, "sh -s", "and runs nothing");
 
     osr_sb_free(&sb);
     return osr_finish();

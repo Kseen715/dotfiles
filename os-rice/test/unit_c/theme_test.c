@@ -1,7 +1,7 @@
 /* test/unit_c/theme_test.c -- reading a theme: the manifest parser, the
  * palette, and the substitution script built from it.
  *
- * SS6b: a theme IS its palette. One `theme.list` per theme, in the same
+ * §6b: a theme IS its palette. One `theme.list` per theme, in the same
  * newline `key: value` shape as a rice.list -- deliberately not TOML, because
  * a `while read` loop is the whole parser and a parser is a dependency.
  *
@@ -24,12 +24,14 @@
  * Hermetic: $OSR_ROOT points at a fixture tree for the hostile scenarios, and
  * at the real one for the scenarios that say the shipped themes are real.
  *
- * Replaces test/unit/theme_c_parity.sh. See test/harness.h.
+ * See test/harness.h.
  */
 #include "../harness.c"
 
 static OsrSandbox sb;
 
+/* use_tree -- point $OSR_ROOT at the sandbox's rel, or at the real tree when
+ * rel is NULL. */
 static void use_tree(const char *rel) {
     if (rel == NULL) {
         osr_sb_env(&sb, "OSR_ROOT", hs_text(&sb.osr_root));
@@ -44,23 +46,25 @@ static void use_tree(const char *rel) {
     }
 }
 
+/* theme_cmd -- `osr theme <a> <b> <c>`, trailing NULLs ending the list. */
 static void theme_cmd(const char *a, const char *b, const char *c) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "theme", a, b, c, (const char *)NULL);
 }
 
+/* out_is -- assert the last command's stdout is exactly expected. */
 static void out_is(const char *expected, const char *label) {
     osr_assert_out_is(&sb, expected, label);
 }
 
-/* colour -- `osr theme color <theme> <role>`. */
+/* colour_is -- assert `osr theme color <theme> <role>` prints expected. */
 static void colour_is(const char *theme, const char *role, const char *expected,
                       const char *label) {
     theme_cmd("color", theme, role);
     out_is(expected, label);
 }
 
-/* meta -- `osr theme meta <theme> <key>`. */
+/* meta_is -- assert `osr theme meta <theme> <key>` prints expected. */
 static void meta_is(const char *theme, const char *key, const char *expected,
                     const char *label) {
     theme_cmd("meta", theme, key);
@@ -68,6 +72,7 @@ static void meta_is(const char *theme, const char *key, const char *expected,
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another over a shared sandbox. */
     osr_sb_init(&sb);
 
     /* ================================================================

@@ -2,59 +2,34 @@
  * search indexing, superfetch and Windows Update's start type, plus the
  * Explorer/taskbar/snap registry settings and the `sudo` switch.
  *
- * The settings differ only in a key, a value name and a value, or only in a
- * service name, so all of it is the two tables below: a list of
- * (setting, value) pairs read top to bottom.
+ * The policy is two tables at the bottom, (setting, value) rows read top to
+ * bottom, each with its rationale (what the service costs, what breaks if it
+ * is off). The mechanism sits above them and knows nothing of what a good
+ * tweak is. It calls the Win32 API directly (RegCreateKeyEx,
+ * OpenSCManager/ChangeServiceConfig), never powershell.exe: a compiled core
+ * that spawns PowerShell to set a DWORD would carry the dependency it exists
+ * to remove, and its execution policy besides.
  *
- * THE MECHANISM IS HERE TOO, below the tables. Nothing outside this module
- * calls it: "write this registry DWORD, set this service's start type, purge
- * this path" is not a verb lib/module.h offers, it is what this module does.
- * The split that matters is within the file: nothing below knows what a
- * good tweak is, and nothing above knows how a registry write works.
- *
- * Each row keeps its rationale in a comment. That reasoning (what the
- * service costs, what breaks if it is off) is worth more than the code.
- *
- * THE VERBS GO THROUGH THE WIN32 API DIRECTLY (RegCreateKeyEx,
- * OpenSCManager/ChangeServiceConfig), never by shelling out to
- * powershell.exe: a compiled core that spawns a PowerShell to set a DWORD
- * would carry the whole PowerShell dependency it exists to remove, and would
- * depend on that shell's execution policy besides.
- *
- * Two deliberate choices, both explained where they happen: a missing
- * registry KEY is created rather than failing (a machine that never had
+ * A missing registry KEY is created (a machine that never had
  * TaskbarDeveloperSettings or the Sudo key must still get them), and a
- * service this machine does not have is reported and skipped rather than
- * counted as a failure (stopping fax on a machine with no fax service is
- * noise).
+ * service this machine does not have is reported and skipped, not counted as
+ * a failure.
  *
- * NOT win11-: that name would overclaim.
- * Every service row here exists on Windows 7 or 10, as do HideFileExt/Hidden/
- * DontPrettyPath (XP-era), DisallowShaking (7) and SnapAssist (10). Only the
- * four snap-layout rows, TaskbarEndTask and sudo are genuinely 11-only, and
- * ShowCortanaButton is the opposite case -- a 10 setting that 11 no longer
- * reads. Each row is marked below.
+ * Not win11-: every service row exists on Windows 7 or 10, as do
+ * HideFileExt/Hidden/DontPrettyPath (XP-era), DisallowShaking (7) and
+ * SnapAssist (10). Only the four snap-layout rows, TaskbarEndTask and sudo
+ * are 11-only, and ShowCortanaButton is a 10 setting 11 no longer reads. Rows
+ * apply unconditionally rather than on a detected version: a DWORD a build
+ * does not read changes nothing, while a wrong version guess would skip a
+ * setting silently.
  *
- * Rows are applied unconditionally rather than gated on a detected version,
- * which is safe in exactly one direction and worth being explicit about:
- * writing an Explorer DWORD this build does not read, or creating the Sudo key
- * on a build with no sudo, changes nothing and is undone by the same row on a
- * machine that does read it. The reverse -- guessing a version wrong and
- * skipping a setting the machine wanted -- fails silently, so it is not done.
+ * The win- prefix marks an OS-level pass over a Windows machine (no package,
+ * no font, no config, no theme layer), not a standalone app module; see
+ * modules/WINDOWS.md.
  *
- * The win- prefix, not a modules/windows/ folder, is what marks this group
- * apart from modules/fastfetch.c and its siblings: every module is one file in
- * modules/, and the OS a module runs on is a question its #ifdefs answer, not
- * its directory. What the prefix says is that these are not standalone app
- * modules -- no package, no font, no config, no theme layer -- they are one
- * OS-level pass over a Windows machine, and they only make sense as a group.
- * See modules/WINDOWS.md.
- *
- * The parsing half (osr_wintweak_split_key, the two needs_admin predicates)
- * and both tables are pure and build everywhere, so the policy can be
- * asserted on any host without touching a registry --
- * test/unit_c/wintweak_test.c does exactly that, and it is the only part of
- * this module that CAN be tested: every other line changes the machine it
+ * The parsing half (osr_wintweak_split_key, the needs_admin predicates) and
+ * both tables are pure and build everywhere, so test/unit_c/wintweak_test.c
+ * asserts the policy on any host; everything else changes the machine it
  * runs on.
  *
  * C89.
@@ -93,13 +68,10 @@ typedef enum {
     OSR_WINTWEAK_START_DISABLED
 } osr_wintweak_start;
 
-/* One registry tweak.
- *
- * enabled == 0 keeps a row that is known but not applied. Those are
- * preserved rather than dropped: the decision not to apply one is itself
- * information, and turning it back on is a one-character edit instead of a
- * rediscovery. `note` is what the applied line prints.
- */
+/* One registry tweak. enabled == 0 keeps a row that is known but not
+ * applied: the decision not to apply it is itself information, and turning
+ * it back on is a one-character edit. `note` is what the applied line
+ * prints. */
 typedef struct {
     const char *key;  /* "HKCU:Software\\..." -- see osr_wintweak_split_key */
     const char *name; /* value name, e.g. "HideFileExt" */
@@ -128,7 +100,7 @@ typedef struct {
  * without a separator after the colon) and the long form
  * ("HKEY_CURRENT_USER\..."). Returns 1 and fills *hive and
  * subkey_out on success; 0 (hive NONE, subkey_out empty) for an unknown
- * prefix, a missing subkey, or a subkey too long for the buffer -- a
+ * prefix, a missing subkey, or a subkey too long for the buffer: a
  * truncated registry path must never be written to.
  */
 int osr_wintweak_split_key(const char *spec, osr_wintweak_hive *hive,
@@ -141,19 +113,18 @@ const char *osr_wintweak_hive_name(osr_wintweak_hive hive);
  * "unchanged", the words Set-Service itself uses. */
 const char *osr_wintweak_start_name(osr_wintweak_start start);
 
-/* osr_wintweak_needs_admin_reg / _services -- 1 when applying these rows
- * would need Administrator rights: any enabled HKLM row, or any enabled
- * service row at all (the SCM refuses a config change to a non-admin).
- * Asked BEFORE any work, so the one UAC prompt lands at the top of the run
- * the way `osr install` warms sudo once (lib/elevate.h), and only when a
- * row needs it. Pure functions of the table.
- */
+/* osr_wintweak_needs_admin_reg -- 1 when an enabled row writes HKLM. Asked
+ * before any work, so the one UAC prompt lands at the top of the run, the way
+ * `osr install` warms sudo once (lib/elevate.h), and only when a row needs
+ * it. */
 int osr_wintweak_needs_admin_reg(const osr_wintweak_reg *rows,
                                  unsigned long count);
+/* osr_wintweak_needs_admin_services -- 1 when any row is enabled: the SCM
+ * refuses every config change to a non-admin. */
 int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows,
                                       unsigned long count);
 
-/* --- the three verbs (Windows only; 0 off Windows) ------------------------ */
+/* --- the three verbs (Windows only) --------------------------------------- */
 
 /* osr_wintweak_set_dword -- write `value` as a REG_DWORD at key_spec\name,
  * creating the key first if this machine does not have it. 1 on success.
@@ -176,25 +147,27 @@ int osr_wintweak_set_service_start(const char *service,
 
 /* osr_wintweak_purge_path -- Remove-Item -Recurse -Force -ErrorAction
  * SilentlyContinue: expand %VAR% in `path_spec`, then delete it whole. A
- * path that is not there is success -- these are caches, and the point is
+ * path that is not there is success: these are caches, and the point is
  * only that they are gone.
  */
 int osr_wintweak_purge_path(const char *path_spec);
 
-/* --- applying a whole table ----------------------------------------------- */
+/* --- applying a whole table (Windows only) -------------------------------- */
 
-/* osr_wintweak_apply_reg / _services -- run every enabled row in order,
- * logging one line each. A failing row is warned about and the rest still
- * run: one refused tweak must not abandon the other twenty, the same
- * non-fatal contract as a module in an install run. Returns 1 only when every
- * enabled row succeeded.
- */
+/* osr_wintweak_apply_reg -- write every enabled row in order, one log line
+ * each. A failing row warns and the rest still run, the non-fatal contract of
+ * a module in an install run. 1 only when every enabled row succeeded. */
 int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count);
+/* osr_wintweak_apply_services -- the same for service rows: stop, purge, set
+ * the start type. 1 only when every enabled row succeeded. */
 int osr_wintweak_apply_services(const osr_wintweak_service *rows,
                                 unsigned long count);
 
-/* --- the verbs ---------------------------------------------------------- */
+/* --- parsing ------------------------------------------------------------- */
 
+/* prefix_len -- strlen(prefix) when spec starts with prefix, compared
+ * case-insensitively, and a separator (':', '\\', '/') or the end follows it;
+ * 0 otherwise. */
 static unsigned long prefix_len(const char *spec, const char *prefix) {
     unsigned long i;
     char next;
@@ -213,29 +186,26 @@ static unsigned long prefix_len(const char *spec, const char *prefix) {
 
 int osr_wintweak_split_key(const char *spec, osr_wintweak_hive *hive,
                            char *subkey_out, unsigned long out_sz) {
-    unsigned long n;
+    static const struct {
+        const char *name;
+        osr_wintweak_hive hive;
+    } hives[] = { { "HKEY_CURRENT_USER", OSR_WINTWEAK_HIVE_HKCU },
+                  { "HKEY_LOCAL_MACHINE", OSR_WINTWEAK_HIVE_HKLM },
+                  { "HKCU", OSR_WINTWEAK_HIVE_HKCU },
+                  { "HKLM", OSR_WINTWEAK_HIVE_HKLM } };
+    unsigned long n = 0;
     unsigned long len;
-    osr_wintweak_hive found = OSR_WINTWEAK_HIVE_NONE;
+    size_t i;
 
     if (hive != NULL) *hive = OSR_WINTWEAK_HIVE_NONE;
-    if (out_sz > 0) subkey_out[0] = '\0';
+    if (subkey_out != NULL && out_sz > 0) subkey_out[0] = '\0';
     if (spec == NULL || subkey_out == NULL || out_sz == 0) return 0;
 
-    n = prefix_len(spec, "HKEY_CURRENT_USER");
-    if (n > 0) { found = OSR_WINTWEAK_HIVE_HKCU; }
-    if (found == OSR_WINTWEAK_HIVE_NONE) {
-        n = prefix_len(spec, "HKEY_LOCAL_MACHINE");
-        if (n > 0) found = OSR_WINTWEAK_HIVE_HKLM;
+    for (i = 0; i < sizeof(hives) / sizeof(hives[0]); i++) {
+        n = prefix_len(spec, hives[i].name);
+        if (n > 0) break;
     }
-    if (found == OSR_WINTWEAK_HIVE_NONE) {
-        n = prefix_len(spec, "HKCU");
-        if (n > 0) found = OSR_WINTWEAK_HIVE_HKCU;
-    }
-    if (found == OSR_WINTWEAK_HIVE_NONE) {
-        n = prefix_len(spec, "HKLM");
-        if (n > 0) found = OSR_WINTWEAK_HIVE_HKLM;
-    }
-    if (found == OSR_WINTWEAK_HIVE_NONE) return 0;
+    if (n == 0) return 0;
 
     /* Everything between the hive name and the subkey is separator noise:
      * PowerShell's own provider path is "HKCU:\Foo", the tables write
@@ -249,7 +219,7 @@ int osr_wintweak_split_key(const char *spec, osr_wintweak_hive *hive,
     memcpy(subkey_out, spec, len);
     subkey_out[len] = '\0';
 
-    if (hive != NULL) *hive = found;
+    if (hive != NULL) *hive = hives[i].hive;
     return 1;
 }
 
@@ -303,15 +273,16 @@ int osr_wintweak_needs_admin_services(const osr_wintweak_service *rows,
  * and keeps the recursion provably finite. */
 #define DEPENDENT_DEPTH 3
 
+/* hive_handle -- the predefined HKEY for hive, NULL for NONE. */
 static HKEY hive_handle(osr_wintweak_hive hive) {
     if (hive == OSR_WINTWEAK_HIVE_HKCU) return HKEY_CURRENT_USER;
     if (hive == OSR_WINTWEAK_HIVE_HKLM) return HKEY_LOCAL_MACHINE;
     return NULL;
 }
 
-/* denied_hint -- the one error worth translating for the user: everything
- * else is a number they can look up, but ACCESS_DENIED here always means
- * the same thing (this run is not elevated) and always has the same fix. */
+/* denied_hint -- when err is ACCESS_DENIED, warn that `what` needs
+ * Administrator rights: the one error worth translating, since here it always
+ * means the run is not elevated. Any other error is a number to look up. */
 static void denied_hint(DWORD err, const char *what) {
     if (err == ERROR_ACCESS_DENIED) {
         osr_warnf("%s: access denied -- this needs Administrator rights", what);
@@ -320,6 +291,7 @@ static void denied_hint(DWORD err, const char *what) {
 
 int osr_wintweak_set_dword(const char *key_spec, const char *name,
                            unsigned long value) {
+    /* Over 40 lines: each registry call reports its own failure. */
     osr_wintweak_hive hive;
     char subkey[512];
     HKEY root;
@@ -335,11 +307,10 @@ int osr_wintweak_set_dword(const char *key_spec, const char *name,
     root = hive_handle(hive);
     if (root == NULL) return 0;
 
-    /* RegCreateKeyEx, not RegOpenKeyEx: two of these keys genuinely do not
-     * exist on a stock machine (Explorer\Advanced\TaskbarDeveloperSettings
-     * until the taskbar developer settings page has been opened once, and
-     * the Sudo key on any build older than the feature). Creating the key
-     * is what the setting means. */
+    /* RegCreateKeyEx, not RegOpenKeyEx: a stock machine may lack the key
+     * (TaskbarDeveloperSettings until that settings page was opened once, Sudo
+     * on a build older than the feature), and creating it is what the setting
+     * means. */
     rc = RegCreateKeyExA(root, subkey, 0, NULL, REG_OPTION_NON_VOLATILE,
                          KEY_SET_VALUE, NULL, &key, &disposition);
     if (rc != ERROR_SUCCESS) {
@@ -377,14 +348,15 @@ static SC_HANDLE open_scm(DWORD access) {
     return scm;
 }
 
-/* service_missing -- did this OpenService fail only because the machine has
- * no such service? That is not an error here: the tables carry rows for
- * services (fax, and anything a future Windows edition drops) that plenty
- * of machines simply do not have. */
+/* service_missing -- 1 when an OpenService error only means the machine has
+ * no such service, which is not an error here: the tables carry rows (fax,
+ * anything a later edition drops) that plenty of machines do not have. */
 static int service_missing(DWORD err) {
     return err == ERROR_SERVICE_DOES_NOT_EXIST;
 }
 
+/* wait_for_stopped -- poll svc until it reports STOPPED, for up to
+ * STOP_TIMEOUT_MS. 1 when it stopped, 0 on a timeout or a failed query. */
 static int wait_for_stopped(SC_HANDLE svc) {
     SERVICE_STATUS status;
     DWORD waited = 0;
@@ -400,16 +372,15 @@ static int wait_for_stopped(SC_HANDLE svc) {
 
 static int stop_service_handle(SC_HANDLE scm, const char *service, int depth);
 
-/* stop_dependents -- Stop-Service's -Force, which is only about this: a
- * running service that depends on the one being stopped makes the SCM
- * refuse the stop until it is stopped too. */
+/* stop_dependents -- stop the running services that depend on svc, up to
+ * depth levels down: Stop-Service's -Force, since the SCM refuses to stop a
+ * service whose dependents still run. */
 static void stop_dependents(SC_HANDLE scm, SC_HANDLE svc, const char *service,
                             int depth) {
     ENUM_SERVICE_STATUSA *deps;
-    /* A union rather than a plain byte array: EnumDependentServices writes
-     * an array of structs into the front of this buffer and their name
-     * strings into the tail, so the storage has to be aligned for the
-     * struct, which a char array is not required to be. */
+    /* A union, not a byte array: EnumDependentServices writes structs into
+     * the front and their name strings into the tail, so the storage must be
+     * aligned for the struct. */
     union {
         ENUM_SERVICE_STATUSA aligned;
         BYTE raw[8192];
@@ -430,17 +401,18 @@ static void stop_dependents(SC_HANDLE scm, SC_HANDLE svc, const char *service,
         return;
     }
     if (GetLastError() == ERROR_MORE_DATA) {
-        /* More dependents than the fixed buffer holds. Nothing in the
-         * tables is anywhere near this, and growing the buffer at runtime
-         * to chase it would be a heap allocation for a case that does not
-         * occur; say so rather than silently stopping only some of them. */
+        /* Nothing in the tables comes near the buffer, so no heap chase;
+         * but say so rather than silently stopping only some of them. */
         osr_warnf("services: %s has more dependents than can be listed at once "
                   "-- stopping it may fail",
                   service);
     }
 }
 
+/* stop_service_handle -- osr_wintweak_stop_service on an open SCM, with
+ * depth levels of dependents still to stop. */
 static int stop_service_handle(SC_HANDLE scm, const char *service, int depth) {
+    /* Over 40 lines: each SCM call reports its own failure. */
     SC_HANDLE svc;
     SERVICE_STATUS status;
     DWORD err;
@@ -477,8 +449,7 @@ static int stop_service_handle(SC_HANDLE scm, const char *service, int depth) {
     if (!ControlService(svc, SERVICE_CONTROL_STOP, &status)) {
         err = GetLastError();
         CloseServiceHandle(svc);
-        /* A service that stopped between the query and the control call is
-         * a success, not a race to report. */
+        /* Stopped between the query and the control call: a success. */
         if (err == ERROR_SERVICE_NOT_ACTIVE) return 1;
         osr_warnf("services: cannot stop %s (error %lu)", service,
                   (unsigned long)err);
@@ -509,6 +480,7 @@ int osr_wintweak_stop_service(const char *service) {
 
 int osr_wintweak_set_service_start(const char *service,
                                    osr_wintweak_start start) {
+    /* Over 40 lines: each SCM call reports its own failure. */
     SC_HANDLE scm;
     SC_HANDLE svc;
     DWORD start_type;
@@ -558,67 +530,62 @@ int osr_wintweak_set_service_start(const char *service,
     return ok;
 }
 
-/* remove_tree -- Remove-Item -Recurse -Force. Read-only attributes are
- * cleared as it goes (that is what -Force means for a file), and a path
- * that is already gone is success. */
-static int remove_tree(const char *path) {
+static int remove_entry(const char *path, DWORD attrs);
+
+/* remove_children -- remove_entry for everything inside the directory path.
+ * 1 when every entry went. */
+static int remove_children(const char *path) {
     char pattern[1024];
     char child[1024];
     WIN32_FIND_DATAA find;
     HANDLE h;
-    DWORD attrs;
     int ok = 1;
-
-    attrs = GetFileAttributesA(path);
-    if (attrs == INVALID_FILE_ATTRIBUTES)
-        return 1; /* not there: nothing to do */
-
-    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
-        if (attrs & FILE_ATTRIBUTE_READONLY)
-            SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
-        return DeleteFileA(path) != FALSE;
-    }
 
     if (strlen(path) + 3 >= sizeof(pattern)) return 0;
     strcpy(pattern, path);
     strcat(pattern, "\\*");
 
     h = FindFirstFileA(pattern, &find);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            if (strcmp(find.cFileName, ".") == 0
-                || strcmp(find.cFileName, "..") == 0)
-                continue;
-            if (strlen(path) + 1 + strlen(find.cFileName) >= sizeof(child)) {
-                ok = 0;
-                continue;
-            }
-            strcpy(child, path);
-            strcat(child, "\\");
-            strcat(child, find.cFileName);
-            /* A reparse point is followed by nobody here: deleting the link
-             * is the intent, never the directory it points at. */
-            if ((find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                && !(find.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
-                if (!remove_tree(child)) ok = 0;
-            } else {
-                if (find.dwFileAttributes & FILE_ATTRIBUTE_READONLY) {
-                    SetFileAttributesA(child, FILE_ATTRIBUTE_NORMAL);
-                }
-                if (find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                    if (!RemoveDirectoryA(child)) ok = 0;
-                } else if (!DeleteFileA(child)) {
-                    ok = 0;
-                }
-            }
-        } while (FindNextFileA(h, &find));
-        FindClose(h);
-    }
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    do {
+        if (strcmp(find.cFileName, ".") == 0
+            || strcmp(find.cFileName, "..") == 0)
+            continue;
+        if (strlen(path) + 1 + strlen(find.cFileName) >= sizeof(child)) {
+            ok = 0;
+            continue;
+        }
+        strcpy(child, path);
+        strcat(child, "\\");
+        strcat(child, find.cFileName);
+        if (!remove_entry(child, find.dwFileAttributes)) ok = 0;
+    } while (FindNextFileA(h, &find));
+    FindClose(h);
+    return ok;
+}
+
+/* remove_entry -- delete path, whose attributes are attrs, clearing
+ * read-only first (what -Force means). A directory goes with its contents; a
+ * reparse point goes as the link itself, never the tree it points at. 1 on
+ * success. */
+static int remove_entry(const char *path, DWORD attrs) {
+    int ok = 1;
 
     if (attrs & FILE_ATTRIBUTE_READONLY)
         SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) return DeleteFileA(path) != FALSE;
+    if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) ok = remove_children(path);
     if (!RemoveDirectoryA(path)) ok = 0;
     return ok;
+}
+
+/* remove_tree -- Remove-Item -Recurse -Force on path; a path that is already
+ * gone is success. */
+static int remove_tree(const char *path) {
+    DWORD attrs = GetFileAttributesA(path);
+
+    if (attrs == INVALID_FILE_ATTRIBUTES) return 1;
+    return remove_entry(path, attrs);
 }
 
 int osr_wintweak_purge_path(const char *path_spec) {
@@ -635,10 +602,8 @@ int osr_wintweak_purge_path(const char *path_spec) {
     if (GetFileAttributesA(expanded) == INVALID_FILE_ATTRIBUTES) return 1;
 
     if (!remove_tree(expanded)) {
-        /* Windows keeps handles open on some of these caches while the
-         * service is shutting down, so a partial delete is common and is
-         * not worth failing the whole tweak over. Reporting it and carrying
-         * on is the middle ground between that and silence. */
+        /* Common, and only a warning: Windows keeps handles open on some of
+         * these caches while the service shuts down. */
         osr_warnf("purge: %s could not be fully removed (files still in use?)",
                   expanded);
         return 0;
@@ -675,9 +640,7 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows,
 
         osr_infof("service %s: %s", rows[i].service, rows[i].note);
 
-        /* Stop, then purge, then set the start type. The purge has to
-         * happen after the stop (a running service holds its cache open)
-         * and before the disable is meaningful. */
+        /* Stop before the purge: a running service holds its cache open. */
         if (rows[i].stop && !osr_wintweak_stop_service(rows[i].service)) ok = 0;
         if (rows[i].purge != NULL && !osr_wintweak_purge_path(rows[i].purge))
             ok = 0;
@@ -694,51 +657,6 @@ int osr_wintweak_apply_services(const osr_wintweak_service *rows,
         }
     }
     return all_ok;
-}
-
-#else /* !_WIN32 */
-
-/* There is no Linux equivalent of any of this -- a registry tweak and a
- * Windows service are not concepts POSIX has, and the Linux side's own
- * service handling lives in lib/service.c where it belongs. The stubs
- * exist so the tables and their tests still compile on a CI host. */
-
-int osr_wintweak_set_dword(const char *key_spec, const char *name,
-                           unsigned long value) {
-    (void)key_spec;
-    (void)name;
-    (void)value;
-    return 0;
-}
-
-int osr_wintweak_stop_service(const char *service) {
-    (void)service;
-    return 0;
-}
-
-int osr_wintweak_set_service_start(const char *service,
-                                   osr_wintweak_start start) {
-    (void)service;
-    (void)start;
-    return 0;
-}
-
-int osr_wintweak_purge_path(const char *path_spec) {
-    (void)path_spec;
-    return 0;
-}
-
-int osr_wintweak_apply_reg(const osr_wintweak_reg *rows, unsigned long count) {
-    (void)rows;
-    (void)count;
-    return 0;
-}
-
-int osr_wintweak_apply_services(const osr_wintweak_service *rows,
-                                unsigned long count) {
-    (void)rows;
-    (void)count;
-    return 0;
 }
 
 #endif /* _WIN32 */
@@ -875,11 +793,15 @@ static const osr_wintweak_service g_service_tweaks[] = {
 };
 #define SERVICE_COUNT (sizeof(g_service_tweaks) / sizeof(g_service_tweaks[0]))
 
+/* osrm_win_reg_tweaks -- the registry table and, through count when it is
+ * not NULL, its length. For test/unit_c/wintweak_test.c. */
 const osr_wintweak_reg *osrm_win_reg_tweaks(unsigned long *count) {
     if (count != NULL) *count = REG_COUNT;
     return g_reg_tweaks;
 }
 
+/* osrm_win_service_tweaks -- the service table and, through count when it is
+ * not NULL, its length. For test/unit_c/wintweak_test.c. */
 const osr_wintweak_service *osrm_win_service_tweaks(unsigned long *count) {
     if (count != NULL) *count = SERVICE_COUNT;
     return g_service_tweaks;
@@ -887,11 +809,9 @@ const osr_wintweak_service *osrm_win_service_tweaks(unsigned long *count) {
 
 #ifdef _WIN32
 
-/* apply_reg_rows -- the registry half. Without Administrator the HKLM row
- * cannot be written, but the eleven HKCU ones can: rather than letting that
- * row fail loudly in the middle of a run, it is turned off in a local copy
- * of the table and reported once. A partial pass that says what it skipped
- * beats an all-or-nothing one that leaves the user with neither. */
+/* apply_reg_rows -- apply the registry table. Without Administrator the HKLM
+ * row is turned off in a local copy and reported once, so the HKCU rows still
+ * apply instead of the pass failing midway. 1 when every applied row took. */
 static int apply_reg_rows(int have_admin) {
     osr_wintweak_reg rows[REG_COUNT];
     unsigned long i;
@@ -923,18 +843,12 @@ int osrm_win_tweaks(void) {
     int have_admin;
     int ok = 1;
 
-    /* No package, no font, no config file -- so there is no theme-owned layer
-     * to re-render either, and a --theme-only run must not silently
-     * reconfigure the operating system. Every other module reaches the same
-     * outcome by having its install verbs neutralized and its config verbs
-     * left running; this one says so outright, because "the config verbs it
-     * has left" would be a registry write. */
+    /* No theme layer here, and what other modules keep running on a theme
+     * pass (their config verbs) would be a registry write. */
     if (osr_theme_only()) return osr_theme_only_skip("win-tweaks");
 
-    /* Ask only when the tables actually contain something that needs it,
-     * and once, before any work, like the sudo warm-up of `osr install`
-     * (lib/elevate.h). A declined prompt is not fatal: the per-user
-     * settings are most of this module and still apply. */
+    /* One prompt, before any work and only when a row needs it. A declined
+     * prompt is not fatal: the per-user settings still apply. */
     if (osr_wintweak_needs_admin_reg(g_reg_tweaks, REG_COUNT)
         || osr_wintweak_needs_admin_services(g_service_tweaks, SERVICE_COUNT)) {
         osr_elevate_now(
@@ -955,10 +869,8 @@ int osrm_win_tweaks(void) {
     osr_infof("win-tweaks: Explorer, taskbar and snap settings");
     if (!apply_reg_rows(have_admin)) ok = 0;
 
-    /* Explorer reads most of Advanced\ once, at startup. Saying so is the
-     * difference between "it did not work" and "it has not been reread
-     * yet"; restarting Explorer from under the user is not this module's
-     * call to make. */
+    /* Explorer reads most of Advanced\ once, at startup, and restarting it
+     * from under the user is not this module's call. */
     osr_infof("win-tweaks: sign out (or restart explorer.exe) for the Explorer "
               "and taskbar settings to take effect");
 
@@ -968,9 +880,8 @@ int osrm_win_tweaks(void) {
 
 #else /* !_WIN32 */
 
-/* The tables above are read by test/unit_c/wintweak_test.c wherever the suite
- * runs, which is why they are not inside the guard. The pass itself has no
- * meaning here: there is no registry and no SCM to apply it to. */
+/* No registry and no SCM here; the tables above stay outside the guard for
+ * test/unit_c/wintweak_test.c. */
 int osrm_win_tweaks(void) { return 0; }
 
 #endif /* _WIN32 */

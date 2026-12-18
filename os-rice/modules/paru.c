@@ -2,7 +2,7 @@
  * so every later aur: package can dispatch through it (manifest order is the
  * dependency graph, §4). paru resolves via pacman.map to source:provide_paru,
  * so the package install builds it from the AUR once and skips it on a rerun.
- * Arch-only; a no-op elsewhere (nothing maps `paru` on non-pacman hosts).
+ * Arch-only: skipped on every other manager.
  *
  * C89.
  */

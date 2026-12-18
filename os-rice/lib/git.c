@@ -1,13 +1,13 @@
-/* lib/git.c -- git clone/update and the oh-my-zsh install. See lib/git.h for
- * the contract.
+/* lib/git.c -- git clone/update and the oh-my-zsh install; `osr git`. See
+ * lib/git.h.
  *
- * Every git invocation here goes through osr_run_user*, which is as_user: the
- * repos live in the riced account's home, and a root-owned object inside one
- * is the failure osr_git_repo repairs first.
+ * Every git invocation runs as the riced account (osr_run_user*): the repos
+ * live in its home, and a root-owned object inside one is the failure
+ * osr_git_repo repairs first.
  *
  * C89, and portable: the one descriptor this file needs is osr_scratch_fd's,
- * so there is no <unistd.h> here -- git.c is in core_srcs and MSVC ships no
- * such header.
+ * so there is no <unistd.h> here (git.c is in core_srcs, and MSVC ships no
+ * such header).
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
@@ -23,8 +23,12 @@
 #include "fetch.h"
 #include "module.h"
 
-/* argv_git -- `git -C <dir> <rest...>`, the shape every probe below wants.
- * rest is NULL-terminated and short; the vector is a caller-owned array. */
+#define OMZ_URL "https://github.com/ohmyzsh/ohmyzsh.git"
+#define OMZ_INSTALL \
+    "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
+
+/* argv_git -- `git -C <dir> <rest...>` into v, a caller-owned array of cap
+ * slots; rest is NULL-terminated and cut to fit. A NULL dir omits the -C. */
 static void argv_git(char *v[], size_t cap, const char *dir,
                      const char *const rest[]) {
     size_t n = 0;
@@ -38,46 +42,37 @@ static void argv_git(char *v[], size_t cap, const char *dir,
     v[n] = NULL;
 }
 
-/* remote_matches -- does the repo's origin name the same place as url? Three
- * spellings match, because a clone URL and what git reports back differ by a
- * .git the caller may or may not have written. */
+/* git_quiet -- `git -C <dir> <rest...>` as the riced account, output
+ * discarded; returns its exit status. */
+static int git_quiet(const char *dir, const char *const rest[]) {
+    char *v[8];
+    argv_git(v, sizeof v / sizeof v[0], dir, rest);
+    return osr_run_user_quiet(v);
+}
+
+/* remote_matches -- 1 when the repo's origin names the same place as url,
+ * allowing a ".git" on either side that the other lacks. */
 static int remote_matches(const char *remote, const char *url) {
     size_t url_len = strlen(url);
     size_t rem_len = strlen(remote);
 
     if (strcmp(remote, url) == 0) return 1;
-    /* url + ".git" */
     if (rem_len == url_len + 4 && strncmp(remote, url, url_len) == 0
         && strcmp(remote + url_len, ".git") == 0)
         return 1;
-    /* url without its ".git", only when it has one. */
     if (url_len > 4 && strcmp(url + url_len - 4, ".git") == 0
         && rem_len == url_len - 4 && strncmp(remote, url, rem_len) == 0)
         return 1;
     return 0;
 }
 
-/* repo_dirty -- worktree or index has changes. Both probes are `--quiet`, so
- * they say it with an exit status and print nothing either way. */
+/* repo_dirty -- 1 when the worktree or the index has changes. Any non-zero
+ * exit, the 127 of a missing git included, counts as dirty. */
 static int repo_dirty(const char *dir) {
-    char *v[8];
-    const char *worktree[3];
-    const char *cached[4];
+    static const char *const worktree[] = { "diff", "--quiet", NULL };
+    static const char *const cached[] = { "diff", "--cached", "--quiet", NULL };
 
-    worktree[0] = "diff";
-    worktree[1] = "--quiet";
-    worktree[2] = NULL;
-    cached[0] = "diff";
-    cached[1] = "--cached";
-    cached[2] = "--quiet";
-    cached[3] = NULL;
-
-    /* Any non-zero, including the 127 of a missing git, counts as dirty. */
-    argv_git(v, sizeof v / sizeof v[0], dir, worktree);
-    if (osr_run_user_quiet(v) != 0) return 1;
-
-    argv_git(v, sizeof v / sizeof v[0], dir, cached);
-    return osr_run_user_quiet(v) != 0;
+    return git_quiet(dir, worktree) != 0 || git_quiet(dir, cached) != 0;
 }
 
 int osr_dotfiles_dest(char *out, unsigned long out_sz) {
@@ -96,8 +91,8 @@ int osr_dotfiles_dest(char *out, unsigned long out_sz) {
     return osr_path_join(out, (size_t)out_sz, share, "os-rice-dotfiles");
 }
 
-/* clone_into -- `as_user git clone [args...] <url> <dir>`, fatal on
- * failure. */
+/* clone_into -- `git clone [clone_args...] <url> <dir>` as the riced account,
+ * fatal on failure. */
 static void clone_into(const char *name, const char *url, const char *dir,
                        char *const clone_args[]) {
     char *v[32];
@@ -119,95 +114,60 @@ static void clone_into(const char *name, const char *url, const char *dir,
     if (rc != 0) osr_die("failed to clone %s (exit %d)", name, rc);
 }
 
+/* pull_clone -- a dirty checkout reset and cleaned, then pulled fast-forward
+ * only. Fatal when the pull fails. */
+static void pull_clone(const char *name, const char *dir) {
+    static const char *const reset[] = { "reset", "--hard", "HEAD", NULL };
+    static const char *const clean[] = { "clean", "-fd", NULL };
+    static const char *const pull[] = { "pull", "--ff-only", NULL };
+    char *v[8];
+    int rc;
+
+    if (repo_dirty(dir)) {
+        osr_infof("%s has local changes - resetting to clean state", name);
+        (void)git_quiet(dir, reset);
+        (void)git_quiet(dir, clean);
+    }
+    argv_git(v, sizeof v / sizeof v[0], dir, pull);
+    rc = osr_run_user(v);
+    if (rc != 0) osr_die("failed to update %s (exit %d)", name, rc);
+}
+
 int osr_git_repo(const char *name, const char *url, const char *dir,
                  char *const clone_args[]) {
-    Str git_dir;
-    Str remote;
+    static const char *const get_url[] = { "remote", "get-url", "origin",
+                                           NULL };
+    Str git_dir, remote;
+    char *v[8];
     int have_git_dir;
 
     if (osr_theme_only()) return osr_theme_only_skip("git_repo");
 
-    /* Fix root-owned files from a previous sudo run (§8): the git work below
-     * runs as OSR_USER, so every byte under the repo must be that user's. */
-    if (dir_exists(dir)) {
-        char *chown_v[5];
-        Str owner;
-        str_init(&owner);
-        str_addzz(&owner, osr_mod_user(), ":", osr_mod_user(),
-                  (const char *)NULL);
-        chown_v[0] = (char *)"chown";
-        chown_v[1] = (char *)"-R";
-        chown_v[2] = (char *)str_text(&owner);
-        chown_v[3] = (char *)dir;
-        chown_v[4] = NULL;
-        (void)osr_run_root_quiet(chown_v);
-        str_free(&owner);
-    }
-
+    if (dir_exists(dir)) (void)osr_chown_r(NULL, dir);
     str_init(&git_dir);
     str_addzz(&git_dir, dir, "/.git", (const char *)NULL);
     have_git_dir = dir_exists(str_text(&git_dir));
     str_free(&git_dir);
-
     if (!have_git_dir) {
         clone_into(name, url, dir, clone_args);
         return 1;
     }
 
+    /* A failure is simply an empty remote. */
     str_init(&remote);
-    {
-        char *v[8];
-        const char *rest[4];
-        rest[0] = "remote";
-        rest[1] = "get-url";
-        rest[2] = "origin";
-        rest[3] = NULL;
-        argv_git(v, sizeof v / sizeof v[0], dir, rest);
-        /* A failure is simply an empty remote. */
-        if (!osr_run_user_capture(v, &remote)) str_reset(&remote);
-        str_trim_trailing(&remote, '\n');
-    }
+    argv_git(v, sizeof v / sizeof v[0], dir, get_url);
+    if (!osr_run_user_capture(v, &remote)) str_reset(&remote);
+    str_trim_trailing(&remote, '\n');
 
     if (remote_matches(str_text(&remote), url)) {
-        char *v[8];
-        int rc;
-        if (repo_dirty(dir)) {
-            osr_infof("%s has local changes - resetting to clean state", name);
-            {
-                const char *reset[4];
-                reset[0] = "reset";
-                reset[1] = "--hard";
-                reset[2] = "HEAD";
-                reset[3] = NULL;
-                argv_git(v, sizeof v / sizeof v[0], dir, reset);
-                (void)osr_run_user_quiet(v);
-            }
-            {
-                const char *clean[3];
-                clean[0] = "clean";
-                clean[1] = "-fd";
-                clean[2] = NULL;
-                argv_git(v, sizeof v / sizeof v[0], dir, clean);
-                (void)osr_run_user_quiet(v);
-            }
-        }
-        {
-            const char *pull[3];
-            pull[0] = "pull";
-            pull[1] = "--ff-only";
-            pull[2] = NULL;
-            argv_git(v, sizeof v / sizeof v[0], dir, pull);
-            rc = osr_run_user(v);
-        }
-        if (rc != 0) osr_die("failed to update %s (exit %d)", name, rc);
+        pull_clone(name, dir);
     } else {
-        char *rm_v[4];
         osr_infof("%s points at a different remote - recloning", name);
-        rm_v[0] = (char *)"rm";
-        rm_v[1] = (char *)"-rf";
-        rm_v[2] = (char *)dir;
-        rm_v[3] = NULL;
-        (void)osr_run(rm_v);
+        v[0] = (char *)"rm";
+        v[1] = (char *)"-rf";
+        v[2] = (char *)dir;
+        v[3] = NULL;
+        (void)osr_run(v);
         clone_into(name, url, dir, clone_args);
     }
     str_free(&remote);
@@ -234,26 +194,12 @@ int osr_zsh_plugin(const char *name, const char *url) {
     return ok;
 }
 
-#define OMZ_URL "https://github.com/ohmyzsh/ohmyzsh.git"
-#define OMZ_INSTALL \
-    "https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
-
-/* omz_path -- $OSR_HOME/.oh-my-zsh<suffix>. */
+/* omz_path -- out set to "$OSR_HOME/.oh-my-zsh<suffix>". */
 static void omz_path(Str *out, const char *suffix) {
     str_setz(out, osr_mod_home(), "/.oh-my-zsh", suffix, (const char *)NULL);
 }
 
-/* user_rm_rf / user_mv -- the two file moves osr_install_omz makes, as_user
- * because the result must belong to the riced account. */
-static int user_rm_rf(const char *path) {
-    char *v[4];
-    v[0] = (char *)"rm";
-    v[1] = (char *)"-rf";
-    v[2] = (char *)path;
-    v[3] = NULL;
-    return osr_run_user(v) == 0;
-}
-
+/* user_mv -- `mv <src> <dst>` as the riced account; 1 when it exited 0. */
 static int user_mv(const char *src, const char *dst) {
     char *v[4];
     v[0] = (char *)"mv";
@@ -263,37 +209,26 @@ static int user_mv(const char *src, const char *dst) {
     return osr_run_user(v) == 0;
 }
 
-/* patch_installer -- upstream's install.sh with its interactive bits removed.
- * Both edits are per line and in this order: every "env zsh -l" disappears,
- * and the first "chsh -s " on a line becomes "true", taking the rest of the
- * line with it. */
+/* patch_installer -- upstream's install.sh with its interactive bits removed,
+ * appended to out line by line: every "env zsh -l" disappears, then the first
+ * "chsh -s " on a line becomes "true", taking the rest of the line with it. */
 static void patch_installer(Str *out, const char *script, size_t len) {
     size_t pos = 0;
     Line line;
 
     while (next_line(script, len, &pos, &line)) {
         Str work;
-        const char *p;
         const char *chsh;
+        size_t i;
 
         str_init(&work);
-        p = line.start;
-        {
-            size_t left = line.len;
-            const char *hit;
-            while (left > 0 && (hit = memchr(p, 'e', left)) != NULL) {
-                size_t before = (size_t)(hit - p);
-                if (left - before >= 10 && memcmp(hit, "env zsh -l", 10) == 0) {
-                    str_add(&work, p, before);
-                    p = hit + 10;
-                    left -= before + 10;
-                } else {
-                    str_add(&work, p, before + 1);
-                    p = hit + 1;
-                    left -= before + 1;
-                }
+        for (i = 0; i < line.len; i++) {
+            if (line.len - i >= 10
+                && memcmp(line.start + i, "env zsh -l", 10) == 0) {
+                i += 9;
+                continue;
             }
-            str_add(&work, p, left);
+            str_addc(&work, line.start[i]);
         }
 
         chsh = strstr(str_text(&work), "chsh -s ");
@@ -308,11 +243,76 @@ static void patch_installer(Str *out, const char *script, size_t len) {
     }
 }
 
+/* omz_repair_stub -- core is ~/.oh-my-zsh holding no oh-my-zsh.sh. Upstream's
+ * installer refuses an existing $ZSH, so clone beside it, carry custom/ (the
+ * plugins osr_zsh_plugin put there) across, then swap. Fatal on a failed
+ * clone, which leaves the old directory intact. */
+static void omz_repair_stub(const char *core) {
+    Str fresh, custom, fresh_custom;
+    char *v[7];
+    int rc;
+
+    str_initv(&fresh, &custom, &fresh_custom, (Str *)NULL);
+    omz_path(&fresh, ".osr-new");
+    (void)osr_rm_rf_user(str_text(&fresh));
+
+    v[0] = (char *)"git";
+    v[1] = (char *)"clone";
+    v[2] = (char *)"--depth";
+    v[3] = (char *)"1";
+    v[4] = (char *)OMZ_URL;
+    v[5] = (char *)str_text(&fresh);
+    v[6] = NULL;
+    rc = osr_run_user(v);
+    if (rc != 0) osr_die("failed to clone oh-my-zsh (exit %d)", rc);
+
+    omz_path(&custom, "/custom");
+    if (dir_exists(str_text(&custom))) {
+        str_addzz(&fresh_custom, str_text(&fresh), "/custom",
+                  (const char *)NULL);
+        (void)osr_rm_rf_user(str_text(&fresh_custom));
+        (void)user_mv(str_text(&custom), str_text(&fresh_custom));
+    }
+    (void)osr_rm_rf_user(core);
+    (void)user_mv(str_text(&fresh), core);
+    str_freev(&fresh, &custom, &fresh_custom, (Str *)NULL);
+}
+
+/* omz_run_installer -- upstream's installer, patched, run unattended as the
+ * riced account. Fatal when it fails. */
+static void omz_run_installer(void) {
+    Str script, patched;
+    char *v[7];
+    int fd, rc;
+
+    str_initv(&script, &patched, (Str *)NULL);
+    if (!osr_fetch_buffer(&script, OMZ_INSTALL))
+        osr_die("failed to download the oh-my-zsh installer");
+    patch_installer(&patched, str_text(&script), script.len);
+    str_trim_trailing(&patched, '\n');
+
+    /* A scratch file, not a pipe: the reader is a child this process waits
+     * for, so a script larger than a pipe buffer would deadlock. */
+    fd = osr_scratch_fd("omz", str_text(&patched), patched.len);
+    if (fd < 0) osr_die("failed to install oh-my-zsh (exit 1)");
+
+    /* The empty first argument is the installer's "no custom remote". */
+    v[0] = (char *)"sh";
+    v[1] = (char *)"-s";
+    v[2] = (char *)"--";
+    v[3] = (char *)"";
+    v[4] = (char *)"--unattended";
+    v[5] = (char *)"--skip-chsh";
+    v[6] = NULL;
+    rc = osr_run_user_in(v, fd);
+    osr_scratch_close(fd);
+
+    str_freev(&patched, &script, (Str *)NULL);
+    if (rc != 0) osr_die("failed to install oh-my-zsh (exit %d)", rc);
+}
+
 int osr_install_omz(void) {
     Str core;
-    Str script;
-    Str patched;
-    int rc;
 
     if (osr_theme_only()) return osr_theme_only_skip("install_omz");
 
@@ -320,92 +320,18 @@ int osr_install_omz(void) {
     omz_path(&core, "/oh-my-zsh.sh");
     if (file_exists(str_text(&core))) {
         osr_infof("oh-my-zsh already installed - skipping");
-        str_free(&core);
-        return 1;
-    }
-    omz_path(&core, "");
-
-    /* The stub case. Upstream's installer refuses to write into an existing
-     * $ZSH directory, so seed the core with a plain clone and carry the
-     * existing custom/ across - that is where osr_zsh_plugin put the plugins,
-     * and re-cloning them would be the slow way to the same place. */
-    if (dir_exists(str_text(&core))) {
-        Str fresh;
-        Str custom;
-        char *clone_v[7];
-        int clone_rc;
-
-        str_init(&fresh);
-        omz_path(&fresh, ".osr-new");
-        (void)user_rm_rf(str_text(&fresh));
-
-        clone_v[0] = (char *)"git";
-        clone_v[1] = (char *)"clone";
-        clone_v[2] = (char *)"--depth";
-        clone_v[3] = (char *)"1";
-        clone_v[4] = (char *)OMZ_URL;
-        clone_v[5] = (char *)str_text(&fresh);
-        clone_v[6] = NULL;
-        clone_rc = osr_run_user(clone_v);
-        if (clone_rc != 0)
-            osr_die("failed to clone oh-my-zsh (exit %d)", clone_rc);
-
-        str_init(&custom);
-        omz_path(&custom, "/custom");
-        if (dir_exists(str_text(&custom))) {
-            Str fresh_custom;
-            str_init(&fresh_custom);
-            str_addzz(&fresh_custom, str_text(&fresh), "/custom",
-                      (const char *)NULL);
-            (void)user_rm_rf(str_text(&fresh_custom));
-            (void)user_mv(str_text(&custom), str_text(&fresh_custom));
-            str_free(&fresh_custom);
-        }
-        (void)user_rm_rf(str_text(&core));
-        (void)user_mv(str_text(&fresh), str_text(&core));
-
-        str_freev(&custom, &fresh, &core, (Str *)NULL);
-        return 1;
+    } else {
+        omz_path(&core, "");
+        if (dir_exists(str_text(&core)))
+            omz_repair_stub(str_text(&core));
+        else
+            omz_run_installer();
     }
     str_free(&core);
-
-    str_init(&script);
-    (void)osr_fetch_buffer(&script, OMZ_INSTALL);
-
-    str_init(&patched);
-    patch_installer(&patched, str_text(&script), script.len);
-    /* The installer is fed without trailing newlines. */
-    str_trim_trailing(&patched, '\n');
-
-    {
-        /* The payload goes through a temporary file rather than a pipe this
-         * process would have to keep writing to: the reader is a child we
-         * wait for, so a script larger than one pipe buffer would deadlock
-         * against itself. */
-        int fd;
-        char *v[7];
-
-        fd = osr_scratch_fd("omz", str_text(&patched), patched.len);
-        if (fd < 0) osr_die("failed to install oh-my-zsh (exit 1)");
-
-        /* The empty first argument is the installer's own convention for "no
-         * custom remote". */
-        v[0] = (char *)"sh";
-        v[1] = (char *)"-s";
-        v[2] = (char *)"--";
-        v[3] = (char *)"";
-        v[4] = (char *)"--unattended";
-        v[5] = (char *)"--skip-chsh";
-        v[6] = NULL;
-        rc = osr_run_user_in(v, fd);
-        osr_scratch_close(fd);
-    }
-
-    str_freev(&patched, &script, (Str *)NULL);
-    if (rc != 0) osr_die("failed to install oh-my-zsh (exit %d)", rc);
     return 1;
 }
 
+/* git_usage -- `osr git`'s usage on stderr; returns exit status 2. */
 static int git_usage(void) {
     fputs("usage: osr git <subcommand> [args]\n\n", stderr);
     fputs("  repo <name> <url> <dir> [clone-args...]   clone or update\n",

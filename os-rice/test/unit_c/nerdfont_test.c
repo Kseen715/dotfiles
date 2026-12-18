@@ -1,5 +1,5 @@
-/* test/unit_c/nerdfont_test.c -- what lib/nerdfont.c must do to install a
- * Nerd Font.
+/* test/unit_c/nerdfont_test.c -- what lib/fonts.c must do to install a Nerd
+ * Font.
  *
  * Glyphs are a shared cosmetic asset several modules want (foot, ghostty,
  * starship, wezterm, Alacritty), which is why the download-unzip-register
@@ -19,9 +19,6 @@
  * made about the box -- so the name is masked before comparing. Its PRESENCE
  * still matters and is asserted through the tree: a run that leaves the zip
  * behind has leaked a scratch file into $TMPDIR.
- *
- * Was test/unit/fonts_c_parity.sh, which diffed this against lib/fonts.sh.
- * See test/harness.h for why the expectations are stated here now.
  */
 #include "../harness.c"
 
@@ -56,6 +53,7 @@ static int install(const char *family) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another, each a few assertions. */
     HStr p;
     HStr fixture;
     char cwd[1024];
@@ -67,7 +65,7 @@ int main(void) {
     hs_path(&fixture, cwd, NERD_ZIP_FIXTURE);
 
     /* The version is pinned so the URL is a fact of the scenario rather than
-     * of whatever lib/nerdfont.c defaults to this month. */
+     * of whatever lib/fonts.c defaults to this month. */
     osr_sb_env(&sb, "OSR_NERD_FONT_VERSION", "v3.4.0");
     hs_path(&p, hs_text(&sb.root), "tmp");
     osr_sb_env(&sb, "TMPDIR", hs_text(&p));
@@ -158,17 +156,17 @@ int main(void) {
     /* Nothing here escalates to root. The download runs unescalated into a
      * scratch file, and everything that touches the user's home -- the unzip
      * and the cache refresh -- runs as OSR_USER, because a font is user-space
-     * (SS8) and fontconfig's cache is per-user. A file unpacked as root under
+     * (§8) and fontconfig's cache is per-user. A file unpacked as root under
      * ~/.local would be one the user cannot later replace. */
     osr_refute_log(
         &sb, "sudo unzip",
-        "the unpack never runs as root: it writes into the user's home (SS8)");
+        "the unpack never runs as root: it writes into the user's home (§8)");
     osr_refute_log(
         &sb, "sudo fc-cache",
         "the cache refresh never runs as root: the cache is the user's");
 
     /* ================================================================
-     * 2. Already registered (SS2)
+     * 2. Already registered (§2)
      *
      * The probe is the family name and then "Nerd" later ON THE SAME LINE,
      * both case-insensitive. Same line matters: fc-list prints one font per
@@ -182,7 +180,7 @@ int main(void) {
         &sb,
         "sudo -u tester fc-list\n"
         "fc-list\n",
-        "a registered family is probed and then nothing else happens (SS2)");
+        "a registered family is probed and then nothing else happens (§2)");
     osr_assert_out(&sb, "JetBrainsMono Nerd Font already installed - skipping",
                    "the skip names the family it recognised");
 

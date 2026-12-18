@@ -1,17 +1,16 @@
 /* modules/arocc.c -- arocc, a C compiler written in Zig (Vexu/arocc).
  *
  * A front end with an incomplete backend: it parses os-rice fine and then
- * dies in code generation -- even a hello world ends at `fatal error: TODO
- * CodeGen.genVar` -- so it cannot build the tree. Installed for the front
+ * dies in code generation (even a hello world ends at `fatal error: TODO
+ * CodeGen.genVar`), so it cannot build the tree. Installed for the front
  * end, which is worth having as a second opinion on a diagnostic.
  *
- * Built with `zig build`, and the version bar is high: arocc tracks Zig
- * master and needs 0.17.0-dev or newer, which is ahead of every packaged
- * Zig at the time of writing. On a box with an older Zig the build stops
- * with Zig's own version error and this module reports the failure -- run
+ * Built with `zig build`, and arocc tracks Zig master: it needs 0.17.0-dev
+ * or newer, which a packaged Zig rarely is. With an older Zig the build stops
+ * with Zig's own version error and this module reports the failure: run
  * `osr module zig` for a newer one, or install a master build by hand.
  *
- * Idempotent (SS2), user-local (~/.local/share/arocc), no elevation. C89.
+ * Idempotent (§2), user-local (~/.local/share/arocc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 

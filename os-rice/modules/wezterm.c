@@ -1,27 +1,23 @@
 /* modules/wezterm.c -- WezTerm: package, the Nerd Font its glyphs need, the
  * dotfiles-owned .wezterm.lua, and the theme-owned palette.
  *
- * WHERE THE PACKAGE COMES FROM is the map's business, not this file's, and the
- * two maps say different things on purpose. Every POSIX target builds WezTerm
- * from source (lib/pkgmap/any.map -> source:provide_wezterm, upstream's
- * documented route; there is no AppImage or flatpak path), so a rice must list
- * `rust` before `wezterm` -- manifest order is the dependency graph (section
- * 4). Windows takes winget's build on x86_64 and reaches the same builder only
- * on arm64, where upstream publishes nothing at all. Neither of those
- * decisions is visible here, which is the whole value of the map.
+ * Where the package comes from is the maps' business. Every POSIX target
+ * builds WezTerm from source (lib/pkgmap/any.map -> source:provide_wezterm,
+ * upstream's documented route; there is no AppImage or flatpak path), so a
+ * rice must list `rust` before `wezterm`: manifest order is the dependency
+ * graph (§4). Windows takes winget's build on x86_64 and reaches the same
+ * builder only on arm64, where upstream publishes nothing at all.
  *
- * CONFIG IS SPLIT BY OWNERSHIP (section 5), the same shape as foot and ghostty:
+ * Config is split by ownership (§5), the same shape as foot and ghostty:
  *
- *   .wezterm.lua           dotfiles-owned (10-layer) -- overwritten on update
- *   colors/osr-rice.toml   theme-owned palette (90-layer) -- swapped on a
- *                          rice or theme switch (section 6), falling back to
- *                          the dotfiles default when a theme ships none
+ *   .wezterm.lua           dotfiles-owned (10-layer), overwritten on update
+ *   colors/osr-rice.toml   theme-owned palette (90-layer), swapped on a rice
+ *                          or theme switch (§6), falling back to the dotfiles
+ *                          default when a theme ships none
  *
  * The base .wezterm.lua selects `color_scheme = "osr-rice"` when that file is
- * present, so the palette swaps independently of the base -- the section 5
- * split applied to a DE config through WezTerm's own custom-color-scheme
- * directory, since its config is Lua and has no include directive the way
- * foot.ini does.
+ * present: WezTerm's config is Lua with no include directive, so its own
+ * custom-color-scheme directory is what lets the palette swap on its own.
  *
  * What it must install and configure is stated in test/unit_c/terminals_test.c.
  *
@@ -32,15 +28,10 @@
 
 #include <stddef.h>
 
-static int nerd_font(void *ctx) {
-    return osr_install_nerd_font((const char *)ctx);
-}
-
 int osrm_wezterm(void) {
     /* unzip and fontconfig are the font install's own dependencies on POSIX;
-     * on Windows the font goes through a package manager that brings its own,
-     * and the map has no row for either, so the list is trimmed there rather
-     * than asking for two packages that do not exist. */
+     * on Windows a package manager installs the font and the map has no row
+     * for either. */
 #ifndef _WIN32
     static const char *const pkgs[] = { "wezterm", "unzip", "fontconfig",
                                         NULL };
@@ -51,14 +42,10 @@ int osrm_wezterm(void) {
     int ok;
 
     ok = osr_pkg_install_step("Installing WezTerm", pkgs);
-    ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono")
-         && ok;
+    ok = osr_step_nerd_font() && ok;
 
     ok = osr_install_dotfile("wezterm/.wezterm.lua", ".wezterm.lua") && ok;
 
-    /* In --module mode OSR_THEME_DIR is whatever the theme picker resolved
-     * (section 6). */
     str_init(&dst);
     str_addzz(&dst, osr_mod_home(), "/.config/wezterm/colors/osr-rice.toml",
               (const char *)NULL);

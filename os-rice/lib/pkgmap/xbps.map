@@ -4,27 +4,27 @@
 # fontconfig, fd are all identical on xbps, so they need no row).
 #
 # Every row below was checked against the real repository index
-# (repo-default.voidlinux.org x86_64-repodata), not from memory. See
-# i3-void-packages.md for the full component -> package writeup.
+# (repo-default.voidlinux.org x86_64-repodata).
 #
 # Only `current` may be assumed: void-repo-nonfree and void-repo-multilib are
 # opt-in and off on a stock install, and os-rice does not turn them on. A name
-# that exists ONLY in nonfree/multilib is therefore missing as far as a rice is
-# concerned and needs a row pointing at a free equivalent in `current` (see
-# `unrar` at the bottom) or no row at all (lib32-libnm, in any.map). Check a
-# row against `current`, never against the nonfree index.
+# only in nonfree/multilib is missing as far as a rice is concerned: it needs
+# a row pointing at a free equivalent in `current` (see `unrar`) or an empty
+# one (lib32-libnm, in any.map). Check a row against `current`, never against
+# the nonfree index.
 
 build = base-devel
 dev-headers = openssl-devel pkgconf
 gh = github-cli
 serie = cargo:serie          # no native serie on Void
+clang-format = clang         # clang-format ships inside clang<N>
 
-# chafa is native and current on Void (rolling, 1.18.x) - no method row. Build
+# chafa is native and current on Void (rolling, 1.18.x): no method row. Build
 # deps only, for the provide_chafa repair path in modules/yazi.c.
 chafa-build-deps = glib-devel freetype-devel libjpeg-turbo-devel libwebp-devel tiff-devel pkg-config
 
-# Überzug++ is in no Void repo (repology): source build only. See apt.map. Hard
-# deps only - FetchContent supplies CLI11/json/fmt/spdlog/range-v3.
+# Ueberzug++ is in no Void repo (repology): source build only. See apt.map.
+# Hard deps only: FetchContent supplies CLI11/json/fmt/spdlog/range-v3.
 ueberzugpp = source:provide_ueberzugpp
 ueberzugpp-build-deps = libvips-devel libsixel-devel openssl-devel tbb-devel libxcb-devel xcb-util-image-devel wayland-devel wayland-protocols extra-cmake-modules chafa-devel pkg-config
 
@@ -74,7 +74,7 @@ gst-plugin-pipewire = pipewire
 # which is what actually gets used on Intel/AMD here.
 mesa-vdpau = libvdpau-va-gl
 
-# gvfs has no NFS backend on Void (afc/afp/cdda/goa/gphoto2/mtp/smb only) -
+# gvfs has no NFS backend on Void (afc/afp/cdda/goa/gphoto2/mtp/smb only);
 # NFS is a kernel mount via nfs-utils, so the logical name resolves to that.
 gvfs-nfs = nfs-utils
 
@@ -86,26 +86,23 @@ raw-thumbnailer = libopenraw-pixbuf-loader
 gtk-dark-theme = gnome-themes-extra gtk-engine-murrine
 
 # --- not packaged: provider rows ---------------------------------------------
-# xidlehook (the --not-when-audio idle daemon) has no Void package. This row
-# makes `xidlehook` installable, but it needs a Rust toolchain, so list `rust`
-# BEFORE it in a rice (§4) - which the i3 rices do. modules/i3lock.c takes this
-# route when cargo is present and falls back to the packaged xautolock when it
-# is not; xautolock cannot honour audio/fullscreen inhibits, so this is the
-# preferred one, not the exotic one.
+# xidlehook (the --not-when-audio idle daemon) has no Void package. cargo:
+# needs a Rust toolchain, so list `rust` before it in a rice (§4).
+# modules/i3lock.c prefers it when cargo is present and falls back to the
+# packaged xautolock, which cannot honour audio/fullscreen inhibits.
 xidlehook = cargo:xidlehook
 
 # --- modules that use Arch names ---------------------------------------------
 # modules/networkmanager.c installs `networkmanager libnm lib32-libnm`. `libnm`
-# passes through (it is a real NetworkManager subpackage here). `lib32-libnm`
-# does NOT get a row: Void's libnm-32bit lives in the *multilib* repo, which is
-# opt-in (void-repo-multilib) and off on a stock install, so mapping it makes
-# every NetworkManager install fail with "libnm-32bit not found". any.map skips
-# it instead - nothing in these rices is a 32-bit binary that links libnm.
+# passes through (a real NetworkManager subpackage here). `lib32-libnm` gets
+# no row: Void's libnm-32bit lives in the opt-in multilib repo, so mapping it
+# would fail every NetworkManager install with "libnm-32bit not found".
+# any.map skips it; nothing in these rices is a 32-bit binary linking libnm.
 networkmanager = NetworkManager
 # modules/telegram.c pulls the WebKit runtime for its built-in browser view.
 webkit2gtk-4.1 = libwebkit2gtk41
 
-# --- input, power, apps (the second i3 desktop pass) --------------------------
+# --- input, power, apps ------------------------------------------------------
 xorg-xmodmap = xmodmap
 # fancontrol (modules/fans.c) is one of the scripts in lm_sensors.
 fancontrol = lm_sensors
@@ -130,19 +127,16 @@ kernel-tools = linux-tools
 
 # Build deps for the cargo:xidlehook row above. Void keeps the XCB screensaver
 # extension inside libxcb (no separate package, unlike Debian) and splits the
-# PulseAudio headers into pulseaudio-devel, which is what the audio inhibit links.
+# PulseAudio headers, which the audio inhibit links, into pulseaudio-devel.
 xidlehook-build-deps = libxcb-devel xcb-util-devel pulseaudio-devel pkg-config
 
-# Void's `unrar` is the nonfree upstream binary and lives in void-repo-nonfree,
-# which is opt-in and off on a stock install - the same reason lib32-libnm gets
-# no row above. `unar` (The Unarchiver) is in `current`, is what both archive
-# GUIs modules/archives.c installs (xarchiver, file-roller) probe for as their
-# free RAR backend, and ships lsar alongside it. Same call apt.map makes with
-# unrar-free: take the free extractor rather than turn on a nonfree repo behind
-# the user's back.
+# Void's `unrar` is the nonfree upstream binary in void-repo-nonfree (off on a
+# stock install). `unar` (The Unarchiver) is in `current`, ships lsar, and is
+# the free RAR backend both archive GUIs from modules/archives.c (xarchiver,
+# file-roller) probe for. apt.map makes the same call with unrar-free.
 unrar = unar
 
-# --- second pass: names checked against the live x86_64 repodata --------------
+# --- more names, checked against the live x86_64 repodata --------------------
 gtk3 = gtk+3
 mesa-utils = mesa-demos
 nlohmann-json = json-c++
@@ -165,6 +159,7 @@ pipewire-audio = pipewire
 pipewire-pulse = pipewire
 pipewire-jack = libjack-pipewire
 pulseaudio-alsa = alsa-plugins-pulseaudio
+pipewire-alsa = alsa-pipewire
 # No pulseaudio-module-jack on Void; PipeWire's JACK path above is the route
 # that actually works here.
 pulseaudio-jack =
@@ -181,7 +176,7 @@ vulkan-virtio =
 mesa-amber =
 intel-compute-runtime =
 # 32-bit GL/Vulkan lives in void-repo-multilib, which is opt-in and off on a
-# stock install - the same call any.map makes for lib32-libnm.
+# stock install, the same call any.map makes for lib32-libnm.
 lib32-mesa =
 lib32-mesa-amber =
 lib32-vulkan-intel =
@@ -190,27 +185,23 @@ lib32-libva-intel-driver =
 
 # --- microcode ----------------------------------------------------------------
 amd-ucode = linux-firmware-amd
-# Intel's microcode blob is redistributable-but-nonfree and lives in
-# void-repo-nonfree, which is opt-in and off on a stock install (see the header).
-# The row is here anyway, unlike every other nonfree package:
-# modules/cpu-microcodes.c enables that repo itself, announcing it and
-# honouring OSR_MICROCODE_NONFREE=0, so the name resolves by the time it is
-# installed. The map's rule is unchanged - nothing here turns a repo on; the
-# module does, where it can be declined.
+# Intel's microcode blob is redistributable but nonfree and lives in
+# void-repo-nonfree (see the header). It gets a row anyway, unlike every other
+# nonfree package: modules/cpu-microcodes.c enables that repo itself,
+# announcing it and honouring OSR_MICROCODE_NONFREE=0, so the name resolves by
+# the time it is installed. The map still turns no repo on.
 intel-ucode = intel-ucode
 
 # --- GPaste (modules/gpaste.c) ------------------------------------------------
-# Void packages libgpaste only - no daemon, no CLI, no Shell extension - so the
-# source build is the route here, exactly as on apt. Same build deps as the
-# apt row, under Void's -devel names.
+# Void packages libgpaste only (no daemon, no CLI, no Shell extension), so the
+# source build is the route here, as on apt. Same build deps as the apt row,
+# under Void's -devel names.
 gpaste = source:provide_gpaste
 gpaste-build-deps = meson ninja pkg-config gettext gcr-devel glib-devel gtk4-devel libadwaita-devel pango-devel gobject-introspection libgirepository-devel libX11-devel libXi-devel
 
-# zram-generator is a systemd generator; Void is runit and takes the zramen path
-# in modules/swap.c instead (zramen IS packaged), so this one is a skip, not a
-# gap - the mirror image of the `zramen` skip in pacman.map/dnf.map.
+# zram-generator is a systemd generator; Void is runit and takes the zramen
+# path in modules/swap.c instead (zramen is packaged), so nothing is lost.
 zram-generator =
-pipewire-alsa = alsa-pipewire
 
 # Not in void-packages: skip rather than fail the whole install step.
 bibata-cursor-theme =

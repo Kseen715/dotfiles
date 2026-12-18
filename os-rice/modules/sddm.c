@@ -1,8 +1,9 @@
 /* modules/sddm.c -- SDDM display manager + the rice's "glass" QML theme.
- * POSIX, C89. Theme + conf live in system paths (written as root); the
- * service is enabled through enable_service (§8). DE/display module: installs
- * and lays down files in a container, but only a real display exercises it
- * (§9).
+ * Theme + conf live in system paths (written as root); the service is enabled
+ * through osr_service_enable (§8). Installs and lays down files in a
+ * container, but only a real display exercises it (§9).
+ *
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"

@@ -1,5 +1,5 @@
-/* modules/swaylock.c -- swaylock screen locker + rice-owned config. POSIX,
- * C89. Alternative locker (gtklock is default); kept as an available module.
+/* modules/swaylock.c -- the swaylock screen locker and the theme's config for
+ * it: an alternative to gtklock, the default locker. POSIX, C89.
  */
 #include "../lib/module.h"
 

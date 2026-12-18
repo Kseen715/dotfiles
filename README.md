@@ -12,10 +12,8 @@ tags:
 Configs for apps, plus the machinery that installs them.
 
 > [!important] Current direction
-> os-rice's backbone is being rewritten from POSIX sh into C — one binary,
-> `build/osr`, the same shape the Windows core already has. See
-> [[os-rice/DESIGN#13. The port, and what is left of it|DESIGN 13]] for what is
-> done and what is left.
+> os-rice is C89: one binary, `build/osr`, with one core for POSIX and Windows
+> ([[os-rice/DESIGN#13a. One core for POSIX and Windows|DESIGN 13a]]).
 
 ## Start here
 
@@ -40,7 +38,6 @@ Configs for apps, plus the machinery that installs them.
 
 - [[os-rice/modules/WINDOWS|The `win-` modules]] — the OS passes over a Windows machine
 - [[os-rice/i3-sugg|i3-sugg]] — what an X11 desktop needs, and why
-- [[os-rice/i3-void-packages|i3-void-packages]] — those components mapped to Void `xbps` packages
 - [[config/wezterm/README|wezterm]]
 
 ## App configs

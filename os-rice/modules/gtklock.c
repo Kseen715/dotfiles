@@ -30,7 +30,6 @@ int osrm_gtklock(void) {
     if (file_exists(str_text(&src)))
         ok = osr_install_wallpaper_layer(str_text(&src), str_text(&dst)) && ok;
 
-    /* The lockscreen avatar is seeded once - user territory afterwards. */
     str_setz(&src, osr_mod_theme_dir(), "/config/gtklock/.face",
              (const char *)NULL);
     str_setz(&dst, osr_mod_home(), "/.face", (const char *)NULL);

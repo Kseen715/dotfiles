@@ -20,8 +20,6 @@
  *
  * Hermetic: $PATH is a directory of stubs; pacman answers "is it installed"
  * from a list the scenario states and logs everything else.
- *
- * Replaces test/unit/audio_switch.sh. See test/harness.h.
  */
 #include "../harness.c"
 

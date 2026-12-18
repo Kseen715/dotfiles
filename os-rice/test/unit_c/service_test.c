@@ -16,10 +16,7 @@
  * command is as much a defect as a missing one. The doubled lines are the
  * sandbox working -- the sudo stub logs the escalation and then execs the real
  * command, which is itself a stub and logs again, so both that it escalated
- * and what it escalated to are visible.
- *
- * Was test/unit/service_c_parity.sh, which diffed this against lib/service.sh.
- * The expectations are stated here now; see test/harness.h for why.
+ * and what it escalated to are visible. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -37,7 +34,7 @@ static void fresh(void) {
     osr_sb_reset(&sb);
 }
 
-/* on <init> -- which init the next scenarios run against. */
+/* on -- which init the next scenarios run against. */
 static void on(const char *init) { osr_sb_env(&sb, "OSR_INIT", init); }
 
 /* run -- `osr service <verb> <name>`, after clearing the log. */
@@ -115,6 +112,7 @@ static void resolution(void) {
  * running" must do nothing at all.
  */
 static void systemd(void) {
+    /* Over 40 lines: each scenario asserts its complete command list. */
     on("systemd");
 
     /* `enable --now` rather than enable-then-start: one command does both,
@@ -170,6 +168,7 @@ static void systemd(void) {
 
 /* --- 3. openrc, sysvinit, and an init nobody knows ----------------------- */
 static void other_inits(void) {
+    /* Over 40 lines: each scenario asserts its complete command list. */
     on("openrc");
     run("enable", "cups");
     osr_assert_log_is(&sb,
@@ -226,6 +225,7 @@ static void other_inits(void) {
  * would still look right.
  */
 static void runit(void) {
+    /* Over 40 lines: each scenario asserts the commands and the links. */
     on("runit");
 
     /* The package shipped /etc/sv/<name>: link it into the service dir. */
@@ -269,9 +269,20 @@ static void runit(void) {
     osr_assert_absent(&sb, "service/bluetoothd",
                       "runit: and the link is really gone");
 
+    /* A link left dangling by a removed package is still the service being
+     * enabled as far as runsvdir is concerned, and disable removes it. */
+    fresh();
+    osr_sb_symlink(&sb, "sv/gone", "service/bluetoothd");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "service", "disable", "bluetooth", (const char *)NULL);
+    osr_assert_log_is(&sb, "sudo rm -f ROOT/service/bluetoothd\n",
+                      "runit: disable removes a dangling link too");
+
     /* Disabling something never enabled: also a no-op, not an error. */
     fresh();
-    osr_sb_run_core(&sb, "service", "disable", "bluetooth", (const char *)NULL);
+    osr_assert_rc(osr_sb_run_core(&sb, "service", "disable", "bluetooth",
+                                  (const char *)NULL),
+                  0, "runit: disabling an unlinked service succeeds");
     osr_assert_log_empty(&sb,
                          "runit: disabling an unlinked service does nothing");
 }

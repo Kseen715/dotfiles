@@ -17,9 +17,6 @@
  * FILE this test reads back, so a scenario can say what the database now holds
  * rather than only what commands ran -- which is what makes the "a rerun adds
  * nothing" assertions meaningful.
- *
- * Replaces test/unit/wofi_module.sh, cliphist_module.sh and
- * gnome_overview_module.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -178,7 +175,7 @@ int main(void) {
         int before = db_lines();
         run_module("gnome-overview");
         osr_assert_true(db_lines() == before,
-                        "gnome-overview: a rerun writes no second value (SS2)");
+                        "gnome-overview: a rerun writes no second value (§2)");
     }
 
     /* ================================================================
@@ -204,7 +201,7 @@ int main(void) {
         db_holds(XKB "['grp:alt_shift_toggle']\n",
                  "gnome-layout: a rerun leaves the value as it is");
         osr_assert_true(db_lines() == before,
-                        "gnome-layout: a rerun writes no second value (SS2)");
+                        "gnome-layout: a rerun writes no second value (§2)");
     }
 
     fresh();
@@ -273,20 +270,20 @@ int main(void) {
         int before = db_lines();
         run_module("wofi");
         osr_assert_true(db_lines() == before,
-                        "wofi: a rerun registers nothing a second time (SS2)");
+                        "wofi: a rerun registers nothing a second time (§2)");
     }
 
     /* Somebody else's shortcut is already in the list. This is the assertion
-     * that says the list is shared state (SS5): appending must keep what is
+     * that says the list is shared state (§5): appending must keep what is
      * there, and the other shortcut's own keys must be untouched. */
     fresh();
     on_desktop("ubuntu:GNOME", "gnome");
     preset(MK " custom-keybindings ['" MK_PATH "cliphist/']");
     preset(MK_CHILD MK_PATH "cliphist/ binding <Super>v");
     run_module("wofi");
-    db_holds(
-        MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH "wofi/']",
-        "wofi: its path is APPENDED and the cliphist entry survives (SS5)");
+    db_holds(MK " custom-keybindings ['" MK_PATH "cliphist/', '" MK_PATH
+                "wofi/']",
+             "wofi: its path is APPENDED and the cliphist entry survives (§5)");
     db_holds(MK_CHILD MK_PATH "cliphist/ binding <Super>v",
              "wofi: the other shortcut's own binding is not disturbed");
 
@@ -479,14 +476,36 @@ int main(void) {
     db_holds(
         MK_CHILD MK_PATH "cliphist/ binding <Super>v",
         "cliphist: the chord is Super+V -- the Windows clipboard-history key");
+    db_holds(MK_CHILD MK_PATH
+             "cliphist/ command sh -c 'cliphist-wofi-img | wl-copy'",
+             "cliphist: the pipe runs under sh -c, since GNOME runs no shell "
+             "and would pass '|' to the picker as an argument");
 
     {
         int before = db_lines();
         run_module("cliphist");
         osr_assert_true(
             db_lines() == before,
-            "cliphist: a rerun registers nothing a second time (SS2)");
+            "cliphist: a rerun registers nothing a second time (§2)");
     }
+
+    /* A machine riced before the sh -c fix: the broken command is replaced,
+     * and a command the user wrote is left alone. */
+    fresh();
+    preset(MK " custom-keybindings ['" MK_PATH "cliphist/']");
+    preset(MK_CHILD MK_PATH "cliphist/ command cliphist-wofi-img | wl-copy");
+    run_module("cliphist");
+    db_holds(MK_CHILD MK_PATH
+             "cliphist/ command sh -c 'cliphist-wofi-img | wl-copy'",
+             "cliphist: the old pipe without sh -c is upgraded on a rerun");
+    osr_assert_true(strstr(gs(), "command cliphist-wofi-img") == NULL,
+                    "cliphist: and the broken command is gone");
+    fresh();
+    preset(MK " custom-keybindings ['" MK_PATH "cliphist/']");
+    preset(MK_CHILD MK_PATH "cliphist/ command my-picker");
+    run_module("cliphist");
+    db_holds(MK_CHILD MK_PATH "cliphist/ command my-picker",
+             "cliphist: a command the user set is kept");
 
     /* Super+V is GNOME's message tray by default. */
     fresh();
@@ -502,10 +521,9 @@ int main(void) {
     on_desktop("ubuntu:GNOME", "gnome");
     preset(MK " custom-keybindings ['" MK_PATH "custom0/']");
     run_module("cliphist");
-    db_holds(
-        MK " custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH
-           "cliphist/']",
-        "cliphist: a shortcut somebody else registered is preserved (SS5)");
+    db_holds(MK " custom-keybindings ['" MK_PATH "custom0/', '" MK_PATH
+                "cliphist/']",
+             "cliphist: a shortcut somebody else registered is preserved (§5)");
 
     /* ================================================================
      * 4. gnome-panel -- the GNOME top bar as a status bar
@@ -551,8 +569,28 @@ int main(void) {
         int before = db_lines();
         run_module("gnome-panel");
         osr_assert_true(db_lines() == before,
-                        "gnome-panel: a rerun writes no second value (SS2)");
+                        "gnome-panel: a rerun writes no second value (§2)");
     }
+
+    /* ================================================================
+     * 5. theming -- a GNOME key that did not take is reported
+     *
+     * gsettings exits 0 on a write dconf then drops, so theming reads each
+     * key back. This gsettings accepts every write and keeps none of them.
+     * ================================================================ */
+    osr_sb_stub_body(&sb, "gsettings",
+                     "[ \"$1\" = get ] && echo \"'Adwaita'\"\nexit 0\n");
+    osr_sb_env(&sb, "OSR_THEME", "gruvbox");
+    hs_path(&p, hs_text(&sb.osr_root), "themes/gruvbox");
+    osr_sb_env(&sb, "OSR_THEME_DIR", hs_text(&p));
+    fresh();
+    on_desktop("ubuntu:GNOME", "gnome");
+    osr_sb_run_core(&sb, "module", "run", "--theme-only", "theming",
+                    (const char *)NULL);
+    osr_assert_true(
+        strstr(osr_sb_capture_both(&sb), "gtk-theme did not take") != NULL,
+        "theming: a gsettings key that reads back as something else is "
+        "warned about, not taken on gsettings' exit status");
 
     hs_free(&p);
     osr_sb_free(&sb);

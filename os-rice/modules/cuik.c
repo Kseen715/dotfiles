@@ -5,7 +5,7 @@
  * flags nob.c emits, and its preprocessor expands the predefined `linux`
  * macro inside a header name, so `#include <linux/limits.h>` becomes
  * `couldn't find file: 1/limits.h` and the os-rice build stops there.
- * Installed for the same reason as arocc -- it is a real compiler, just not
+ * Installed for the same reason as arocc: it is a real compiler, just not
  * one that can build this tree yet.
  *
  * The build is unusual for a C compiler: build.lua drives it, and it needs
@@ -16,7 +16,7 @@
  * The binary reads its freestanding headers from the checkout, so
  * $PREFIX/bin/cuik is an exec wrapper, as in modules/xcc.c.
  *
- * Idempotent (SS2), user-local (~/.local/share/cuik), no elevation. C89.
+ * Idempotent (§2), user-local (~/.local/share/cuik), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 

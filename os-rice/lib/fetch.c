@@ -1,20 +1,15 @@
 /* lib/fetch.c -- downloads: fetch a URL to a buffer, to a file, or into
  * another program's stdin, and resolve what a redirect points at.
  *
- * ONE UNIT, TWO I/O HALVES. POSIX shells out to curl or wget, picking whichever
- * the box has and installing one when it has neither; what matters there is
- * the argv it builds, not the bytes it moves. Windows calls WinINet, because
- * there is no curl to assume and the system HTTP stack is already there,
- * already knows the machine's proxy, and needs no package.
+ * Two I/O halves. POSIX shells out to curl or wget, picking whichever the box
+ * has and installing one when it has neither; what matters there is the argv
+ * it builds. Windows calls WinINet: there is no curl to assume, and the system
+ * HTTP stack already knows the machine's proxy. Either half hands an https://
+ * URL to lib/tls.c where the system cannot reach it.
  *
- * THE TWO PARSERS ARE SHARED and sit above the split: pulling a filename out
- * of a URL and a Location out of a header block are string problems, not I/O
- * problems, and they are asserted on whichever host runs the suite
- * (test/unit_c/net_parse_test.c).
- *
- * OSR_NET_* is the status vocabulary both halves answer in, so a caller
- * distinguishes "no network" from "that URL 404s" without asking which
- * transport ran.
+ * The parsers, the GitHub lookup and the lib/tls.c sinks sit above the split:
+ * they are string work over whatever a transport returned
+ * (test/unit_c/net_parse_test.c, test/unit_c/net_test.c).
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -29,8 +24,9 @@
 #include "common.h"
 #include "cmds.h"
 #include "module.h"
+#include "tls.h"
 
-/* --- the two parsers, shared -------------------------------------------- */
+/* --- the parsers, shared -------------------------------------------------- */
 
 void osr_url_filename(const char *url, char *out, unsigned long out_sz) {
     const char *slash;
@@ -54,6 +50,7 @@ void osr_url_filename(const char *url, char *out, unsigned long out_sz) {
     out[len] = '\0';
 }
 
+/* ci_starts_with -- does s start with prefix, ASCII case ignored? */
 static int ci_starts_with(const char *s, const char *prefix) {
     unsigned long i;
     for (i = 0; prefix[i] != '\0'; i++) {
@@ -66,9 +63,10 @@ static int ci_starts_with(const char *s, const char *prefix) {
     return 1;
 }
 
-/* find_last_header_value -- last occurrence wins: a redirect chain repeats the
- * header block, and the last one describes the final response.
- */
+/* find_last_header_value -- the value of the last header_block line starting
+ * with prefix (case ignored), leading blanks skipped, its length in *val_len.
+ * NULL when no line does. The last wins: a redirect chain repeats the header
+ * block, and the last one describes the final response. */
 static const char *find_last_header_value(const char *header_block,
                                           const char *prefix,
                                           unsigned long *val_len) {
@@ -154,21 +152,8 @@ void osr_parse_location(const char *header_block, char *out,
     out[end] = '\0';
 }
 
-/* -------------------------------------------------------------------------
- * network I/O -- one implementation per platform, selected at compile time
- * (each target is already a separate build, per PLAN_UNIVERSAL.md's
- * "Architecture" section: no runtime OS branch where compile-time works).
- * ---------------------------------------------------------------------- */
+/* --- the JSON field and the version lookup over it, shared --------------- */
 
-/* --- the JSON field and the version lookup over it, shared -------------
- *
- * Neither has any I/O of its own: both are string work over whatever
- * osr_fetch_buffer returned, so which transport fetched it does not reach
- * here. osr_github_latest is what every builder resolves its version with.
- * ---------------------------------------------------------------------- */
-
-/* osr_json_string_field -- the first "<key>": "<value>" in a JSON blob, which
- * is all a vendor release feed's version needs. */
 int osr_json_string_field(Str *out, const char *json, const char *key) {
     Str pat;
     const char *p;
@@ -193,19 +178,12 @@ int osr_json_string_field(Str *out, const char *json, const char *key) {
     return found;
 }
 
-/* github_tag_via_redirect -- the tag github.com/<repo>/releases/latest sends a
- * client to. api.github.com allows 60 unauthenticated requests an hour PER IP,
- * and a CI runner shares its address with every other runner on that host, so
- * the limit is reached by someone else's jobs: the matrix run saw every
- * version lookup in an image fail at once ("could not resolve a tag for
- * lsd-rs/lsd") while the same image passed locally. github.com itself is not
- * metered that way, and its redirect carries the same tag, so it is asked
- * first and the API stays the fallback.
- *
- * A repo with no published release lands on /releases with no /tag/ in it,
- * which reads here as no answer and falls through to the API's own tags
- * lookup. So does a box whose downloader has no header-only mode (busybox
- * wget), where osr_fetch_final_url cannot see a redirect at all. */
+/* github_tag_via_redirect -- the tag github.com/<repo>/releases/latest
+ * redirects to, appended to out; 0 when there is none. Asked before the API:
+ * api.github.com allows 60 unauthenticated requests an hour per IP, which a
+ * shared CI runner exhausts with other people's jobs, and github.com is not
+ * metered that way. A repo with no release (no /tag/ in the target) or a
+ * downloader with no HEAD (busybox wget) reads as no answer. */
 static int github_tag_via_redirect(Str *out, const char *repo) {
     static const char marker[] = "/releases/tag/";
     Str url, resolved;
@@ -229,8 +207,8 @@ static int github_tag_via_redirect(Str *out, const char *repo) {
     return ok;
 }
 
-/* github_tag -- the body both entry points share. quiet drops the "could not
- * resolve" warning, which is what a caller with a fallback wants. */
+/* github_tag -- osr_github_latest's body; quiet drops the "could not resolve"
+ * warning for osr_github_latest_quiet. */
 static int github_tag(Str *out, const char *repo, int quiet) {
     Str url, json;
 
@@ -267,8 +245,30 @@ static int github_tag(Str *out, const char *repo, int quiet) {
 int osr_github_latest(Str *out, const char *repo) {
     return github_tag(out, repo, 0);
 }
+
 int osr_github_latest_quiet(Str *out, const char *repo) {
     return github_tag(out, repo, 1);
+}
+
+/* --- sinks for lib/tls.c, shared ------------------------------------------ */
+
+/* sink_to_file -- an osr_tls_get sink writing to the FILE * in ctx; 0 on a
+ * short write. */
+static int sink_to_file(void *ctx, const char *data, unsigned long len) {
+    return fwrite(data, 1, (size_t)len, (FILE *)ctx) == (size_t)len;
+}
+
+/* tls_to_file -- a whole download through lib/tls.c. Returns OSR_NET_*, and
+ * removes dest on failure so a half file never passes a size check. */
+static int tls_to_file(const char *url, const char *dest) {
+    FILE *out = fopen(dest, "wb");
+    int rc;
+
+    if (out == NULL) return OSR_NET_ERR;
+    rc = osr_tls_get(url, sink_to_file, out, NULL, 0, NULL);
+    if (fclose(out) != 0) rc = OSR_NET_ERR;
+    if (rc != OSR_NET_OK) remove(dest);
+    return rc;
 }
 
 #ifndef _WIN32
@@ -281,22 +281,13 @@ int osr_github_latest_quiet(Str *out, const char *repo) {
 #include <time.h>
 #include <unistd.h>
 
-#include "common.h"
-#include "module.h"
-#include "fetch.h"
-#include "tls.h"
-
-/* OSR_PROGRESS_MIN_BYTES -- below this, a download prints nothing. A meter for
- * a 30 KB tarball is noise; the number is roughly "big enough that the
- * terminal looks hung without one". */
+/* PROGRESS_MIN_DEFAULT -- below this ($OSR_PROGRESS_MIN_BYTES), a download
+ * prints no progress: a meter for a 30 KB tarball is noise. */
 #define PROGRESS_MIN_DEFAULT 1048576L /* 1 MiB */
 
-/* POLL_SLICE_NS -- how often the download loop LOOKS, as opposed to how often
- * it PRINTS. A reader wants a line every few seconds, not a wall of them, but
- * a download that finishes inside the print interval (every small one, and
- * every stubbed one in the test suite) should not wait out the rest of it.
- * Looking ten times a second costs nothing and bounds that tail at a tenth of
- * a second. */
+/* POLL_SLICE_NS -- how often the download loop looks, as opposed to how often
+ * it prints, so a download that finishes inside the print interval (every
+ * stubbed one in the test suite) does not wait out the rest of it. */
 #define POLL_SLICE_NS       100000000L /* 0.1s */
 #define POLL_SLICES_PER_SEC 10
 
@@ -325,21 +316,11 @@ static const char *external_backend(void) {
 }
 
 /* use_own_tls -- should this URL go through lib/tls.c rather than a
- * downloader program?
- *
- * Two ways in. $OSR_TLS=bearssl asks for it (osr_tls_needed), which is how
- * the path is exercised on a box that has curl. Otherwise it is the fallback
- * for a box that has NO downloader at all: a minimal container, an installer
- * running before any package is in. Either way it needs the client to have
- * been built in (nob's NOB_TLS=1) and it speaks HTTPS only; plain http://
- * still needs a program.
- *
- * $OSR_TLS=system is the way OUT of both, and it has to be read here rather
- * than left to osr_tls_needed(): the fallback below does not ask whether the
- * system TLS is old, only whether a downloader exists. The test harness pins
- * it, its sandbox having no downloader on purpose and no business opening a
- * socket to a real host.
- */
+ * downloader program? Only for https:// with the client built in (NOB_TLS=1),
+ * and then when $OSR_TLS=bearssl asks for it (osr_tls_needed) or the box has
+ * no downloader at all. $OSR_TLS=system opts out of both, read here because
+ * the no-downloader fallback never asks osr_tls_needed; the test harness pins
+ * it so its downloader-less sandbox never opens a real socket. */
 static int use_own_tls(const char *url) {
     if (url == NULL || strncmp(url, "https://", 8) != 0) return 0;
     if (!osr_tls_available()) return 0;
@@ -365,35 +346,15 @@ const char *osr_fetch_ensure(void) {
     return osr_fetch_backend();
 }
 
-/* --- sinks for the in-process transport ---------------------------------- */
-
-static int sink_to_file(void *ctx, const char *data, unsigned long len) {
-    return fwrite(data, 1, (size_t)len, (FILE *)ctx) == (size_t)len;
-}
-
+/* sink_to_str -- an osr_tls_get sink appending to the Str in ctx. */
 static int sink_to_str(void *ctx, const char *data, unsigned long len) {
     str_add((Str *)ctx, data, (size_t)len);
     return 1;
 }
 
-/* tls_to_file -- a whole download through lib/tls.c, dest removed on
- * failure so a half file is never left behind for the size check to pass. */
-static int tls_to_file(const char *url, const char *dest) {
-    FILE *out = fopen(dest, "wb");
-    int rc;
-
-    if (out == NULL) return 0;
-    rc = osr_tls_get(url, sink_to_file, out, NULL, 0, NULL);
-    if (fclose(out) != 0) rc = OSR_NET_ERR;
-    if (rc != OSR_NET_OK) {
-        remove(dest);
-        return 0;
-    }
-    return 1;
-}
-
-/* fetch_argv -- the backend's "stream this URL to stdout" invocation. */
-static size_t fetch_argv(const char *backend, const char *url, char *argv[5]) {
+/* fetch_argv -- the backend's "stream this URL to stdout" argv, into argv
+ * and NULL-terminated. */
+static void fetch_argv(const char *backend, const char *url, char *argv[5]) {
     size_t n = 0;
     if (strcmp(backend, "curl") == 0) {
         argv[n++] = (char *)"curl";
@@ -410,7 +371,6 @@ static size_t fetch_argv(const char *backend, const char *url, char *argv[5]) {
         argv[n++] = (char *)url;
     }
     argv[n] = NULL;
-    return n;
 }
 
 pid_t osr_fetch_child(const char *backend, const char *url, int write_fd) {
@@ -429,7 +389,9 @@ pid_t osr_fetch_child(const char *backend, const char *url, int write_fd) {
     return pid;
 }
 
-int osr_fetch_stdout(const char *url) {
+/* fetch_stdout -- stream a URL's body to this process's stdout. Returns 1 on
+ * success, 0 on a failed fetch or under the theme-only flag. */
+static int fetch_stdout(const char *url) {
     const char *backend;
     char *argv[5];
 
@@ -453,11 +415,8 @@ int osr_fetch_stdout(const char *url) {
     return osr_run(argv) == 0;
 }
 
-/* fetch_pipe -- `<fetch url> | <argv>`, argv run as the user or as root: a
- * payload that is piped into a command rather than saved. The one shape an
- * upstream installer script needs (`curl ... | sh -s -- -y`), and the reason
- * osr_fetch_child exists. Returns 1 when the RIGHT-hand side exited 0, as `$?`
- * after a shell pipeline does. */
+/* fetch_pipe -- osr_fetch_pipe_user/_root's body: the downloader forked onto
+ * a pipe that argv reads, argv run as root when as_root is set. */
 static int fetch_pipe(const char *url, char *const argv[], int as_root) {
     const char *backend;
     int fds[2];
@@ -466,9 +425,9 @@ static int fetch_pipe(const char *url, char *const argv[], int as_root) {
 
     if (osr_theme_only()) return osr_theme_only_skip("osr_fetch_stdout | ...");
     backend = osr_fetch_ensure();
-    /* A pipe needs a CHILD writing the far end while this process runs the
-     * reader, and lib/tls.c is a blocking in-process call -- so this one shape
-     * still wants a downloader program, even where the others do not. */
+    /* A pipe needs a child writing the far end while this process runs the
+     * reader, and lib/tls.c is a blocking in-process call, so this one shape
+     * still wants a downloader program. */
     if (*backend == '\0' || strcmp(backend, "bearssl") == 0) {
         osr_warn("no downloader found (need curl, wget, or busybox)");
         return 0;
@@ -512,9 +471,10 @@ int osr_fetch_buffer(Str *out, const char *url) {
     return osr_run_capture(argv, out);
 }
 
-/* download_argv -- the backend's "write this URL to a FILE" invocation. */
-static size_t download_argv(const char *backend, const char *url,
-                            const char *dest, char *argv[6]) {
+/* download_argv -- the backend's "write this URL to dest" argv, into argv
+ * and NULL-terminated. */
+static void download_argv(const char *backend, const char *url,
+                          const char *dest, char *argv[6]) {
     size_t n = 0;
     if (strcmp(backend, "curl") == 0) {
         argv[n++] = (char *)"curl";
@@ -535,7 +495,6 @@ static size_t download_argv(const char *backend, const char *url,
         argv[n++] = (char *)url;
     }
     argv[n] = NULL;
-    return n;
 }
 
 /* head_block -- the response headers of a HEAD, one block per redirect hop,
@@ -554,8 +513,7 @@ static void head_block(Str *out, const char *url) {
         argv[n++] = (char *)"20";
         argv[n++] = (char *)url;
     } else if (strcmp(backend, "wget") == 0) {
-        /* wget prints the headers on STDERR under --spider -S, which is why
-         * this one is captured with stderr folded in. */
+        /* wget prints the headers on stderr under --spider -S. */
         argv[n++] = (char *)"wget";
         argv[n++] = (char *)"--spider";
         argv[n++] = (char *)"-S";
@@ -570,15 +528,10 @@ static void head_block(Str *out, const char *url) {
     argv[n] = NULL;
 
     str_init(&raw);
-    if (strcmp(backend, "wget") == 0) {
-        Str both;
-        str_init(&both);
-        osr_run_capture_err(argv, &both);
-        str_add(&raw, str_text(&both), both.len);
-        str_free(&both);
-    } else {
+    if (strcmp(backend, "wget") == 0)
+        osr_run_capture_err(argv, &raw);
+    else
         osr_run_capture(argv, &raw);
-    }
     for (i = 0; i < raw.len; i++) {
         if (raw.p[i] != '\r') str_addc(out, raw.p[i]);
     }
@@ -597,8 +550,6 @@ long osr_fetch_remote_size(const char *url) {
     }
     str_init(&head);
     head_block(&head, url);
-    /* The LAST Content-Length wins: a redirect chain prints one header block
-     * per hop, and only the final hop describes the payload. */
     size = osr_parse_content_length(str_text(&head));
     str_free(&head);
     return size;
@@ -633,11 +584,10 @@ static long file_size(const char *path) {
     return (long)st.st_size;
 }
 
-/* fit_left -- text truncated to width, tail-cropped with a "..." marker so the
- * byte counts that follow it on the line are never the part that falls off the
- * right edge (§3: ASCII, no unicode ellipsis). A width too small for even the
- * marker yields nothing, which is the honest answer on a very narrow terminal:
- * the numbers are what matter. */
+/* fit_left -- text appended to out, cut to width with a "..." marker (D-2:
+ * ASCII, no unicode ellipsis), so the byte counts after it on the line are
+ * never what falls off the right edge. Nothing when width cannot hold even
+ * the marker: on a very narrow terminal the numbers are what matter. */
 static void fit_left(Str *out, const char *text, long width) {
     size_t len = strlen(text);
 
@@ -650,22 +600,39 @@ static void fit_left(Str *out, const char *text, long width) {
     }
 }
 
-/* poll_slice -- one look's worth of waiting. */
-static void poll_slice(void) {
+/* wait_slices -- waitpid(WNOHANG) on pid once per POLL_SLICE_NS, at most
+ * slices times. Returns pid once reaped (*status filled in), -1 on error, 0
+ * while it still runs. Not kill(pid, 0): that succeeds forever on an unreaped
+ * zombie. */
+static pid_t wait_slices(pid_t pid, int *status, long slices) {
     struct timespec ts;
+    pid_t done = 0;
+
     ts.tv_sec = 0;
     ts.tv_nsec = POLL_SLICE_NS;
-    nanosleep(&ts, NULL);
+    while (slices-- > 0) {
+        done = waitpid(pid, status, WNOHANG);
+        if (done != 0) break;
+        nanosleep(&ts, NULL);
+    }
+    return done;
 }
 
-/* progress_line -- the one line a poll prints: the fitted name, then the byte
- * counts. */
-static void progress_line(Str *out, const char *name, long now, long total,
-                          long pct) {
-    Str num;
-    long cols = env_long("OSR_COLS", term_cols());
+/* report_progress -- print dest's progress line when its percentage of total
+ * differs from last: the name fitted to $OSR_COLS, then the byte counts.
+ * Returns the percentage, the next call's last. */
+static long report_progress(const char *name, const char *dest, long total,
+                            long last) {
+    Str line, num;
+    long now = file_size(dest);
+    long pct = total > 0 ? now * 100 / total : 100;
+    long cols;
 
-    str_init(&num);
+    if (pct > 100) pct = 100;
+    if (pct == last) return pct;
+
+    str_initv(&line, &num, (Str *)NULL);
+    cols = env_long("OSR_COLS", term_cols());
     str_addl(&num, now / 1048576);
     str_addz(&num, " MiB / ");
     str_addl(&num, total / 1048576);
@@ -673,33 +640,32 @@ static void progress_line(Str *out, const char *name, long now, long total,
     str_addl(&num, pct);
     str_addz(&num, "%)");
 
-    str_addz(out, "  ");
-    fit_left(out, name, cols - (long)num.len - 3);
-    str_addc(out, ' ');
-    str_add(out, str_text(&num), num.len);
-    str_addc(out, '\n');
-    str_free(&num);
+    str_addz(&line, "  ");
+    fit_left(&line, name, cols - (long)num.len - 3);
+    str_addc(&line, ' ');
+    str_add(&line, str_text(&num), num.len);
+    str_addc(&line, '\n');
+    out_flush(&line);
+    str_freev(&line, &num, (Str *)NULL);
+    return pct;
 }
 
 int osr_fetch_download(const char *url, const char *dest, long expected) {
+    /* Over 40 lines: the plain run, then the forked one polled for progress. */
     const char *backend;
     char *argv[6];
     long total = expected;
     long min_bytes = env_long("OSR_PROGRESS_MIN_BYTES", PROGRESS_MIN_DEFAULT);
-    long poll_secs = env_long("OSR_DOWNLOAD_POLL", 3);
-    long slices;
+    long slices = env_long("OSR_DOWNLOAD_POLL", 3) * POLL_SLICES_PER_SEC;
     long last = -1;
     char name[512];
-    pid_t pid;
+    pid_t pid, done;
     int status;
-    int reaped = 0;
 
     if (osr_theme_only()) return !osr_theme_only_skip("osr_download");
-    /* No progress meter on this path: the transfer is in-process and blocking,
-     * so there is no growing file to poll from a parent.
-     * ponytail: fork the same way the argv path does if a big download over
-     * this transport ever looks hung. */
-    if (use_own_tls(url)) return tls_to_file(url, dest);
+    /* shortcut: no progress meter over lib/tls.c, whose transfer is blocking
+     * and in process; fork like the argv path if a big one ever looks hung. */
+    if (use_own_tls(url)) return tls_to_file(url, dest) == OSR_NET_OK;
     backend = osr_fetch_ensure();
 
     if (*backend == '\0') {
@@ -711,8 +677,8 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
     if (total < 0) total = 0;
     if (total < min_bytes) return osr_run(argv) == 0;
 
-    /* Each line names what is being fetched: several steps download something,
-     * and a bare percentage in the live window says nothing about which. */
+    /* Each line names the file: several steps download something, and a bare
+     * percentage in the live window says nothing about which. */
     osr_url_filename(url, name, sizeof(name));
 
     fflush(stdout);
@@ -722,61 +688,22 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
         execvp(argv[0], argv);
         _exit(127);
     }
-    /* Progress is printed as ordinary NEWLINE-terminated lines, polled off the
-     * growing file rather than taken from the downloader: no backend agrees on
-     * a progress format, and all of them redraw with \r on one line, which
-     * the step's live window, being a `tail` over a logfile, renders as one
-     * endless line. */
-    slices = (poll_secs > 0 ? poll_secs : 1) * POLL_SLICES_PER_SEC;
-    for (;;) {
-        long now, pct, waited;
-        Str line;
-        pid_t done = 0;
-
-        /* One print interval, looked at a slice at a time. waitpid rather
-         * than kill(pid, 0): kill succeeds forever on an unreaped zombie, and
-         * the loop would never end. */
-        for (waited = 0; waited < slices; waited++) {
-            done = waitpid(pid, &status, WNOHANG);
-            if (done == pid || done < 0) break;
-            poll_slice();
-        }
-        if (done == pid || done < 0) {
-            reaped = 1;
-            break;
-        }
-
-        now = file_size(dest);
-        pct = total > 0 ? now * 100 / total : 100;
-        if (pct > 100) pct = 100;
-        if (pct == last) continue;
-        str_init(&line);
-        progress_line(&line, name, now, total, pct);
-        out_flush(&line);
-        str_free(&line);
-        last = pct;
-    }
-    if (!reaped && waitpid(pid, &status, 0) < 0) return 0;
-    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return 0;
+    /* Whole lines polled off the growing file, not the downloader's meter:
+     * every backend redraws with \r, which the live window (a tail over a log
+     * file) renders as one endless line. */
+    if (slices <= 0) slices = POLL_SLICES_PER_SEC;
+    while ((done = wait_slices(pid, &status, slices)) == 0)
+        last = report_progress(name, dest, total, last);
+    if (done != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return 0;
 
     /* The finished size, always: a transfer that completed inside the first
-     * interval printed nothing at all above, and a meter that opens and never
-     * closes reads as an install that stopped halfway. */
-    {
-        long now = file_size(dest);
-        long pct = total > 0 ? now * 100 / total : 100;
-        if (pct > 100) pct = 100;
-        if (pct != last) {
-            Str line;
-            str_init(&line);
-            progress_line(&line, name, now, total, pct);
-            out_flush(&line);
-            str_free(&line);
-        }
-    }
+     * interval printed nothing, and a meter that never closes reads as an
+     * install that stopped halfway. */
+    (void)report_progress(name, dest, total, last);
     return 1;
 }
 
+/* net_usage -- the `osr net` help, to stderr. Returns 2. */
 static int net_usage(void) {
     fputs("usage: osr net <subcommand> [args]\n\n", stderr);
     fputs("  backend                     which downloader this box has\n",
@@ -807,7 +734,7 @@ int osr_net_main(int argc, char **argv) {
         return osr_fetch_download(argv[2], argv[3], expected) ? 0 : 1;
     }
     if (strcmp(argv[1], "fetch") == 0 && argc == 3) {
-        return osr_fetch_stdout(argv[2]) ? 0 : 1;
+        return fetch_stdout(argv[2]) ? 0 : 1;
     }
     if (strcmp(argv[1], "size") == 0 && argc == 3) {
         long n = osr_fetch_remote_size(argv[2]);
@@ -844,7 +771,7 @@ int osr_net_main(int argc, char **argv) {
 #include <io.h>
 
 #ifndef WINVER
-#define WINVER 0x0501 /* Windows XP floor -- see PLAN_UNIVERSAL.md */
+#define WINVER 0x0501 /* Windows XP floor */
 #endif
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -855,33 +782,20 @@ int osr_net_main(int argc, char **argv) {
 #include <wininet.h>
 #include <stdio.h>
 
-#include "tls.h"
-
+/* wininet_open_session -- a WinINet session with the system's proxy settings,
+ * NULL on failure; the caller closes it. */
 static HINTERNET wininet_open_session(void) {
     return InternetOpenA("os-rice/1.0", INTERNET_OPEN_TYPE_PRECONFIG, NULL,
                          NULL, 0);
 }
 
-/* --- the second transport ------------------------------------------------
- *
- * WinINet is the right answer on any Windows whose schannel can still finish
- * a handshake: it knows the machine's proxy and its root store, and it is
- * already installed. Windows XP's cannot -- it stops at TLS 1.0 -- so on that
- * tier every https:// URL goes through lib/tls.c instead, which brings its own
- * TLS and its own trust store. Plain http:// stays on WinINet either way,
- * since nothing about it is broken there.
- *
- * The four raw entry points below each begin with this check. Everything
- * above them (osr_fetch_download and friends) is unchanged and does not know
- * which transport carried the bytes.
- */
+/* use_own_tls -- should this URL go through lib/tls.c rather than WinINet?
+ * Only an https:// one on a Windows whose schannel cannot finish a modern
+ * handshake (XP stops at TLS 1.0: osr_tls_needed). Elsewhere WinINet knows the
+ * proxy and the root store, and plain http:// is not broken anywhere. */
 static int use_own_tls(const char *url) {
     return url != NULL && strncmp(url, "https://", 8) == 0
            && osr_tls_available() && osr_tls_needed();
-}
-
-static int sink_to_file(void *ctx, const char *data, unsigned long len) {
-    return fwrite(data, 1, (size_t)len, (FILE *)ctx) == (size_t)len;
 }
 
 typedef struct {
@@ -890,6 +804,8 @@ typedef struct {
     unsigned long cap;
 } BufSink;
 
+/* sink_to_buffer -- an osr_tls_get sink growing the BufSink in ctx, always
+ * with room for a closing NUL. 0 when out of memory. */
 static int sink_to_buffer(void *ctx, const char *data, unsigned long len) {
     BufSink *b = (BufSink *)ctx;
 
@@ -907,9 +823,8 @@ static int sink_to_buffer(void *ctx, const char *data, unsigned long len) {
     return 1;
 }
 
-int osr_net_available(void) { return 1; }
-
 int osr_download(const char *url, const char *dest_path) {
+    /* Over 40 lines: two WinINet handles and a file, unwound on failure. */
     HINTERNET hSession;
     HINTERNET hUrl;
     FILE *fp;
@@ -918,16 +833,7 @@ int osr_download(const char *url, const char *dest_path) {
     int rc;
 
     if (url == NULL || dest_path == NULL) return OSR_NET_ERR;
-
-    if (use_own_tls(url)) {
-        FILE *out = fopen(dest_path, "wb");
-        int tls_rc;
-        if (out == NULL) return OSR_NET_ERR;
-        tls_rc = osr_tls_get(url, sink_to_file, out, NULL, 0, NULL);
-        if (fclose(out) != 0) tls_rc = OSR_NET_ERR;
-        if (tls_rc != OSR_NET_OK) remove(dest_path);
-        return tls_rc;
-    }
+    if (use_own_tls(url)) return tls_to_file(url, dest_path);
 
     hSession = wininet_open_session();
     if (hSession == NULL) return OSR_NET_ERR;
@@ -966,41 +872,17 @@ int osr_download(const char *url, const char *dest_path) {
     return rc;
 }
 
-int osr_fetch_to_buffer(const char *url, char **out_buf,
-                        unsigned long *out_len) {
+/* wininet_to_sink -- read url's body through WinINet into sink. Returns
+ * OSR_NET_*. */
+static int wininet_to_sink(const char *url, BufSink *sink) {
     HINTERNET hSession;
     HINTERNET hUrl;
     char chunk[8192];
     DWORD read_bytes;
-    char *buf;
-    unsigned long cap;
-    unsigned long len;
-
-    *out_buf = NULL;
-    *out_len = 0;
-    if (url == NULL) return OSR_NET_ERR;
-
-    if (use_own_tls(url)) {
-        BufSink sink;
-        memset(&sink, 0, sizeof(sink));
-        if (osr_tls_get(url, sink_to_buffer, &sink, NULL, 0, NULL)
-            != OSR_NET_OK) {
-            free(sink.buf);
-            return OSR_NET_ERR;
-        }
-        if (sink.buf == NULL) {
-            sink.buf = (char *)malloc(1);
-            if (sink.buf == NULL) return OSR_NET_ERR;
-        }
-        sink.buf[sink.len] = '\0';
-        *out_buf = sink.buf;
-        *out_len = sink.len;
-        return OSR_NET_OK;
-    }
+    int rc = OSR_NET_OK;
 
     hSession = wininet_open_session();
     if (hSession == NULL) return OSR_NET_ERR;
-
     hUrl = InternetOpenUrlA(hSession, url, NULL, 0,
                             INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_RELOAD,
                             0);
@@ -1009,56 +891,58 @@ int osr_fetch_to_buffer(const char *url, char **out_buf,
         return OSR_NET_ERR;
     }
 
-    buf = NULL;
-    cap = 0;
-    len = 0;
-
     for (;;) {
         if (!InternetReadFile(hUrl, chunk, sizeof(chunk), &read_bytes)) {
-            free(buf);
-            InternetCloseHandle(hUrl);
-            InternetCloseHandle(hSession);
-            return OSR_NET_ERR;
+            rc = OSR_NET_ERR;
+            break;
         }
         if (read_bytes == 0) break;
-
-        if (len + read_bytes + 1 > cap) {
-            unsigned long new_cap = (cap == 0) ? 16384UL : cap * 2;
-            char *new_buf;
-            while (new_cap < len + read_bytes + 1) new_cap *= 2;
-            new_buf = (char *)realloc(buf, new_cap);
-            if (new_buf == NULL) {
-                free(buf);
-                InternetCloseHandle(hUrl);
-                InternetCloseHandle(hSession);
-                return OSR_NET_ERR;
-            }
-            buf = new_buf;
-            cap = new_cap;
+        if (!sink_to_buffer(sink, chunk, read_bytes)) {
+            rc = OSR_NET_ERR;
+            break;
         }
-        memcpy(buf + len, chunk, read_bytes);
-        len += read_bytes;
     }
 
     InternetCloseHandle(hUrl);
     InternetCloseHandle(hSession);
+    return rc;
+}
 
-    if (buf == NULL) {
-        buf = (char *)malloc(1);
-        if (buf == NULL) return OSR_NET_ERR;
+int osr_fetch_to_buffer(const char *url, char **out_buf,
+                        unsigned long *out_len) {
+    BufSink sink;
+    int rc;
+
+    *out_buf = NULL;
+    *out_len = 0;
+    if (url == NULL) return OSR_NET_ERR;
+
+    memset(&sink, 0, sizeof(sink));
+    if (use_own_tls(url))
+        rc = osr_tls_get(url, sink_to_buffer, &sink, NULL, 0, NULL);
+    else
+        rc = wininet_to_sink(url, &sink);
+    if (rc == OSR_NET_OK && sink.buf == NULL) {
+        sink.buf = (char *)malloc(1);
+        if (sink.buf == NULL) rc = OSR_NET_ERR;
     }
-    buf[len] = '\0';
-    *out_buf = buf;
-    *out_len = len;
+    if (rc != OSR_NET_OK) {
+        free(sink.buf);
+        return OSR_NET_ERR;
+    }
+
+    sink.buf[sink.len] = '\0';
+    *out_buf = sink.buf;
+    *out_len = sink.len;
     return OSR_NET_OK;
 }
 
-/* wininet_head_open -- crack url, connect, send a HEAD request. Leaves
- * hSession/hConnect open (caller closes all three) so both callers below
- * can query the still-live hRequest afterward.
- */
+/* wininet_head_open -- crack url, connect, send a HEAD request. Returns the
+ * still-live request handle, NULL on failure; the caller closes it and the
+ * session and connection handles left in *hSession_out and *hConnect_out. */
 static HINTERNET wininet_head_open(const char *url, HINTERNET *hSession_out,
                                    HINTERNET *hConnect_out) {
+    /* Over 40 lines: three WinINet handles, each unwound on its own failure. */
     HINTERNET hSession;
     HINTERNET hConnect;
     HINTERNET hRequest;
@@ -1110,39 +994,6 @@ static HINTERNET wininet_head_open(const char *url, HINTERNET *hSession_out,
     return hRequest;
 }
 
-long osr_remote_size(const char *url) {
-    HINTERNET hSession;
-    HINTERNET hConnect;
-    HINTERNET hRequest;
-    char headers[8192];
-    DWORD dw_len;
-    long result;
-
-    if (url == NULL) return -1;
-
-    if (use_own_tls(url)) {
-        long len = -1;
-        if (osr_tls_get(url, NULL, NULL, NULL, 0, &len) != OSR_NET_OK)
-            return -1;
-        return len;
-    }
-
-    hRequest = wininet_head_open(url, &hSession, &hConnect);
-    if (hRequest == NULL) return -1;
-
-    result = -1;
-    dw_len = (DWORD)sizeof(headers);
-    if (HttpQueryInfoA(hRequest, HTTP_QUERY_RAW_HEADERS_CRLF, headers, &dw_len,
-                       NULL)) {
-        result = osr_parse_content_length(headers);
-    }
-
-    InternetCloseHandle(hRequest);
-    InternetCloseHandle(hConnect);
-    InternetCloseHandle(hSession);
-    return result;
-}
-
 int osr_final_url(const char *url, char *out, unsigned long out_sz) {
     HINTERNET hSession;
     HINTERNET hConnect;
@@ -1172,13 +1023,11 @@ int osr_final_url(const char *url, char *out, unsigned long out_sz) {
     return rc;
 }
 
-/* --- the fetch.h surface, over WinINet -------------------------------------
+/* --- the fetch.h verbs, over the raw transport ---------------------------
  *
- * The same seven entry points the POSIX half publishes, so that a builder or a
- * module reads the same on either system. What has no meaning here is said
- * plainly rather than faked: there is no downloader to CHOOSE and none to
- * install, because the transport is part of the operating system.
- * ------------------------------------------------------------------------ */
+ * There is no downloader to choose and none to install: the transport is part
+ * of the operating system.
+ */
 
 const char *osr_fetch_backend(void) {
     return (osr_tls_available() && osr_tls_needed()) ? "bearssl" : "wininet";
@@ -1196,7 +1045,9 @@ int osr_fetch_buffer(Str *out, const char *url) {
     return 1;
 }
 
-int osr_fetch_stdout(const char *url) {
+/* fetch_stdout -- stream a URL's body to this process's stdout. Returns 1 on
+ * success, 0 on a failed fetch or under the theme-only flag. */
+static int fetch_stdout(const char *url) {
     Str body;
     int ok;
 
@@ -1207,16 +1058,13 @@ int osr_fetch_stdout(const char *url) {
     return ok;
 }
 
-/* osr_fetch_download -- to a file, with the size check the POSIX half makes:
- * a truncated download that still exits 0 is the failure this catches, and a
- * proxy or a captive portal produces exactly that. expected <= 0 means the
- * caller does not know the size and only "did it arrive" is asked. */
 int osr_fetch_download(const char *url, const char *dest, long expected) {
     if (osr_theme_only()) return !osr_theme_only_skip("osr_download");
     if (osr_download(url, dest) != OSR_NET_OK) {
         osr_warnf("download failed: %s", url);
         return 0;
     }
+    /* A proxy or a captive portal truncates a download that still succeeds. */
     if (expected > 0) {
         FILE *fp = fopen(dest, "rb");
         long got = -1;
@@ -1244,16 +1092,10 @@ int osr_fetch_final_url(Str *out, const char *url) {
     return 1;
 }
 
-/* osr_fetch_pipe_user / osr_fetch_pipe_root -- `<fetch> | <program>`, which on
- * POSIX is a real pipe between two processes.
- *
- * There is no fork here to hold the writing end, so the body is fetched to a
- * temp file and the file is fed to the program's stdin. The program sees the
- * same bytes on the same descriptor; what it does not see is a stream that
- * arrives while it runs, which no caller in this tree depends on -- every one
- * of them is `<installer script> | <shell>`, and a shell reads its script to
- * the end before acting anyway.
- */
+/* fetch_pipe -- osr_fetch_pipe_user/_root's body. With no fork to hold a
+ * pipe's writing end, the body goes to a temp file fed to argv's stdin: argv
+ * sees the same bytes, only not while they arrive, and every caller pipes an
+ * installer script into a shell, which reads to the end before acting. */
 static int fetch_pipe(const char *url, char *const argv[], int as_root) {
     Str tmp;
     int rc = 0;
@@ -1291,9 +1133,23 @@ int osr_fetch_pipe_root(const char *url, char *const argv[]) {
     return fetch_pipe(url, argv, 1);
 }
 
+/* net_usage -- the `osr net` help, to stderr. Returns 2. */
+static int net_usage(void) {
+    fputs("usage: osr net <subcommand> [args]\n\n", stderr);
+    fputs("  get <url>                 print the body\n", stderr);
+    fputs("  download <url> <dest>     write it to a file\n", stderr);
+    fputs(
+        "  final-url <url>           follow the redirects, print where it lands\n",
+        stderr);
+    fputs("  github-latest <owner/repo>  the newest release tag\n", stderr);
+    fputs("  backend                   which transport this build uses\n",
+          stderr);
+    return 2;
+}
+
 int osr_net_main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "get") == 0) {
-        return osr_fetch_stdout(argv[2]) ? 0 : 1;
+        return fetch_stdout(argv[2]) ? 0 : 1;
     }
     if (argc == 4 && strcmp(argv[1], "download") == 0) {
         return osr_fetch_download(argv[2], argv[3], 0) ? 0 : 1;
@@ -1326,17 +1182,7 @@ int osr_net_main(int argc, char **argv) {
         printf("%s\n", osr_fetch_backend());
         return 0;
     }
-
-    fputs("usage: osr net <subcommand> [args]\n\n", stderr);
-    fputs("  get <url>                 print the body\n", stderr);
-    fputs("  download <url> <dest>     write it to a file\n", stderr);
-    fputs(
-        "  final-url <url>           follow the redirects, print where it lands\n",
-        stderr);
-    fputs("  github-latest <owner/repo>  the newest release tag\n", stderr);
-    fputs("  backend                   which transport this build uses\n",
-          stderr);
-    return 2;
+    return net_usage();
 }
 
 #endif /* _WIN32 */

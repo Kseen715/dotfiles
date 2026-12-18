@@ -18,22 +18,21 @@
  * manifest's order is the order modules run in, so the step counter and the
  * sequence below are asserting the one guarantee a rice author has.
  *
- * Hermetic: a fixture tree of stub modules and rices, a sandbox $HOME resolved
- * through a fixture passwd file, and $PATH reduced to stubs -- so no module
- * installs anything and the runner never touches the real home of whoever runs
- * the suite.
- *
- * Replaces test/unit/install_c_parity.sh. See test/harness.h.
+ * Hermetic: a fixture tree of rices, a sandbox $HOME resolved through a
+ * fixture passwd file, and $PATH reduced to stubs -- so the modules (real
+ * one-package ones) install nothing and the runner never touches the real
+ * home of whoever runs the suite.
  */
 #include "../harness.c"
 
 static OsrSandbox sb;
 
+/* at -- the absolute path of a sandbox file. */
 static const char *at(const char *rel) { return osr_sb_at(&sb, rel); }
 
 /* run -- `install.sh <args>`, the shim people actually type, out of a fixture
- * tree rather than the real one. Up to four arguments, which is every shape
- * the option loop is exercised with below. */
+ * tree rather than the real one. Up to five arguments, NULL for the unused,
+ * which is every shape the option loop is exercised with below. */
 static int run(const char *a, const char *b, const char *c, const char *d,
                const char *e) {
     char *argv[8];
@@ -60,9 +59,12 @@ static int run(const char *a, const char *b, const char *c, const char *d,
     return rc;
 }
 
+/* said -- assert the last run's output contains needle. */
 static void said(const char *needle, const char *label) {
     osr_assert_true(strstr(osr_sb_capture_both(&sb), needle) != NULL, label);
 }
+
+/* quiet_about -- assert the last run's output does not contain needle. */
 static void quiet_about(const char *needle, const char *label) {
     osr_assert_true(strstr(osr_sb_capture_both(&sb), needle) == NULL, label);
 }
@@ -76,6 +78,7 @@ static int order(const char *first, const char *second) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another over a shared sandbox. */
     HStr p;
 
     osr_sb_init(&sb);
@@ -88,7 +91,6 @@ int main(void) {
      * lives -- the shim would otherwise exec into nothing. */
     osr_sb_mkdir(&sb, "tree/rices/demo");
     osr_sb_mkdir(&sb, "tree/rices/broken");
-    osr_sb_mkdir(&sb, "tree/modules");
     {
         static const struct {
             const char *from;
@@ -140,38 +142,16 @@ int main(void) {
                  "theme: nord\n"
                  "themes: nord xin\n"
                  "\n"
-                 "demo-one   \n"
-                 "\t demo-two\t\n"
+                 "htop   \n"
+                 "\t ncdu\t\n"
                  "require: cmd:sh\n"
-                 "demo-three # trailing comment\n"
+                 "inxi # trailing comment\n"
                  "#full comment\n"
                  "require: cmd:sed\n"
-                 "demo-last",
+                 "zip",
                  0644);
     /* A rice directory with no rice.list in it. */
-    osr_sb_write(&sb, "tree/rices/broken/nothing-here", "demo-one\n", 0644);
-
-    {
-        static const char *const mods[] = { "demo-one",   "demo-two",
-                                            "demo-three", "demo-last",
-                                            "other",      NULL };
-        int i;
-        for (i = 0; mods[i] != NULL; i++) {
-            HStr rel, body;
-            hs_init(&rel);
-            hs_init(&body);
-            hs_add(&rel, "tree/modules/");
-            hs_add(&rel, mods[i]);
-            hs_add(&rel, ".sh");
-            hs_add(&body, "# session: x11\n# themable: yes\n");
-            hs_add(&body, "printf \"STUB module ");
-            hs_add(&body, mods[i]);
-            hs_add(&body, " ran\\n\"\n");
-            osr_sb_write(&sb, hs_text(&rel), hs_text(&body), 0644);
-            hs_free(&rel);
-            hs_free(&body);
-        }
-    }
+    osr_sb_write(&sb, "tree/rices/broken/nothing-here", "htop\n", 0644);
 
     /* The account being riced is resolved through a fixture passwd file, so
      * the runner cannot reach the real home of whoever runs the suite. */
@@ -184,6 +164,10 @@ int main(void) {
         osr_sb_write(&sb, "etc/passwd", hs_text(&line), 0644);
         hs_free(&line);
     }
+    /* The modules are real one-package ones: the package manager says
+     * "not installed" and then installs nothing. */
+    osr_sb_stub(&sb, "dpkg", 1);
+    osr_sb_stub(&sb, "apt-get", 0);
     osr_sb_env(&sb, "OSR_PASSWD_FILE", at("etc/passwd"));
     osr_sb_env(&sb, "OSR_SHELLS_FILE", at("etc/shells"));
     osr_sb_env(&sb, "USER", "tester");
@@ -215,11 +199,7 @@ int main(void) {
 
     osr_assert_rc(run("--list-modules", NULL, NULL, NULL, NULL), 0,
                   "--list-modules exits 0");
-    said("demo-one", "--list-modules names the tree's own modules");
-    said("fastfetch",
-         "--list-modules also names the core's COMPILED-IN registry -- the two "
-         "tiers coexist, and a listing that showed only the directory would "
-         "have gone silently empty as modules moved to C");
+    said("fastfetch", "--list-modules names the registry's modules");
 
     /* ================================================================
      * 2. Every error path
@@ -249,10 +229,7 @@ int main(void) {
     /* An option that takes an operand, given none. */
     osr_assert_rc(run("--user", NULL, NULL, NULL, NULL), 1,
                   "an option missing its operand exits 1");
-    said("user needs a name",
-         "and says which option was missing what -- the shell original died "
-         "inside its own ${x:?...} expansion and exited 2, which told the user "
-         "nothing");
+    said("user needs a name", "and says which option was missing what");
 
     /* ================================================================
      * 3. A whole run, and the manifest it parsed
@@ -260,17 +237,15 @@ int main(void) {
     osr_assert_rc(run("demo", NULL, NULL, NULL, NULL), 0,
                   "a plain rice install succeeds");
 
-    said("STUB module demo-one ran", "manifest: the first module ran");
-    said("STUB module demo-two ran",
+    said("Installing htop", "manifest: the first module ran");
+    said("Installing ncdu",
          "manifest: and the one written with a leading tab and a trailing tab");
-    said("STUB module demo-three ran",
+    said("Installing inxi",
          "manifest: and the one with a trailing comment after its name");
-    said("STUB module demo-last ran",
+    said("Installing zip",
          "manifest: and the last line, which has no trailing newline at all");
-    quiet_about(
-        "STUB module other ran",
-        "manifest: a rice runs ONLY its own modules -- `other` exists in the "
-        "tree and is not in this rice");
+    quiet_about("Installing Celluloid",
+                "manifest: a rice runs ONLY its own modules");
 
     quiet_about("module: theme",
                 "manifest: `theme:` is a directive, not a module named theme:");
@@ -279,25 +254,17 @@ int main(void) {
     said("require cmd:sed", "manifest: and so does the second one");
 
     osr_assert_true(
-        order("demo-one", "demo-two") && order("demo-two", "demo-three")
-            && order("demo-three", "demo-last"),
+        order("module: htop", "module: ncdu")
+            && order("module: ncdu", "module: inxi")
+            && order("module: inxi", "module: zip"),
         "manifest: the modules run in the order the manifest lists them -- "
         "that order IS the dependency graph, which is why there is no DAG");
 
-    said("[01/04] module: demo-one",
+    said("[01/04] module: htop",
          "the step counter counts the modules the manifest yielded, so a "
          "directive that leaked in would show up as a wrong total");
     said("theme: nord",
          "the rice's own `theme:` line is the default when none is asked for");
-
-    /* A .sh module still runs, and a rice.list never says which tier it
-     * wanted. What such a module no longer gets is os-rice's own verbs:
-     * pkg_install and the rest are C functions now, so a shell module runs
-     * with the facts in its environment and plain sh. Enough for a one-off
-     * local module; a real one is written in C. */
-    said("STUB module demo-one ran",
-         "a shell module still runs through the C runner -- nothing in a "
-         "rice.list says which tier a module is written in");
 
     /* The state is written at the end, and it records both axes. */
     {
@@ -360,12 +327,12 @@ int main(void) {
                   "in that order and a loop that stopped at the first operand "
                   "would silently ignore them");
 
-    osr_assert_rc(run("--module", "demo-one", "demo-two", NULL, NULL), 0,
+    osr_assert_rc(run("--module", "htop", "ncdu", NULL, NULL), 0,
                   "--module runs a list of modules with no rice at all");
-    said("STUB module demo-one ran", "--module: the named modules run");
-    said("STUB module demo-two ran", "--module: both of them");
+    said("Installing htop", "--module: the named modules run");
+    said("Installing ncdu", "--module: both of them");
     quiet_about(
-        "STUB module demo-three ran",
+        "Installing inxi",
         "--module: and nothing else -- this is the verb for reinstalling one "
         "thing without touching the rest of a box");
 
@@ -385,7 +352,7 @@ int main(void) {
          "switch: the closing line says a switch happened rather than an "
          "install -- packages are accreted and only the theme layers are "
          "replaced, and telling the user otherwise would be a lie");
-    said("STUB module demo-one ran",
+    said("Installing htop",
          "switch: and it is the same engine underneath -- the modules run");
     osr_sb_env(&sb, "OSR_MODE", "");
 

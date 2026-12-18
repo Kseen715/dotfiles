@@ -14,6 +14,33 @@
 
 #include <stddef.h>
 
+/* bind_gnome_launcher -- Super+R on a GNOME session runs rofi, taking the
+ * chord from GNOME Shell and from wofi. Last launcher module installed owns
+ * Super+R; wofi does the same to rofi. */
+static void bind_gnome_launcher(void) {
+    /* rofi is the fastest launcher that opens under mutter (~100ms to a
+     * window, against wofi's ~360ms without icons). Its Wayland backend wants
+     * wlr-layer-shell, which mutter lacks ("Rofi on wayland requires support
+     * for the layer shell protocol"), so the chord unsets WAYLAND_DISPLAY and
+     * rofi takes the X11 path through XWayland.
+     *
+     * -normal-window: rofi's default X11 window is override-redirect, typed
+     * on only through an XGrabKeyboard that covers XWayland, not the
+     * compositor, so with a native Wayland client focused every keystroke
+     * lands in the window behind rofi. As a normal window mutter focuses it,
+     * and rofi still maps it undecorated and centred.
+     *
+     * wofi's shortcut is removed, not unbound: two custom shortcuts on one
+     * chord is a state GNOME resolves arbitrarily. */
+    osr_info("rofi unbind Super+R from GNOME Shell");
+    (void)osr_gnome_unkeybind("wofi");
+    (void)osr_gnome_free_binding("<Super>r");
+    osr_info("rofi Super+R shortcut");
+    (void)osr_gnome_keybind(
+        "rofi", "Application Launcher", "<Super>r",
+        "sh -c 'pkill rofi || env -u WAYLAND_DISPLAY rofi -normal-window -show drun'");
+}
+
 int osrm_rofi(void) {
     /* rofi alone. The rofi-emoji and rofi-calc plugins are 1.7-ABI and are in
      * no repo that ships rofi 2.x; emoji is rofimoji's job (modules/fcitx5.c)
@@ -27,17 +54,14 @@ int osrm_rofi(void) {
 
     ok = osr_pkg_install_step("Installing rofi", pkgs);
 
-    str_init(&dir);
+    str_initv(&dir, &src, &dst, (Str *)NULL);
     str_addzz(&dir, osr_mod_home(), "/.config/rofi", (const char *)NULL);
     ok = osr_mkdir_p(str_text(&dir)) && ok;
 
-    /* The layouts are the dotfiles' unless this rice ships its own. rofi has no
-     * cascade past @import - colors.rasi is imported at the top of a layout, so
-     * a property set there loses to the same property in the layout's own
-     * blocks - which means a rice that wants a different border-radius (or any
-     * other structural value) has no way to express it except a whole layout.
-     * i3-rosemary is square-cornered and does exactly that. */
-    str_initv(&src, &dst, (Str *)NULL);
+    /* The layouts are the dotfiles' unless this rice ships its own: a value
+     * set in colors.rasi loses to the same property in a layout's own blocks
+     * (rofi has no cascade past @import), so a rice that wants a different
+     * border-radius or other structural value has to ship a whole layout. */
     for (i = 0; files[i] != NULL; i++) {
         str_reset(&src);
         str_setz(&dst, str_text(&dir), "/", files[i], (const char *)NULL);
@@ -50,37 +74,7 @@ int osrm_rofi(void) {
     str_setz(&dst, str_text(&dir), "/colors.rasi", (const char *)NULL);
     (void)osr_install_theme_layer("rofi", "colors.rasi", str_text(&dst));
 
-    /* Super+R on a GNOME session. rofi is the fastest launcher that actually
-     * opens under mutter: ~100ms to a window against wofi's ~360ms with icons
-     * off and ~850ms with them on. Its Wayland backend wants wlr-layer-shell,
-     * which mutter does not implement ("Rofi on wayland requires support for
-     * the layer shell protocol"), so the chord unsets WAYLAND_DISPLAY and rofi
-     * takes the X11 path through XWayland - where icons cost nothing.
-     *
-     * -normal-window is not cosmetic, it is what makes the launcher usable.
-     * rofi's default X11 window is override-redirect: unmanaged, invisible to
-     * mutter, and typed on only because rofi holds an XGrabKeyboard. That grab
-     * covers XWayland, not the compositor - so with a NATIVE Wayland client
-     * focused (ghostty, nautilus) mutter never routes a key into XWayland and
-     * every keystroke lands in the window behind rofi. It only looked fine
-     * from an X11 client (VS Code, the browser), where input was already
-     * going there. As a normal window mutter manages and focuses it like any
-     * other toplevel, and rofi still maps it undecorated and centred
-     * (_MOTIF_WM_HINTS decorations=0, no _NET_FRAME_EXTENTS).
-     *
-     * wofi's custom shortcut has to be removed, not just unbound: two custom
-     * shortcuts on one chord is a state gsettings accepts and GNOME resolves
-     * arbitrarily. Last launcher module installed owns Super+R; wofi does the
-     * same to rofi. */
-    if (osr_gnome_is_session()) {
-        osr_info("rofi unbind Super+R from GNOME Shell");
-        (void)osr_gnome_unkeybind("wofi");
-        (void)osr_gnome_free_binding("<Super>r");
-        osr_info("rofi Super+R shortcut");
-        (void)osr_gnome_keybind(
-            "rofi", "Application Launcher", "<Super>r",
-            "sh -c 'pkill rofi || env -u WAYLAND_DISPLAY rofi -normal-window -show drun'");
-    }
+    if (osr_gnome_is_session()) bind_gnome_launcher();
 
     str_freev(&dir, &src, &dst, (Str *)NULL);
     return ok;

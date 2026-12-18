@@ -1,14 +1,10 @@
 /* lib/reload.c -- tell the running desktop to re-read what just changed. See
  * lib/reload.h.
  *
- * POSIX ONLY, and the Windows branch at the bottom of this file is empty on
- * purpose rather than unwritten. Everything here is "signal a long-running
- * process to re-read its config": xrdb, i3-msg, hyprctl, a SIGUSR1 to a
- * notification daemon. Windows has no equivalent to signal -- Explorer reads
- * its settings once at startup, and the honest instruction is the one
- * modules/win-tweaks.c already prints ("sign out for these to take effect"),
- * not a reload that quietly does nothing. Restarting a user's shell out from
- * under them is not a decision this makes.
+ * The Windows branch at the bottom is empty on purpose: Explorer reads its
+ * settings once at startup, so there is nothing to signal, and the honest
+ * instruction is "sign out" (modules/win-tweaks.c), not a reload that quietly
+ * does nothing or a restart of the user's shell.
  *
  * C89 + POSIX.
  */
@@ -30,11 +26,11 @@
 #include "cmds.h"
 #include "reload.h"
 
-/* What has been reloaded so far, for the closing line. A file static rather
- * than a parameter threaded through five functions. */
+/* What has been reloaded so far, for the closing line. */
 static Str g_reloaded;
 static int g_reloaded_ready = 0;
 
+/* reloaded_init -- make g_reloaded usable, once. */
 static void reloaded_init(void) {
     if (!g_reloaded_ready) {
         str_init(&g_reloaded);
@@ -42,6 +38,7 @@ static void reloaded_init(void) {
     }
 }
 
+/* reloaded_add -- note one more reloaded program for the closing line. */
 static void reloaded_add(const char *label) {
     reloaded_init();
     if (g_reloaded.len > 0) str_addc(&g_reloaded, ' ');
@@ -65,13 +62,13 @@ static long target_uid(void) {
     return (long)getuid();
 }
 
-/* field_eq -- does field n (1-based) of this line equal name? n == 0 asks for
- * the LAST field. */
+/* field_eq -- does whitespace-separated field n (1-based) of this line equal
+ * name? n == 0 asks for the last field. */
 static int field_eq(const Line *line, int n, const char *name) {
     const char *p = line->start;
     const char *end = line->start + line->len;
     size_t want = strlen(name);
-    const char *fs = NULL; /* the field that is current, once found */
+    const char *fs = NULL;
     size_t flen = 0;
     int idx = 0;
 
@@ -85,15 +82,14 @@ static int field_eq(const Line *line, int n, const char *name) {
         if (n == 0 || idx == n) {
             fs = start;
             flen = (size_t)(p - start);
-            if (n != 0) break; /* nth field: stop at it */
+            if (n != 0) break;
         }
     }
     return fs != NULL && flen == want && memcmp(fs, name, want) == 0;
 }
 
 /* running -- is a process by that name alive for this user? pgrep is not on
- * every base install (busybox has it, some minimal images do not), so fall
- * back to a ps scan rather than skipping the reload entirely. */
+ * every minimal image, so a ps scan is the fallback. */
 static int running(const char *name) {
     char *argv[6];
     char uid[32];
@@ -126,96 +122,94 @@ static int running(const char *name) {
     return found;
 }
 
-/* try_reload -- run a reloader, log it, and swallow the outcome. */
-static int try_reload(const char *label, char *const argv[]) {
+/* try_reload -- run a reloader and log it; a failure is only logged. */
+static void try_reload(const char *label, char *const argv[]) {
     if (osr_run_quiet(argv) == 0) {
         osr_debugf("reload: %s", label);
         reloaded_add(label);
-        return 1;
+        return;
     }
     osr_debugf("reload: %s failed (ignored)", label);
-    return 1;
+}
+
+/* signal_reload -- try_reload of `pkill <sig> -x <proc>`. */
+static void signal_reload(const char *label, const char *sig,
+                          const char *proc) {
+    char *argv[5];
+
+    argv[0] = (char *)"pkill";
+    argv[1] = (char *)sig;
+    argv[2] = (char *)"-x";
+    argv[3] = (char *)proc;
+    argv[4] = NULL;
+    try_reload(label, argv);
+}
+
+/* merge_xresources -- `xrdb -merge ~/.Xresources`, when there is one. */
+static void merge_xresources(void) {
+    char *argv[4];
+    Str xres;
+
+    str_init(&xres);
+    str_addzz(&xres, home_of(), "/.Xresources", (const char *)NULL);
+    if (file_exists(str_text(&xres)) && osr_have_cmd("xrdb")) {
+        argv[0] = (char *)"xrdb";
+        argv[1] = (char *)"-merge";
+        argv[2] = (char *)str_text(&xres);
+        argv[3] = NULL;
+        try_reload("xrdb", argv);
+    }
+    str_free(&xres);
+}
+
+/* reload_polybar -- polybar has no reload IPC: its module's launch.sh brings
+ * the bars back with the new colors.ini, and SIGUSR1 is the fallback. */
+static void reload_polybar(void) {
+    char *argv[2];
+    Str launch;
+
+    str_init(&launch);
+    str_addzz(&launch, home_of(), "/.config/polybar/launch.sh",
+              (const char *)NULL);
+    if (access(str_text(&launch), X_OK) == 0) {
+        argv[0] = (char *)str_text(&launch);
+        argv[1] = NULL;
+        try_reload("polybar", argv);
+    } else {
+        signal_reload("polybar", "-USR1", "polybar");
+    }
+    str_free(&launch);
 }
 
 int osr_reload_x11(void) {
-    char *argv[6];
+    char *argv[4];
 
     if (env_str("DISPLAY", "")[0] == '\0') return 1;
 
-    /* Xresources first: i3/rofi/xterm colors are read from the X server's
-     * database, so merging must happen BEFORE the WM re-reads its config. */
-    {
-        Str xres;
-        str_init(&xres);
-        str_addzz(&xres, home_of(), "/.Xresources", (const char *)NULL);
-        if (file_exists(str_text(&xres)) && osr_have_cmd("xrdb")) {
-            argv[0] = (char *)"xrdb";
-            argv[1] = (char *)"-merge";
-            argv[2] = (char *)str_text(&xres);
-            argv[3] = NULL;
-            (void)try_reload("xrdb", argv);
-        }
-        str_free(&xres);
-    }
+    /* i3, rofi and xterm read their colors from the X server's database, so
+     * the merge comes before the WM re-reads its config. */
+    merge_xresources();
 
     if (osr_have_cmd("i3-msg") && running("i3")) {
-        /* `restart` (not `reload`) is what re-reads colors AND re-execs the
-         * bar; i3 preserves the layout and every client across it. */
+        /* `restart`, not `reload`, re-reads colors and re-execs the bar; i3
+         * keeps the layout and every client across it. */
         argv[0] = (char *)"i3-msg";
         argv[1] = (char *)"-q";
         argv[2] = (char *)"restart";
         argv[3] = NULL;
-        (void)try_reload("i3", argv);
+        try_reload("i3", argv);
     }
 
-    /* polybar has no reload IPC: the launcher script the polybar module
-     * installs is the supported way to bring the bars back with the new
-     * colors.ini. */
-    if (running("polybar")) {
-        Str launch;
-        str_init(&launch);
-        str_addzz(&launch, home_of(), "/.config/polybar/launch.sh",
-                  (const char *)NULL);
-        if (access(str_text(&launch), X_OK) == 0) {
-            argv[0] = (char *)str_text(&launch);
-            argv[1] = NULL;
-            (void)try_reload("polybar", argv);
-        } else {
-            argv[0] = (char *)"pkill";
-            argv[1] = (char *)"-USR1";
-            argv[2] = (char *)"-x";
-            argv[3] = (char *)"polybar";
-            argv[4] = NULL;
-            (void)try_reload("polybar", argv);
-        }
-        str_free(&launch);
-    }
-
-    /* picom: SIGUSR1 re-reads the config in every version that has ever
-     * shipped. */
-    if (running("picom")) {
-        argv[0] = (char *)"pkill";
-        argv[1] = (char *)"-USR1";
-        argv[2] = (char *)"-x";
-        argv[3] = (char *)"picom";
-        argv[4] = NULL;
-        (void)try_reload("picom", argv);
-    }
-
-    /* xsettingsd carries the GTK2/3 theme name to running apps. */
-    if (running("xsettingsd")) {
-        argv[0] = (char *)"pkill";
-        argv[1] = (char *)"-HUP";
-        argv[2] = (char *)"-x";
-        argv[3] = (char *)"xsettingsd";
-        argv[4] = NULL;
-        (void)try_reload("xsettingsd", argv);
-    }
+    if (running("polybar")) reload_polybar();
+    if (running("picom")) signal_reload("picom", "-USR1", "picom");
+    /* xsettingsd carries the GTK theme name to running apps. */
+    if (running("xsettingsd"))
+        signal_reload("xsettingsd", "-HUP", "xsettingsd");
     return 1;
 }
 
 int osr_reload_wayland(void) {
-    char *argv[6];
+    char *argv[3];
 
     if (env_str("WAYLAND_DISPLAY", "")[0] == '\0') return 1;
 
@@ -223,30 +217,22 @@ int osr_reload_wayland(void) {
         argv[0] = (char *)"hyprctl";
         argv[1] = (char *)"reload";
         argv[2] = NULL;
-        (void)try_reload("hyprland", argv);
+        try_reload("hyprland", argv);
     }
 
-    /* waybar reloads on SIGUSR2 (SIGUSR1 toggles visibility -- sending that
-     * would hide the bar and look exactly like a crash). */
-    if (running("waybar")) {
-        argv[0] = (char *)"pkill";
-        argv[1] = (char *)"-USR2";
-        argv[2] = (char *)"-x";
-        argv[3] = (char *)"waybar";
-        argv[4] = NULL;
-        (void)try_reload("waybar", argv);
-    }
+    /* SIGUSR2: waybar's SIGUSR1 hides the bar, which looks like a crash. */
+    if (running("waybar")) signal_reload("waybar", "-USR2", "waybar");
     return 1;
 }
 
 int osr_reload_notify(void) {
-    char *argv[6];
+    char *argv[3];
 
     if (osr_have_cmd("dunstctl") && running("dunst")) {
         argv[0] = (char *)"dunstctl";
         argv[1] = (char *)"reload";
         argv[2] = NULL;
-        (void)try_reload("dunst", argv);
+        try_reload("dunst", argv);
     }
 
     /* mako gained `makoctl reload` in 1.7; older builds re-read on SIGUSR2. */
@@ -254,25 +240,18 @@ int osr_reload_notify(void) {
         argv[0] = (char *)"makoctl";
         argv[1] = (char *)"reload";
         argv[2] = NULL;
-        if (osr_run_quiet(argv) == 0) {
+        if (osr_run_quiet(argv) == 0)
             reloaded_add("mako");
-        } else {
-            argv[0] = (char *)"pkill";
-            argv[1] = (char *)"-USR2";
-            argv[2] = (char *)"-x";
-            argv[3] = (char *)"mako";
-            argv[4] = NULL;
-            (void)try_reload("mako", argv);
-        }
+        else
+            signal_reload("mako", "-USR2", "mako");
     }
     return 1;
 }
 
 int osr_reload_gtk(void) {
     static const char *iface = "org.gnome.desktop.interface";
-    char *argv[5];
+    char *argv[6];
     Str theme;
-    Str cmd;
 
     if (!osr_have_cmd(osr_gsettings())) return 1;
 
@@ -282,32 +261,25 @@ int osr_reload_gtk(void) {
     argv[3] = (char *)"gtk-theme";
     argv[4] = NULL;
     str_init(&theme);
-    if (!osr_run_capture(argv, &theme)) {
-        str_free(&theme);
-        return 1;
-    }
+    if (!osr_run_capture(argv, &theme)) str_reset(&theme);
     str_trim_trailing(&theme, '\n');
-    if (theme.len == 0) {
-        str_free(&theme);
-        return 1;
+
+    /* Set it to something else and back: GTK only reacts to a change, and
+     * after a theme swap the name is usually the same while its files are
+     * not. `get` printed GVariant text, which `set` parses, so the value goes
+     * back verbatim and never through a shell. */
+    if (theme.len > 0) {
+        argv[1] = (char *)"set";
+        argv[4] = (char *)"Adwaita";
+        argv[5] = NULL;
+        if (osr_run_quiet(argv) == 0) {
+            argv[4] = (char *)str_text(&theme);
+            try_reload("gtk", argv);
+        } else {
+            osr_debugf("reload: gtk failed (ignored)");
+        }
     }
-
-    /* Set it to something else and back: GTK only reacts to a CHANGE, and
-     * after a theme swap the name is usually identical while the files behind
-     * it are not. The value comes back from gsettings already quoted, and is
-     * spliced in unquoted for exactly that reason. */
-    str_init(&cmd);
-    str_addzz(&cmd, osr_gsettings(), " set ", iface, " gtk-theme 'Adwaita' && ",
-              osr_gsettings(), " set ", iface, " gtk-theme ", str_text(&theme),
-              (const char *)NULL);
-
-    argv[0] = (char *)"sh";
-    argv[1] = (char *)"-c";
-    argv[2] = (char *)str_text(&cmd);
-    argv[3] = NULL;
-    (void)try_reload("gtk", argv);
-
-    str_freev(&cmd, &theme, (Str *)NULL);
+    str_free(&theme);
     return 1;
 }
 
@@ -315,10 +287,8 @@ int osr_reload_all(void) {
     reloaded_init();
     g_reloaded.len = 0;
 
-    /* No display server at all (a container, an ssh session, a CI box): there
-     * is nothing on screen to repaint. Returning here keeps a theme apply from
-     * poking dbus/gsettings on a machine with no session behind it, which
-     * would be both pointless and, for dconf, a mutation nobody asked for. */
+    /* No display server (a container, ssh, CI): nothing to repaint, and a
+     * dconf write there would be a mutation nobody asked for. */
     if (env_str("DISPLAY", "")[0] == '\0'
         && env_str("WAYLAND_DISPLAY", "")[0] == '\0') {
         osr_infof("no display server - layers are on disk for the next start");
@@ -338,6 +308,7 @@ int osr_reload_all(void) {
     return 1;
 }
 
+/* reload_usage -- the `osr reload` help, on stderr; returns 2. */
 static int reload_usage(void) {
     fputs("usage: osr reload [all|x11|wayland|notify|gtk]\n\n", stderr);
     fputs("  all       every reloader that applies to this session (default)\n",
@@ -384,9 +355,8 @@ int osr_reload_main(int argc, char **argv) {
 #include "cmds.h"
 #include "reload.h"
 
-/* Nothing to signal -- see the file header. Each returns 1 because "there was
- * nothing to reload" is not a failure, and a caller that treated it as one
- * would report a theme apply as broken. */
+/* Nothing to signal (see the file header); "nothing to reload" is not a
+ * failure, so each returns 1. */
 int osr_reload_x11(void) { return 1; }
 int osr_reload_wayland(void) { return 1; }
 int osr_reload_notify(void) { return 1; }

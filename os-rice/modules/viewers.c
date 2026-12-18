@@ -9,9 +9,9 @@
  * imv                           the Wayland-capable image viewer
  * mpv                           video/audio, and what celluloid wraps
  *
- * zathura is the only one with a config file worth owning: its rc is a flat
- * `set option value` list, so the rice ships the color half as a layer that
- * the base rc includes.
+ * zathura and mpv have a config file worth owning: each is a flat option
+ * list with an include, so the dotfiles ship the base file and the theme
+ * ships the color half as a drop-in the base includes at its bottom.
  *
  * C89.
  */

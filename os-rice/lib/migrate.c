@@ -1,8 +1,7 @@
 /* lib/migrate.c -- migrations of seeded layers. See lib/migrate.h.
  *
- * C89, and portable: every descriptor comes from osr_scratch_fd, so there is
- * no <unistd.h> here to keep it off the Windows side of core_srcs -- MSVC
- * ships no such header at all.
+ * C89, and portable: there is no <unistd.h> here to keep it off the Windows
+ * side of core_srcs, since MSVC ships no such header at all.
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
@@ -19,17 +18,9 @@
 #include "cmds.h"
 #include "migrate.h"
 
-/* base_name -- the file name the info lines print. */
-static const char *base_name(const char *path) {
-    const char *slash = strrchr(path, '/');
-    return slash != NULL ? slash + 1 : path;
-}
-
-/* file_matches -- `grep -qE <ere> <file> 2>/dev/null`. grep itself rather than
- * an in-process matcher: these patterns are written as grep EREs, and a second
- * engine with its own idea of what [[:space:]] or an unescaped brace means
- * would read them differently on exactly the edge cases that decide whether a
- * box gets migrated. */
+/* file_matches -- `grep -qE <ere> <file> 2>/dev/null`. grep itself, not an
+ * in-process matcher: the patterns are grep EREs, and a second engine would
+ * read [[:space:]] or a bare brace differently on exactly the edge cases. */
 static int file_matches(const char *file, const char *ere) {
     char *argv[5];
     argv[0] = (char *)"grep";
@@ -40,9 +31,8 @@ static int file_matches(const char *file, const char *ere) {
     return osr_run_quiet(argv) == 0;
 }
 
-/* backup_once -- one .pre-migrate copy per file, first touch only: a second
- * migration in the same run must not overwrite the copy that still shows the
- * pre-migration state. */
+/* backup_once -- copy file to <file>.pre-migrate unless that exists: a second
+ * migration must not overwrite the copy of the pre-migration state. */
 static void backup_once(const char *file) {
     Str bak;
     char *argv[4];
@@ -61,42 +51,21 @@ static void backup_once(const char *file) {
 
 int osr_migrate_append(const char *file, const char *detect_ere,
                        const char *label, const char *text) {
-    char *argv[4];
+    Str payload;
 
-    /* A missing file and an already migrated one are both a quiet no-op. */
     if (!file_exists(file) || file_matches(file, detect_ere)) return 1;
 
     backup_once(file);
-
-    /* `tee -a` as the riced user rather than an append from this process:
-     * the write has to happen with that user's identity, not this one's. */
-    {
-        Str payload;
-        int fd;
-
-        /* An unlinked scratch file rather than a pipe: nothing reads the pipe
-         * until the child exists, so a text larger than the pipe buffer would
-         * wedge this process against a child it has not spawned yet. */
-        str_init(&payload);
-        str_addzz(&payload, "\n", text, (const char *)NULL);
-        fd = osr_scratch_fd("mig-app", str_text(&payload), payload.len);
-        str_free(&payload);
-        if (fd < 0) return 1;
-
-        argv[0] = (char *)"tee";
-        argv[1] = (char *)"-a";
-        argv[2] = (char *)file;
-        argv[3] = NULL;
-        (void)osr_run_user_quiet_in(argv, fd);
-        osr_scratch_close(fd);
-    }
-
-    osr_infof("migrated %s: %s", base_name(file), label);
+    str_init(&payload);
+    str_addzz(&payload, "\n", text, (const char *)NULL);
+    if (osr_append_user(file, str_text(&payload)))
+        osr_infof("migrated %s: %s", osr_basename(file), label);
+    str_free(&payload);
     return 1;
 }
 
-/* norm -- every line terminated, so a file (or a region) without a trailing
- * newline still ends in one and the two sides compare on equal footing. */
+/* norm -- buf with every line newline-terminated into out, so a file or region
+ * without a trailing newline compares equal to one with it. */
 static void norm(Str *out, const char *buf, size_t len) {
     size_t pos = 0;
     Line line;
@@ -106,8 +75,9 @@ static void norm(Str *out, const char *buf, size_t len) {
     }
 }
 
-/* find_sub -- strstr over a byte count. The regions are text, but the file is
- * read as bytes and a stray NUL must not truncate the search. */
+/* find_sub -- the offset of needle in hay, -1 when absent or empty (an empty
+ * needle must not match at the top of the file). Over a byte count, not
+ * strstr: a stray NUL in the file must not end the search. */
 static long find_sub(const Str *hay, const Str *needle) {
     size_t i;
     if (needle->len == 0 || needle->len > hay->len) return -1;
@@ -138,44 +108,16 @@ int osr_migrate_replace(const char *file, const char *label, const char *old,
     norm(&repl, new_text, strlen(new_text));
     free(buf);
 
-    /* An empty needle would "match" at offset 0 and splice the replacement in
-     * at the top of the file. */
-    at = needle.len == 0 ? -1 : find_sub(&body, &needle);
-    if (at >= 0) {
-        Str tmp;
+    at = find_sub(&body, &needle);
+    /* A NUL would cut the text osr_write_user writes, and the file with it. */
+    if (at >= 0 && memchr(str_text(&body), '\0', body.len) == NULL) {
         str_add(&out, str_text(&body), (size_t)at);
         str_add(&out, str_text(&repl), repl.len);
         str_add(&out, str_text(&body) + (size_t)at + needle.len,
                 body.len - (size_t)at - needle.len);
-
-        /* Written through a scratch file and copied as the user, so a failure
-         * partway through leaves the original intact rather than truncated. */
-        str_init(&tmp);
-        str_addz(&tmp, osr_tmpdir());
-        str_trim_trailing(&tmp, '/');
-        str_addz(&tmp, "/osr-mig-res-");
-        str_addl(&tmp, osr_pid());
-        {
-            FILE *f = fopen(str_text(&tmp), "wb");
-            if (f != NULL) {
-                if (fwrite(str_text(&out), 1, out.len, f) == out.len
-                    && fclose(f) == 0) {
-                    char *argv[4];
-                    backup_once(file);
-                    argv[0] = (char *)"cp";
-                    argv[1] = (char *)str_text(&tmp);
-                    argv[2] = (char *)file;
-                    argv[3] = NULL;
-                    (void)osr_run_user(argv);
-                    osr_infof("migrated %s: %s", base_name(file), label);
-                    ok = 1;
-                } else {
-                    (void)fclose(f);
-                }
-                remove(str_text(&tmp));
-            }
-        }
-        str_free(&tmp);
+        backup_once(file);
+        ok = osr_write_user(file, str_text(&out));
+        if (ok) osr_infof("migrated %s: %s", osr_basename(file), label);
     }
 
     str_freev(&body, &needle, &repl, &out, (Str *)NULL);
@@ -189,7 +131,6 @@ int osr_migrate_stale(const char *file, const char *detect_ere,
 
     if (!file_exists(file)) return 1;
 
-    /* '^[[:space:]]*[^#[:space:]].*(<ere>)' -- code lines only. */
     str_init(&pat);
     str_addzz(&pat, "^[[:space:]]*[^#[:space:]].*(", detect_ere, ")",
               (const char *)NULL);
@@ -204,13 +145,14 @@ int osr_migrate_stale(const char *file, const char *detect_ere,
     return 1;
 }
 
-/* read_all -- a whole stream, for the append text arriving on stdin. */
+/* read_all -- append everything left on f to out. */
 static void read_all(Str *out, FILE *f) {
     char chunk[4096];
     size_t n;
     while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) str_add(out, chunk, n);
 }
 
+/* migrate_usage -- print the usage to stderr; returns 2. */
 static int migrate_usage(void) {
     fputs("usage: osr migrate <subcommand> [args]\n\n", stderr);
     fputs(

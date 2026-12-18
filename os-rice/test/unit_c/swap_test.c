@@ -25,8 +25,6 @@
  * swapfile itself are all fixture paths the module lets the caller name; df is
  * a stub; sudo logs every escalation and executes only the harmless writes, so
  * no real mkswap, swapon or systemctl ever runs.
- *
- * Replaces test/unit/swap_sizing.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -342,6 +340,9 @@ int main(void) {
     file_holds("zram.conf", "swap-priority = 100",
                "systemd: zram outranks the swapfile, so it is used first");
     said("Creating", "the swapfile is created");
+    osr_assert_log(&sb, "swapfile 16384 10",
+                   "the swapfile's size and priority reach the root shell as "
+                   "arguments, not spliced into its script");
     file_holds("fstab", "none swap defaults,pri=10",
                "the fstab entry gives the swapfile a LOWER priority than zram");
     file_holds(

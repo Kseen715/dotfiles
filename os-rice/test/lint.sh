@@ -217,71 +217,18 @@ else
     p_ok "(no non-ASCII bytes in program output, shell or C)"
 fi
 
-# Every module declares which display server it supports on its first line, so
-# `grep -l '^# session: wayland' modules/*.sh` answers "what breaks if I move
-# this rice to X11" without reading 97 files. Enforced, because a marker that is
-# only usually there is not something a rice author can rely on.
-# sh_module_count -- how many .sh modules are left. Zero since the port finished
-# (DESIGN §11a), and an unmatched glob must count as zero rather than print an
-# `ls` error: these two checks are what would catch a .sh module coming back.
-sh_module_count() {
-    _n=0
-    for _f in "$OSR_ROOT"/modules/*.sh; do [ -f "$_f" ] && _n=$((_n + 1)); done
-    printf '%s' "$_n"
-}
-
-sec "module session markers (# session: x11 | wayland | x11+wayland):"
-_marker_bad=""
+# A module is C, registered in lib/modules.c: nothing runs a .sh under
+# modules/, so one there is dead on arrival.
+sec "no shell modules under modules/:"
+_sh_mods=""
 for f in "$OSR_ROOT"/modules/*.sh; do
-    [ -f "$f" ] || continue
-    case "$(head -n 1 "$f")" in
-        "# session: x11"|"# session: wayland"|"# session: x11+wayland") ;;
-        *) _marker_bad="$_marker_bad ${f#"$REPO"/}" ;;
-    esac
+    [ -f "$f" ] && _sh_mods="$_sh_mods ${f#"$REPO"/}"
 done
-if [ -n "$_marker_bad" ]; then
-    for f in $_marker_bad; do p_fail "$f: missing or invalid '# session:' first line"; done
+if [ -n "$_sh_mods" ]; then
+    for f in $_sh_mods; do p_fail "$f: a module is modules/<name>.c"; done
     FAILED=1
 else
-    p_ok "(all $(sh_module_count) modules declare a session)"
-fi
-
-# Every shell module is legacy: the C tier (modules/<name>.c + lib/modules.c) is
-# where a module belongs, and the marker is what makes the remaining work
-# countable - `grep -c '^# legacy:' modules/*.sh` only ever goes down. Enforced
-# for the same reason `# session:` is: a marker that is only usually there
-# answers no question. See DESIGN §11a.
-sec "module legacy markers (# legacy: sh, every .sh module):"
-_legacy_bad=""
-for f in "$OSR_ROOT"/modules/*.sh; do
-    [ -f "$f" ] || continue
-    # Header block only (the leading run of comment lines), so a `# legacy:`
-    # mentioned in prose further down is not mistaken for the marker.
-    sed -n '/^#/!q;p' "$f" | grep -q '^# legacy: sh' \
-        || _legacy_bad="$_legacy_bad ${f#"$REPO"/}"
-done
-if [ -n "$_legacy_bad" ]; then
-    for f in $_legacy_bad; do p_fail "$f: missing '# legacy: sh' marker (DESIGN §11a)"; done
-    FAILED=1
-else
-    p_ok "(all $(sh_module_count) shell modules marked legacy)"
-fi
-
-# The converse: a module that HAS been ported must not leave the .sh behind, or
-# `osr module has` silently prefers the C one and the stale script rots unread.
-# The frozen reference lives at test/ref/<name>_sh_ref.sh instead.
-sec "no .sh shadowing a C module:"
-_shadow=""
-for _m in $("${OSR_BIN:-$OSR_ROOT/build/osr}" module list 2>/dev/null); do
-    [ -f "$OSR_ROOT/modules/$_m.sh" ] && _shadow="$_shadow $_m"
-done
-if [ -n "$_shadow" ]; then
-    for _m in $_shadow; do
-        p_fail "modules/$_m.sh shadows the C module - freeze it at test/ref/${_m}_sh_ref.sh and delete it"
-    done
-    FAILED=1
-else
-    p_ok "(every C module owns its name alone)"
+    p_ok "(modules/ holds no .sh)"
 fi
 
 if command -v zsh >/dev/null 2>&1; then

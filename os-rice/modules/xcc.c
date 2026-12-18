@@ -9,10 +9,10 @@
  *
  * The driver finds cc1/cpp/as/ld and its include/ and lib/ directories
  * relative to argv[0], so the checkout IS the installation and $PREFIX/bin/
- * xcc is a two-line exec wrapper -- a symlink would make the driver look for
+ * xcc is a two-line exec wrapper: a symlink would make the driver look for
  * its parts in ~/.local/bin.
  *
- * Idempotent (SS2), user-local (~/.local/share/xcc), no elevation. C89.
+ * Idempotent (§2), user-local (~/.local/share/xcc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 

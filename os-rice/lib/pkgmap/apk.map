@@ -10,46 +10,44 @@ ghostty = source:provide_ghostty   # no native ghostty on Alpine
 gtk4-dev = gtk4.0-dev
 libadwaita-dev = libadwaita-dev
 gettext = gettext-dev
-glib2 = glib                 # Alpine drops the API version (carries `gsettings`)
+glib2 = glib                 # Alpine drops the API version; has gsettings
+clang-format = clang-extra-tools   # provided by the default clangNN-extra-tools
 
 # chafa is native and current on Alpine 3.22+ (1.16.1+), so no method row. The
-# build deps are here for provide_chafa, which modules/yazi.c calls directly on
-# a box whose chafa is older than CHAFA_MIN - Alpine <= 3.21 shipped 1.14.5.
+# build deps are for provide_chafa, which modules/yazi.c calls directly on a
+# box whose chafa is older than CHAFA_MIN (Alpine <= 3.21 shipped 1.14.5).
 chafa-build-deps = glib-dev freetype-dev libjpeg-turbo-dev libwebp-dev tiff-dev pkgconf
 
-# Überzug++ is in no Alpine repo (repology): source build only. See apt.map.
-# Only the hard deps are listed - CMake FetchContent pulls CLI11/json/fmt/
-# spdlog/range-v3, which is the path upstream documents for exactly this.
+# Ueberzug++ is in no Alpine repo (repology): source build only. See apt.map.
+# Only the hard deps are listed: CMake FetchContent pulls CLI11/json/fmt/
+# spdlog/range-v3, the path upstream documents.
 ueberzugpp = source:provide_ueberzugpp
 ueberzugpp-build-deps = vips-dev libsixel-dev openssl-dev onetbb-dev libxcb-dev xcb-util-image-dev wayland-dev wayland-protocols extra-cmake-modules chafa-dev pkgconf
 
-# thunderbird has no row and cannot get one: Alpine 3.19/3.20/3.21 ship 115/128
-# (too old for the Exchange/EWS backend), but the tarball escape hatch the apt
-# rows use is a GLIBC build - it does not run on musl, so pointing these releases
-# at provide_thunderbird_tarball would install a binary that cannot start. 3.22+
-# ships 140+ natively, which is the actual fix; modules/thunderbird.c's version
-# guard is what tells a 3.21 user why Exchange is missing.
+# thunderbird has no row and cannot get one: Alpine 3.19-3.21 ship 115/128,
+# too old for the Exchange/EWS backend, but provide_thunderbird_tarball (the
+# apt route) is a glibc build that cannot start on musl. 3.22+ ships 140+
+# natively; modules/thunderbird.c's version guard tells a 3.21 user why
+# Exchange is missing.
 
-# fzf: the zsh ↑ history picker passes --gutter, added in fzf 0.66.0, and an
-# older fzf exits with `unknown option` instead of opening - see FZF_MIN in
-# lib/build.c. Alpine crossed that floor at 3.23:
+# fzf: the zsh Up-arrow history picker passes --gutter, added in fzf 0.66.0,
+# and an older fzf exits with `unknown option` instead of opening (FZF_MIN in
+# lib/build.c). Alpine crossed that floor at 3.23:
 #
 #   3.20 0.52.0   3.22 0.62.0   3.24 0.73.1
 #   3.21 0.56.3   3.23 0.67.0   edge 0.74.3
 #
-# and this is the row the version facets (§1a) were added for: Alpine's
-# VERSION_ID carries the patch level (3.21.3), so an exact key would have to name
-# every point release. The bound is `<3.23` and not `<=3.22`, because the compare
-# is component-wise: 3.22.1 is GREATER than 3.22, so `<=3.22` would let a 3.22
-# point release through. provide_fzf downloads a static Go binary, so unlike the
-# thunderbird note above it runs on musl.
+# Alpine's VERSION_ID carries the patch level (3.21.3), so the row is a range.
+# The bound is `<3.23`, not `<=3.22`: 3.22.1 is greater than 3.22 (§1a).
+# provide_fzf downloads a static Go binary, so unlike thunderbird it runs on
+# musl.
 fzf@<3.23 = source:provide_fzf
 
 # Alpine ships perf only; no turbostat package exists.
 kernel-tools = perf
 
 # TinyCC on Alpine splits the compiler from the static libs it links against
-# (tcc-libs-static), and musl's headers live in musl-dev - the bare `tcc`
+# (tcc-libs-static), and musl's headers live in musl-dev: the bare `tcc`
 # package alone compiles nothing.
 tcc = tcc tcc-libs-static musl-dev
 
@@ -60,11 +58,9 @@ fancontrol = lm-sensors
 
 # --- i3/X11 desktop (rices/i3-rosemary) --------------------------------------
 # Every row below was checked against the real Alpine repository index
-# (`apk search -e` inside the alpine:3.21 .. 3.24 images), not from memory - the
-# same discipline xbps.map documents for Void. Only `main` and `community` are
-# assumed, which is what a stock install and the official images enable;
-# `testing` is opt-in and off, so a name that exists only there counts as
-# missing here, exactly like Void's nonfree repo.
+# (`apk search -e` inside the alpine:3.21 .. 3.24 images). Only `main` and
+# `community` are assumed, which is what a stock install and the official
+# images enable; `testing` is opt-in, so a name only there counts as missing.
 
 # Alpine does not prefix X client utilities: Arch's xorg-xrandr is just xrandr.
 xorg-xinit = xinit
@@ -110,14 +106,13 @@ opencl-mesa = mesa-rusticl
 libva-mesa-driver = mesa-va-gallium
 mesa-vdpau = mesa-vdpau-gallium
 # Alpine builds no virtio (venus) or Amber (pre-shader R100/R200, Intel gen3-5)
-# driver, and the Intel compute (OpenCL/Level Zero) runtime is not packaged
-# either - a VM guest falls back to llvmpipe via mesa-vulkan-swrast, and old
-# Intel/Radeon parts fall back to the classic GL driver in `mesa`.
+# driver, and does not package the Intel compute (OpenCL/Level Zero) runtime:
+# a VM guest falls back to llvmpipe via mesa-vulkan-swrast, and old
+# Intel/Radeon parts to the classic GL driver in `mesa`.
 vulkan-virtio =
 mesa-amber =
 intel-compute-runtime =
-# 32-bit GL/Vulkan does not exist on Alpine (no multilib at all), same as the
-# lib32-libnm skip in any.map.
+# 32-bit GL/Vulkan does not exist on Alpine (no multilib at all).
 lib32-mesa =
 lib32-mesa-amber =
 lib32-vulkan-icd-loader =
@@ -144,15 +139,9 @@ xidlehook = cargo:xidlehook
 xidlehook-build-deps = libxcb-dev xcb-util-dev pulseaudio-dev pkgconf
 betterlockscreen = source:provide_betterlockscreen
 
-# Empty RHS = skip: in no Alpine release, and the rice still works without them.
-# What is lost, in order: the Qt clipboard manager (gpaste covers GTK apps),
-# MTP phone mounting via FUSE (gvfs-mtp still works), the emoji picker
-# (rofimoji, which modules/fcitx5.c installs), the extra PipeWire mixer
-# (pavucontrol is packaged), touchpad swipe gestures, the battery notifier (the
-# bar still shows charge), the bar's calendar popup, the .mtp/USB transfer GUI,
-# Qt6 theme matching, CUPS's print-to-PDF backend, EPUB cover thumbnails, mDNS
-# hostname resolution (.local), dual-role keys, and scripted window switching
-# (i3-msg covers the i3 bindings).
+# Empty RHS = skip: in no Alpine release, and each is an extra the rice works
+# without. Covered elsewhere: the clipboard by gpaste, MTP by gvfs-mtp, mixing
+# by pavucontrol, battery charge by the bar, window switching by i3-msg.
 copyq =
 simple-mtpfs =
 rofimoji =
@@ -167,26 +156,23 @@ gnome-epub-thumbnailer =
 nss-mdns =
 xcape =
 wmctrl =
-# No alsa-firmware aport (the SOF firmware for modern Intel audio IS packaged
-# and is the one that matters on hardware from the last decade).
+# No alsa-firmware aport; the SOF firmware for modern Intel audio, the one
+# that matters on recent hardware, IS packaged.
 alsa-firmware =
 # unrar is nonfree and has no aport, and Alpine packages no `unar` either, so
-# unlike apt.map/xbps.map there is no free extractor to point at. RAR archives
-# are simply not readable here; every other format still is (7zip, p7zip's
-# replacement, is mapped above).
+# unlike apt.map/xbps.map there is no free extractor to point at: RAR archives
+# are not readable here, every other format still is (via 7zip, mapped above).
 unrar =
 # zram: modules/swap.c drives systemd's zram-generator or Void's runit zramen,
-# and Alpine is OpenRC, which has neither. The module already falls through to
-# "no zram" when the init is neither systemd nor runit, so these skips only stop
-# apk from being asked for packages that could never be used.
+# and Alpine is OpenRC. The module skips zram on any other init, so these rows
+# only stop apk being asked for packages that could never be used.
 zram-generator =
 zramen =
-# Yandex Browser cannot get a row here for the same reason thunderbird cannot
-# (see above): the vendor ships a glibc deb/rpm only, and provide_yandex_browser
-# unpacks that binary, which will not run on musl.
+# Yandex Browser cannot get a row for the same reason as thunderbird: the
+# vendor ships a glibc deb/rpm only, which will not run on musl.
 yandex-browser =
 
-# --- second pass: names checked against the live APKINDEX (3.21 .. 3.24) ------
+# --- more names, checked against the live APKINDEX (3.21 .. 3.24) -------------
 i3 = i3wm
 gtk3 = gtk+3.0
 gtk4 = gtk4.0
@@ -205,18 +191,11 @@ xcursor-themes = adwaita-icon-theme
 # gufw has no aport; ufw itself does, and modules/ufw.c writes its rules with
 # the CLI either way (same call dnf.map makes).
 gufw =
-# Empty RHS = skip: no aport in main/community. What is lost, in order: the
-# OpenCL device lister, out-of-tree kernel module builds (Alpine has no dkms -
-# its kernel modules come as -lts/-edge packages), Japanese input via mozc
-# (fcitx5 itself and its other engines still work), the PipeWire patchbay GUI
-# (pavucontrol still mixes), HP printer/scanner drivers (CUPS's own IPP
-# Everywhere driverless path covers modern HP hardware), Intel GPU tooling,
-# the MTP FUSE mount (gvfs-mtp still works), the vendor-neutral GL dispatch
-# library (Alpine links Mesa's libGL directly, mesa-gl), the GTK2 theme
-# switcher (lxappearance - GTK3 apps read gsettings instead), NumLock at
-# session start, the NVIDIA/AMD GPU top, Qt5/Qt6 theme matching, GPU switching
-# for hybrid laptops, Intel thermal management, X screensaver-to-locker glue
-# (xidlehook above is what the i3 rice actually uses), and `xlsclients`.
+# Empty RHS = skip: no aport in main/community, and each is an extra. Alpine
+# has no dkms (its kernel modules come as -lts/-edge packages) and links
+# Mesa's libGL directly (mesa-gl) instead of libglvnd; CUPS's driverless IPP
+# Everywhere path covers modern HP hardware; GTK3 apps read gsettings, not
+# lxappearance; the i3 rice locks through xidlehook, not xss-lock.
 clinfo =
 dkms =
 fcitx5-mozc =
@@ -238,13 +217,9 @@ xorg-xlsclients =
 gpaste-build-deps = meson ninja-build pkgconf gettext-dev gcr-dev glib-dev gtk4.0-dev libadwaita-dev pango-dev gobject-introspection-dev libx11-dev libxi-dev
 
 # --- Alpine 3.21 / 3.24 facets (§1a) -----------------------------------------
-# Alpine 3.21 predates several aports that 3.22+ carry. lsd has a builder
-# already (the upstream static tarball); the rest are skips on that release
-# only, so a 3.21 box installs the rest of the rice instead of failing on one
-# missing name: per-monitor autorandr profiles, XDG autostart replay (dex),
-# the GTK4 layer-shell library, the Gutenprint printer drivers (CUPS's own
-# driverless path still prints), driverless network scanning (sane-airscan),
-# and the Wayland locker (the i3 rice uses i3lock).
+# Alpine 3.21 predates several aports that 3.22+ carry. lsd has a builder (the
+# upstream static tarball); the rest are skips on that release only, so a 3.21
+# box installs the rest of the rice instead of failing on one missing name.
 lsd@3.21 = source:provide_lsd_tarball
 autorandr@3.21 =
 dex@3.21 =
@@ -255,13 +230,13 @@ waylock@3.21 =
 # tcc: no aport before 3.22, so the source build stands in there (the row
 # above names the packaged split on the releases that have it).
 tcc@3.21 = source:provide_tcc
+tcc-build-deps@3.21 = musl-dev
 
 # Alpine 3.24 dropped the murrine engine and the WebP pixbuf loader. adw-gtk3
-# is the packaged dark GTK3 theme there and needs no engine; WebP thumbnails
-# are lost, which is a missing preview, not a broken desktop.
+# is the packaged dark GTK3 theme there and needs no engine; only WebP
+# thumbnails are lost.
 gtk-dark-theme@3.24 = adw-gtk3
 webp-pixbuf-loader@3.24 =
-tcc-build-deps@3.21 = musl-dev
 
 layer-shell-qt5 = layer-shell-qt
 virtualbox-guest-utils = virtualbox-guest-additions

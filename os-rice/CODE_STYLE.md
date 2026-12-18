@@ -1,8 +1,9 @@
 # C code style
 
-This document describes style for C code in this repository. It supplements local
-comments and headers; when a file has a stricter portability requirement, the
-stricter requirement wins.
+The C89 rules for `lib/`, `modules/` and `osr.c`. The rules for all code
+(80 columns, function length, docstrings, reuse of `lib/common.h` and
+`lib/module.h`) are in `AGENTS.md`. When a file has a stricter portability
+requirement, the stricter requirement wins.
 
 ## Language boundary
 
@@ -17,15 +18,16 @@ The runtime and module code targets **C89 + POSIX**. Keep that boundary real:
 - use `sprintf` only where the existing portability contract permits it, and use
   the local bounded string helpers for paths and externally supplied text.
 
-`nob.c` and `nob.h` are build-time tooling and explicitly use C99. Do not copy
-that exception into `lib/`, `modules/`, or the portable front ends.
+`nob.c` and `nob.h` are build-time tooling and explicitly use C99 (`nob89.h`
+is the C89 fallback). Do not copy that exception into `lib/`, `modules/`, or
+the portable front ends.
 
 Every public header states its portability target near its header guard. New
 headers should do the same.
 
 ## Names and layout
 
-- Use `osr_` for POSIX core symbols, `osrm_` for module entry points, and the
+- Use `osr_` for core symbols, `osrm_` for module entry points, and the
   established subsystem prefix for subsystem-private symbols.
 - Use `PascalCase` for public typedef names (`BenchOpts`, `PwrMeter`) and
   `snake_case` for functions and variables.
@@ -33,9 +35,9 @@ headers should do the same.
   translation unit.
 - Put the interface in a header when another translation unit needs it. Keep
   helpers `static` when they are private to one translation unit.
-- Keep declarations in headers short and explain ownership, return values,
-  failure behavior, and lifetime there. Existing headers such as
-  `lib/module.h` and `lib/bench/bench.h` are the model.
+- A declaration's docstring (`AGENTS.md`) also states ownership, return
+  values, failure behavior and lifetime where they matter. `lib/module.h` and
+  `lib/bench/bench.h` are the model.
 - Prefer tables of data plus one loop over repeated platform or module branches.
   Existing registries in `osr.c`, `lib/modules.c`, and `lib/build.c` demonstrate
   this pattern.
@@ -80,7 +82,7 @@ func(&opts);
 The initializer helper makes defaults explicit and avoids treating an all-bits-
 zero object as a portable null pointer representation. Keep `has_*` flags when
 zero, empty string, `NULL`, or false is also a meaningful caller value. If the
-API guarantees that `NULL` means “use defaults”, document it and accept a null
+API guarantees that `NULL` means "use defaults", document it and accept a null
 options pointer; otherwise require a non-null pointer and validate it.
 
 Prefer `const Options *` when the callee only reads options. Do not retain that
@@ -101,23 +103,11 @@ invariant.
 ## Where this pattern fits here
 
 The repository already has the right example: `BenchOpts` in
-`lib/bench/bench.h:160` and `bench_cpu(const BenchOpts *opts, BenchResult *r)`.
-`lib/benchmark.c:248` initializes that object, assigns CLI overrides, and passes it
-read-only to the benchmark engine. Keep this shape. If benchmark configuration
-grows, add fields and update `bench_opts_init`, rather than extending `bench_cpu`
-with another positional argument.
-
-Good future candidates, only when their interfaces grow or cross another layer:
-
-- a benchmark run configuration beyond `seconds`, `verbose`, and `announce`;
-- a module execution context if the repeated `repo_root`, `map_path`, `theme`,
-  and user data currently passed through install orchestration become shared by
-  several helpers (`lib/install.c`'s runner);
-- a builder request if source builders acquire multiple optional knobs. Keep
-  the builder registry table in `lib/build.c` data-driven; do not wrap each
-  one-argument builder today;
-- a render/apply request if template, theme, destination, and ownership policy
-  start traveling together across `lib/config.h` and `lib/render.h`.
+`lib/bench/bench.h` and `bench_cpu(const BenchOpts *opts, BenchResult *r)`.
+`lib/benchmark.c` initializes that object, assigns CLI overrides, and passes
+it read-only to the benchmark engine. Keep this shape. If benchmark
+configuration grows, add fields and update `bench_opts_init`, rather than
+extending `bench_cpu` with another positional argument.
 
 Existing state types such as `PwrMeter`, `BenchResult`, `UvCaps`, manifest
 records, and theme records already group durable state. They are not optional
@@ -133,17 +123,19 @@ syntax. Use them when they make a stable invariant visible at the call site:
 
 - include guards;
 - compile-time constants and platform selection;
-- array-count expressions for actual arrays (`sizeof(array) / sizeof(array[0])`);
+- array-count expressions for actual arrays
+  (`sizeof(array) / sizeof(array[0])`);
 - small, side-effect-free, parenthesized expressions;
-- statement wrappers that must behave as one statement, using `do { ... } while (0)`;
+- statement wrappers that must behave as one statement, using
+  `do { ... } while (0)`;
 - test assertions and repetitive test plumbing, where the macro must capture
   the caller's file and line.
 
 Existing good uses include `COMMAND_COUNT` in `osr.c`, `MODULE_COUNT` in
 `lib/modules.c`, subsystem limits such as `BENCH_PATH_MAX` and `OSR_PATH_MAX`,
-and the assertion macros in `test/c_test.h`. Keep count macros next to the array they describe.
-Use an enum or a `static const` object when a typed value or debugger visibility
-is more useful than preprocessing.
+and the assertion macros in `test/c_test.h`. Keep count macros next to the
+array they describe. Use an enum or a `static const` object when a typed
+value or debugger visibility is more useful than preprocessing.
 
 Avoid macros that:
 

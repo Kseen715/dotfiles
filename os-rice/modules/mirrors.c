@@ -13,8 +13,7 @@
  * Only pacman has a first-class ranker in-tree (rankmirrors, from
  * pacman-contrib) and only dnf has a built-in fastest-mirror selector.
  * apt/apk/xbps/portage rank via out-of-tree tooling or a CDN that already does
- * it, so they log and no-op rather than pretending (§9: degrade, never fake
- * it).
+ * it, so they log and no-op rather than pretending (§9).
  *
  * C89.
  */
@@ -28,13 +27,12 @@
 
 #define ALL_URL "https://archlinux.org/mirrorlist/all/"
 
-/* The system files this writes. They are literals with an override a test can
- * set to sandbox them -- the same trick lib/user.c uses for /etc/passwd and
- * modules/swap.c for /proc/meminfo. A module that writes /etc by absolute path
- * has no other way to be exercised without root (§5a). */
+/* pacman_dir -- /etc/pacman.d, or $OSR_PACMAN_DIR: the override a test aims
+ * at a fixture (§5a). */
 static const char *pacman_dir(void) {
     return env_str("OSR_PACMAN_DIR", "/etc/pacman.d");
 }
+/* dnf_conf -- /etc/dnf/dnf.conf, or $OSR_DNF_CONF for a test (§5a). */
 static const char *dnf_conf(void) {
     return env_str("OSR_DNF_CONF", "/etc/dnf/dnf.conf");
 }
@@ -44,11 +42,10 @@ static void pac_path(Str *out, const char *name) {
     str_setz(out, pacman_dir(), "/", name, (const char *)NULL);
 }
 
-/* tmp_path -- <$TMPDIR, or /tmp>/<name>.<pid>. */
+/* tmp_path -- append <tmpdir>/<name>.<pid> to out. */
 static void tmp_path(Str *out, const char *name) {
-    str_addzz(out, env_str("TMPDIR", "/tmp"), "/", name, ".",
-              (const char *)NULL);
-    str_addl(out, (long)getpid());
+    str_addzz(out, osr_tmpdir(), "/", name, ".", (const char *)NULL);
+    str_addl(out, osr_pid());
 }
 
 /* has_server_line -- 1 when a line of path starts with `Server`, leading
@@ -182,91 +179,90 @@ static int rank_pacman(void *ctx) {
     return 1;
 }
 
-int osrm_mirrors(void) {
-    static const char *const contrib[] = { "pacman-contrib", NULL };
-    const char *mgr = osr_mod_pkg();
-    const char *n = env_str("OSR_MIRRORS_N", "16");
-    int ok = 1;
+/* fetch_mirrorlist -- write live from the published all-mirrors list with its
+ * Server lines uncommented. Dies when the list cannot be fetched: there is
+ * no mirrorlist to fall back on. */
+static void fetch_mirrorlist(const char *live) {
+    Str tmp, body;
 
-    if (strcmp(mgr, "pacman") == 0) {
-        Str desc, live, backup, stamp;
-
-        str_initv(&live, &backup, &stamp, (Str *)NULL);
-        pac_path(&live, "mirrorlist");
-        pac_path(&backup, "mirrorlist.backup");
-        pac_path(&stamp, ".osr-mirrors-ranked");
-
-        if (file_exists(str_text(&stamp)) && !env_is_set("OSR_MIRRORS_FORCE")) {
-            str_freev(&live, &backup, &stamp, (Str *)NULL);
-            osr_info(
-                "mirrors already ranked - skipping (OSR_MIRRORS_FORCE=1 to redo)");
-            return 1;
-        }
-
-        /* No mirrorlist at all (rare, but a broken/emptied /etc/pacman.d is how
-         * people get here): fetch the full list and uncomment it, because the
-         * published file ships every Server line commented out. This runs
-         * BEFORE the package install -- without mirrors pacman cannot install
-         * the ranker either. */
-        if (!file_nonempty(str_text(&live))) {
-            Str tmp;
-            osr_warn(
-                "no /etc/pacman.d/mirrorlist - fetching the full Arch mirror list");
-            str_init(&tmp);
-            tmp_path(&tmp, "osr-mirrorlist-all");
-            if (osr_fetch_download(ALL_URL, str_text(&tmp), 0)) {
-                Str body;
-                (void)osr_mkdir_p_root(pacman_dir());
-                str_init(&body);
-                uncomment_servers(&body, str_text(&tmp));
-                (void)osr_write_root(str_text(&live), str_text(&body));
-                str_free(&body);
-                (void)unlink(str_text(&tmp));
-            } else {
-                (void)unlink(str_text(&tmp));
-                str_free(&tmp);
-                osr_die("could not fetch a mirrorlist and none exists - fix "
-                        "/etc/pacman.d/mirrorlist first");
-            }
-            str_free(&tmp);
-        }
-
-        /* One pristine backup, kept forever: it is both the safety net and the
-         * input every future ranking reads. */
-        if (!file_exists(str_text(&backup))) {
-            (void)osr_cp(str_text(&live), str_text(&backup), 1);
-            osr_info("backed up mirrorlist to /etc/pacman.d/mirrorlist.backup");
-        }
-
-        ok = osr_pkg_install_step("Installing mirror-ranking tools", contrib)
-             && ok;
-        str_init(&desc);
-        str_addzz(&desc, "Ranking the ", n, " fastest mirrors",
-                  (const char *)NULL);
-        ok = osr_step(str_text(&desc), rank_pacman, NULL) && ok;
-        str_free(&desc);
-
-        if (file_exists(str_text(&stamp))) {
-            /* The index now points at different mirrors - refresh it, and let
-             * the rest of the run reuse that refresh (§2). */
-            osr_pkg_refresh();
-        } else {
-            osr_warn(
-                "rankmirrors produced no usable list - keeping the existing mirrorlist");
-        }
-        str_freev(&live, &backup, &stamp, (Str *)NULL);
-    } else if (strcmp(mgr, "dnf") == 0) {
-        /* dnf ranks on its own; the config just has to ask it to. Appended once
-         * (a user-set value is left alone, G2). */
-        if (has_fastestmirror(dnf_conf())) {
-            osr_info("dnf fastestmirror already configured - skipping");
-        } else {
-            osr_info("enabling dnf fastestmirror + parallel downloads");
-            (void)osr_append_root(
-                dnf_conf(), "fastestmirror=True\nmax_parallel_downloads=10\n");
-        }
-    } else {
-        osr_infof("no in-tree mirror ranker for '%s' - skipping", mgr);
+    osr_warn(
+        "no /etc/pacman.d/mirrorlist - fetching the full Arch mirror list");
+    str_initv(&tmp, &body, (Str *)NULL);
+    tmp_path(&tmp, "osr-mirrorlist-all");
+    if (!osr_fetch_download(ALL_URL, str_text(&tmp), 0)) {
+        (void)unlink(str_text(&tmp));
+        osr_die("could not fetch a mirrorlist and none exists - fix "
+                "/etc/pacman.d/mirrorlist first");
     }
+    (void)osr_mkdir_p_root(pacman_dir());
+    uncomment_servers(&body, str_text(&tmp));
+    (void)osr_write_root(live, str_text(&body));
+    (void)unlink(str_text(&tmp));
+    str_freev(&tmp, &body, (Str *)NULL);
+}
+
+/* mirrors_pacman -- rank the pacman mirrorlist once (the stamp file marks it
+ * done; $OSR_MIRRORS_FORCE redoes it), from a pristine backup. 0 when a step
+ * failed. */
+static int mirrors_pacman(void) {
+    static const char *const contrib[] = { "pacman-contrib", NULL };
+    Str desc, live, backup, stamp;
+    int ok;
+
+    str_initv(&desc, &live, &backup, &stamp, (Str *)NULL);
+    pac_path(&live, "mirrorlist");
+    pac_path(&backup, "mirrorlist.backup");
+    pac_path(&stamp, ".osr-mirrors-ranked");
+
+    if (file_exists(str_text(&stamp)) && !env_is_set("OSR_MIRRORS_FORCE")) {
+        str_freev(&desc, &live, &backup, &stamp, (Str *)NULL);
+        osr_info(
+            "mirrors already ranked - skipping (OSR_MIRRORS_FORCE=1 to redo)");
+        return 1;
+    }
+
+    /* Before the package install: without mirrors pacman cannot install the
+     * ranker either. */
+    if (!file_nonempty(str_text(&live))) fetch_mirrorlist(str_text(&live));
+
+    /* One pristine backup, kept forever: it is both the safety net and the
+     * input every future ranking reads. */
+    if (!file_exists(str_text(&backup))) {
+        (void)osr_cp(str_text(&live), str_text(&backup), 1);
+        osr_info("backed up mirrorlist to /etc/pacman.d/mirrorlist.backup");
+    }
+
+    ok = osr_pkg_install_step("Installing mirror-ranking tools", contrib);
+    str_addzz(&desc, "Ranking the ", env_str("OSR_MIRRORS_N", "16"),
+              " fastest mirrors", (const char *)NULL);
+    ok = osr_step(str_text(&desc), rank_pacman, NULL) && ok;
+
+    if (file_exists(str_text(&stamp)))
+        osr_pkg_refresh(); /* the index now points at other mirrors */
+    else
+        osr_warn(
+            "rankmirrors produced no usable list - keeping the existing mirrorlist");
+    str_freev(&desc, &live, &backup, &stamp, (Str *)NULL);
     return ok;
+}
+
+int osrm_mirrors(void) {
+    const char *mgr = osr_mod_pkg();
+
+    if (strcmp(mgr, "pacman") == 0) return mirrors_pacman();
+
+    if (strcmp(mgr, "dnf") != 0) {
+        osr_infof("no in-tree mirror ranker for '%s' - skipping", mgr);
+        return 1;
+    }
+    /* dnf ranks on its own; the config just has to ask it to, once (a value
+     * the user set is left alone). */
+    if (has_fastestmirror(dnf_conf())) {
+        osr_info("dnf fastestmirror already configured - skipping");
+    } else {
+        osr_info("enabling dnf fastestmirror + parallel downloads");
+        (void)osr_append_root(
+            dnf_conf(), "fastestmirror=True\nmax_parallel_downloads=10\n");
+    }
+    return 1;
 }

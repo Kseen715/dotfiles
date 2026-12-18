@@ -1,28 +1,25 @@
 # termux.map - logical name -> real Termux package(s).
 # Termux is Debian-shaped (apt, dpkg, apt-mark) but it is not Debian: it is an
-# Android app whose tree lives under $PREFIX, and its repository is its own, so
-# it gets its own map rather than falling back on apt.map. Only rows where the
-# name actually differs from the logical name (§1) - zsh, git, curl, unzip,
-# fontconfig, fd, lsd, fzf, chafa, starship, gh, tcc, rust, vim, tar, wget,
-# openssh, ttf-dejavu, atool, lzip, p7zip and unrar are all spelled identically
-# in termux-main, so they need no row.
+# Android app whose tree lives under $PREFIX, with its own repository, so it
+# gets its own map rather than falling back on apt.map. Only rows where the
+# name differs (§1): zsh, git, curl, unzip, fontconfig, fd, lsd, fzf, chafa,
+# starship, gh, tcc, rust, vim, tar, wget, openssh, ttf-dejavu, atool, lzip,
+# p7zip and unrar are spelled identically in termux-main.
 #
-# Two facts shape everything below, and both are different from every other map
-# here:
+# Two facts set Termux apart from every other map here:
 #
-#   no root      Termux runs as one unprivileged Android app uid. There is no
-#                sudo and no system to configure - so anything whose whole
-#                point is /etc, a kernel, a device or a display server (the
-#                nvidia/mesa/xf86/lightdm/pipewire/lm_sensors families) has no
-#                row and cannot get one. Those names pass through (§1) and the
-#                install fails against the repository, which is the honest
-#                answer: they do not exist on a phone.
+#   no root      Termux runs as one unprivileged Android app uid: no sudo and
+#                no system to configure. Anything whose point is /etc, a
+#                kernel, a device or a display server (the nvidia/mesa/xf86/
+#                lightdm/pipewire/lm_sensors families) has no row and cannot
+#                get one; those names pass through (§1) and fail against the
+#                repository, because they do not exist on a phone.
 #   bionic       Android's libc is neither glibc nor musl, so a `source:` row
 #                that downloads a prebuilt GNU/Linux binary installs something
-#                that cannot start - the same trap apk.map documents for
-#                thunderbird on musl. Where any.map names such a builder and
-#                Termux packages the program natively, this map overrides it
-#                back to the native package.
+#                that cannot start (as apk.map notes for thunderbird on musl).
+#                Where any.map names such a builder and Termux packages the
+#                program natively, this map overrides it back to the native
+#                package.
 #
 # Names checked against termux-main and termux-x11 (binary-aarch64), 2026-09.
 
@@ -35,7 +32,7 @@ gtk4-dev = gtk4
 libadwaita-dev = libadwaita
 chafa-build-deps = glib freetype libjpeg-turbo libwebp libtiff pkg-config
 
-glib2 = glib                 # Termux drops the API version (carries `gsettings`)
+glib2 = glib                 # Termux drops the API version; has gsettings
 go = golang
 xz = xz-utils
 
@@ -58,12 +55,10 @@ fancontrol =
 # something nothing looks at.
 nerd-fonts-symbols =
 
-# btop is not packaged for Termux at all - it is absent from termux-main and
-# termux-x11 (checked 2026-09, binary-aarch64), and apt.map's
-# source:provide_btop_tarball is not a fallback here: that builder installs into
-# /usr/local/bin through osr_run_root, neither of which exists on a phone. So
-# the row is empty, the way lm_sensors is: the module still lays down
-# btop.conf/rice.theme (harmless, and correct the moment a btop appears), but
-# the install step is a no-op instead of `E: Unable to locate package btop` and
-# a failed run. htop IS packaged and has its own module.
+# btop is not packaged for Termux (absent from termux-main and termux-x11,
+# checked 2026-09, binary-aarch64), and apt.map's provide_btop_tarball is no
+# fallback: it installs into /usr/local/bin through osr_run_root, neither of
+# which exists on a phone. Empty, like lm_sensors: the module still lays down
+# btop.conf, but the install step is a no-op instead of a failed run. htop IS
+# packaged and has its own module.
 btop =

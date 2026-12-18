@@ -1,10 +1,10 @@
-/* yaml_test.c -- the vendored yaml.h builds in this tree and resolves anchors.
+/* test/unit_c/yaml_test.c -- the vendored yaml.h builds in this tree and
+ * resolves anchors.
  *
- * LibYAML is upstream code with its own suite; this is not a second copy of
- * it. What it checks is the vendoring: that the amalgamated single header
- * compiles as one translation unit under the same C89 flags as the rest of
- * the tree, and that the one feature the vendoring was chosen for -- anchors
- * and aliases, which a subset parser would not have -- survives the load.
+ * LibYAML has its own suite; this checks the vendoring: that the amalgamated
+ * header compiles as one translation unit under the tree's C89 flags, and
+ * that anchors and aliases, the feature it was chosen for over a subset
+ * parser, survive the load.
  */
 #define YAML_IMPLEMENTATION
 #include "../../thirdparty/yaml.h"
@@ -33,11 +33,40 @@ static int value_of(yaml_document_t *doc, yaml_node_t *map, const char *key) {
     return 0;
 }
 
+/* check_aliases -- DOC's alias is its anchored node, and that node keeps its
+ * own content. */
+static void check_aliases(yaml_document_t *doc) {
+    yaml_node_t *root, *host;
+    int anchored, aliased, first;
+
+    root = yaml_document_get_root_node(doc);
+    osr_t_eq_int("root is a mapping", root ? (int)root->type : -1,
+                 YAML_MAPPING_NODE);
+
+    /* An alias is the anchored node, not a copy: `*b` under "list" must come
+     * back as the same node id "base" was given. */
+    anchored = value_of(doc, root, "base");
+    aliased = value_of(doc, root, "list");
+    first = 0;
+    if (aliased) {
+        yaml_node_t *seq = yaml_document_get_node(doc, aliased);
+        if (seq && seq->type == YAML_SEQUENCE_NODE)
+            first = *seq->data.sequence.items.start;
+    }
+    osr_t_eq_int("alias resolves to the anchored node", first, anchored);
+
+    host = yaml_document_get_node(doc, anchored);
+    osr_t_eq_str("anchored mapping keeps its value",
+                 host ? (const char *)yaml_document_get_node(
+                            doc, value_of(doc, host, "host"))
+                            ->data.scalar.value
+                      : NULL,
+                 "example.com");
+}
+
 int main(void) {
     yaml_parser_t parser;
     yaml_document_t doc;
-    yaml_node_t *root, *host;
-    int anchored, aliased, first;
 
     OSR_T_INIT();
 
@@ -59,31 +88,7 @@ int main(void) {
     }
     osr_t_ok("document loads");
 
-    root = yaml_document_get_root_node(&doc);
-    osr_t_eq_int("root is a mapping", root ? (int)root->type : -1,
-                 YAML_MAPPING_NODE);
-
-    /* An alias is the anchored node, not a copy: `*b` under "list" must come
-     * back as the same node id "base" was given. */
-    anchored = value_of(&doc, root, "base");
-    aliased = value_of(&doc, root, "list");
-    first = 0;
-    if (aliased) {
-        yaml_node_t *seq = yaml_document_get_node(&doc, aliased);
-        if (seq && seq->type == YAML_SEQUENCE_NODE)
-            first = *seq->data.sequence.items.start;
-    }
-    osr_t_eq_int("alias resolves to the anchored node", first, anchored);
-
-    /* And the anchored node still carries its own content. */
-    host = yaml_document_get_node(&doc, anchored);
-    osr_t_eq_str("anchored mapping keeps its value",
-                 host ? (const char *)yaml_document_get_node(
-                            &doc, value_of(&doc, host, "host"))
-                            ->data.scalar.value
-                      : NULL,
-                 "example.com");
-
+    check_aliases(&doc);
     yaml_document_delete(&doc);
     yaml_parser_delete(&parser);
     return osr_t_finish();

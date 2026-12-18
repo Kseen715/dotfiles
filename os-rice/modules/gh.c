@@ -1,6 +1,6 @@
 /* modules/gh.c -- GitHub CLI. Native-first: the package is `github-cli` on
  * arch/alpine/void and `gh` on fedora/Debian/Ubuntu (resolved by pkgmap). Only
- * Debian 11 (bullseye) lacks it -> upstream release tarball via an apt.map row.
+ * Debian 11 (bullseye) lacks it -> GitHub's own apt repo via an apt.map row.
  *
  * C89.
  */

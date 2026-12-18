@@ -6,12 +6,11 @@
  * "<App> is ready" notification instead. Clicking that one finally raises it.
  * Two clicks for every message.
  *
- * There is no gsettings key for this on Wayland -- the behaviour lives in
+ * There is no gsettings key for this on Wayland: the behaviour lives in
  * MetaDisplay's focus policy, so the only fix is a Shell extension that catches
- * `demands-attention` and activates the window itself. Fetching and enabling it
- * is lib/gnome.c's osr_gnome_extension_install, which is where the per-Shell-
- * major download and the "log out for it to load" warning live. Best-effort
- * (§9): an unreachable extensions site reports and the run continues.
+ * `demands-attention` and activates the window itself, installed by
+ * osr_gnome_extension_install (lib/gnome.h). Best-effort (§9): an unreachable
+ * extensions site reports and the run continues.
  *
  * C89.
  */

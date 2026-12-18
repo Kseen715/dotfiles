@@ -19,7 +19,7 @@
  * `\n` as two characters, and a logger that hands either to printf as a FORMAT
  * either prints garbage or reads off the end of its arguments.
  *
- * Replaces test/unit/log_c_parity.sh. See test/harness.h.
+ * See test/harness.h.
  */
 #include "../harness.c"
 
@@ -31,18 +31,25 @@ static int say(const char *level, const char *msg) {
     return osr_sb_run_core(&sb, "log", level, msg, (const char *)NULL);
 }
 
-/* on_stdout / on_stderr -- the line went to that stream and ONLY that one. */
+/* on_stdout -- the line went to stdout and ONLY there. */
 static void on_stdout(const char *expected, const char *label) {
     osr_assert_out_is(&sb, expected, label);
     osr_assert_true(osr_sb_capture_err(&sb)[0] == '\0',
                     "  ...and nothing went to stderr");
 }
-static void on_stderr(const char *expected, const char *label) {
+
+/* err_is -- stderr, scrubbed, is exactly expected. */
+static void err_is(const char *expected, const char *label) {
     HStr held;
     hs_init(&held);
     hs_add(&held, osr_sb_scrub(&sb, osr_sb_capture_err(&sb)));
     osr_assert_eq(expected, hs_text(&held), label);
     hs_free(&held);
+}
+
+/* on_stderr -- the line went to stderr and ONLY there. */
+static void on_stderr(const char *expected, const char *label) {
+    err_is(expected, label);
     osr_assert_true(osr_sb_capture(&sb)[0] == '\0',
                     "  ...and nothing went to stdout");
 }
@@ -67,18 +74,10 @@ static int all_ascii(const char *text) {
     return 1;
 }
 
-int main(void) {
-    osr_sb_init(&sb);
-    palette(0);
-    osr_sb_env(&sb, "OSR_DEBUG", "");
-
-    /* ================================================================
-     * 1. The five levels, plain
-     *
-     * The tags are fixed-width so the messages line up in a log file read
-     * later, and they are the ASCII forms D-2 requires -- [DONE], not a check
-     * mark.
-     * ================================================================ */
+/* test_levels -- the five levels, plain. The tags are fixed-width so the
+ * messages line up in a log file read later, and they are the ASCII forms
+ * D-2 requires: [DONE], not a check mark. */
+static void test_levels(void) {
     say("info", "Installing polybar");
     on_stdout("[INFO]  Installing polybar\n",
               "info goes to stdout: it is the normal narration of a run");
@@ -97,13 +96,11 @@ int main(void) {
                   "error exits non-zero: it is the fatal one");
     on_stderr("[ERROR] module not found: zsh\n",
               "error goes to stderr and prints nothing on stdout");
+}
 
-    /* ================================================================
-     * 2. debug is gated
-     *
-     * A rice install is long, and debug output is what makes a real failure
-     * scroll past. It is off unless asked for.
-     * ================================================================ */
+/* test_debug_gated -- debug is off unless asked for: a rice install is long,
+ * and debug output is what makes a real failure scroll past. */
+static void test_debug_gated(void) {
     say("debug", "resolved zsh -> zsh");
     osr_assert_silent(&sb, "debug prints nothing at all without $OSR_DEBUG");
 
@@ -114,10 +111,10 @@ int main(void) {
         "debug prints to STDERR when $OSR_DEBUG is set -- it is diagnostic "
         "chatter, not part of the narration a user piped to a file");
     osr_sb_env(&sb, "OSR_DEBUG", "");
+}
 
-    /* ================================================================
-     * 3. The message is data, never a format
-     * ================================================================ */
+/* test_message_is_data -- the message is data, never a format. */
+static void test_message_is_data(void) {
     say("info", "progress %s %d %%");
     on_stdout(
         "[INFO]  progress %s %d %%\n",
@@ -134,16 +131,13 @@ int main(void) {
     on_stdout(
         "[INFO]  \n",
         "an empty message still prints its tag rather than nothing at all");
+}
 
-    /* ================================================================
-     * 4. The palette
-     *
-     * The colours are INHERITED, not decided here: the decision is made once
-     * against the real terminal in osr.c's startup_env, because a module runs
-     * with its stdout on a log file and would otherwise come out colourless
-     * inside a coloured run.
-     * ================================================================ */
-    palette(1);
+/* test_palette -- each level's colour, with the palette on. The colours are
+ * INHERITED, not decided here: osr.c's startup_env decides once against the
+ * real terminal, because a module runs with its stdout on a log file and
+ * would otherwise come out colourless inside a coloured run. */
+static void test_palette(void) {
     say("info", "Installing polybar");
     osr_assert_out_is(
         &sb, "\033[0;36m[INFO]  \033[0mInstalling polybar\n",
@@ -151,31 +145,17 @@ int main(void) {
         "after it, so the message itself is never coloured");
 
     say("warn", "held");
-    {
-        HStr held;
-        hs_init(&held);
-        hs_add(&held, osr_sb_scrub(&sb, osr_sb_capture_err(&sb)));
-        osr_assert_eq("\033[0;33m[WARN]  \033[0mheld\n", hs_text(&held),
-                      "warn wears yellow");
-        hs_free(&held);
-    }
+    err_is("\033[0;33m[WARN]  \033[0mheld\n", "warn wears yellow");
 
     say("success", "done");
     osr_assert_out_is(&sb, "\033[0;32m[DONE]  \033[0mdone\n",
                       "success wears green");
 
     say("error", "boom");
-    {
-        HStr held;
-        hs_init(&held);
-        hs_add(&held, osr_sb_scrub(&sb, osr_sb_capture_err(&sb)));
-        osr_assert_eq(
-            "\033[0;31m[ERROR] \033[0mboom\n", hs_text(&held),
-            "error wears red -- and its tag is one character wider, so it "
-            "carries one space of padding rather than two and the messages "
-            "still line up");
-        hs_free(&held);
-    }
+    err_is("\033[0;31m[ERROR] \033[0mboom\n",
+           "error wears red -- and its tag is one character wider, so it "
+           "carries one space of padding rather than two and the messages "
+           "still line up");
 
     /* A colour that is set must always be closed. An unterminated SGR sequence
      * leaves the user's terminal tinted for every command they run afterwards.
@@ -185,35 +165,30 @@ int main(void) {
         &sb, "\033[0m",
         "every coloured line ends its sequence -- an unclosed one tints the "
         "user's shell until they reset it");
+}
 
-    /* ================================================================
-     * 5. Everything is ASCII (D-2)
-     * ================================================================ */
-    {
-        static const char *const levels[] = { "info",  "warn",  "success",
-                                              "debug", "error", NULL };
-        int i;
-        int clean = 1;
-        osr_sb_env(&sb, "OSR_DEBUG", "1");
-        for (i = 0; levels[i] != NULL; i++) {
-            say(levels[i], "a message");
-            if (!all_ascii(osr_sb_capture(&sb))) clean = 0;
-            if (!all_ascii(osr_sb_capture_err(&sb))) clean = 0;
-        }
-        osr_assert_true(
-            clean,
-            "every level writes 7-bit ASCII only (D-2) -- a serial console, "
-            "busybox or LANG=C would turn anything else into mojibake");
-        osr_sb_env(&sb, "OSR_DEBUG", "");
+/* test_all_ascii -- every level, coloured, writes 7-bit ASCII only (D-2). */
+static void test_all_ascii(void) {
+    static const char *const levels[] = { "info",  "warn",  "success",
+                                          "debug", "error", NULL };
+    int i;
+    int clean = 1;
+
+    osr_sb_env(&sb, "OSR_DEBUG", "1");
+    for (i = 0; levels[i] != NULL; i++) {
+        say(levels[i], "a message");
+        if (!all_ascii(osr_sb_capture(&sb))) clean = 0;
+        if (!all_ascii(osr_sb_capture_err(&sb))) clean = 0;
     }
-    palette(0);
+    osr_assert_true(
+        clean, "every level writes 7-bit ASCII only (D-2) -- a serial console, "
+               "busybox or LANG=C would turn anything else into mojibake");
+    osr_sb_env(&sb, "OSR_DEBUG", "");
+}
 
-    /* ================================================================
-     * 6. The step counter
-     *
-     * The runner prefixes each module with its position, and the width is
-     * fixed so the module names line up in a log nobody is watching live.
-     * ================================================================ */
+/* test_step_counter -- the runner prefixes each module with its position, at
+ * a fixed width so the module names line up in a log nobody watches live. */
+static void test_step_counter(void) {
     osr_sb_env(&sb, "OSR_STEP_N", "3");
     osr_sb_env(&sb, "OSR_STEP_TOTAL", "12");
     say("step", "module: zsh");
@@ -235,6 +210,21 @@ int main(void) {
     on_stdout(
         "[INFO]  module: zsh\n",
         "with no total known, the counter is omitted rather than shown as 00/00");
+}
+
+int main(void) {
+    osr_sb_init(&sb);
+    palette(0);
+    osr_sb_env(&sb, "OSR_DEBUG", "");
+
+    test_levels();
+    test_debug_gated();
+    test_message_is_data();
+    palette(1);
+    test_palette();
+    test_all_ascii();
+    palette(0);
+    test_step_counter();
 
     osr_sb_free(&sb);
     return osr_finish();

@@ -1,19 +1,16 @@
 /* lib/wallpaper.c -- `osr wallpaper`, the command behind wallpaper.sh: set or
- * query the wallpaper of the current theme (DESIGN section 6a).
+ * query the wallpaper of the current theme (§6a).
  *
  *   osr wallpaper                print the wallpaper in use
  *   osr wallpaper --list         print the library
  *   osr wallpaper <path>         make <path> the wallpaper of the current theme
  *   osr wallpaper --next         step to the next image in the library
  *
- * There is no wallpaper logic of its own here at all: install, record,
- * set-live, library and choose are lib/config.c's, and the only one of them
- * that has two bodies is the painting itself. What is here is an option loop,
- * the current-theme resolution, and four small actions over that library --
- * which is why it is its own command rather than a mode of `osr install`:
- * this is not an install.
- *
- * What this front end must do is stated in test/unit_c/wallpaper_test.c.
+ * The wallpaper logic (install, record, set live, library, choose) is
+ * lib/config.c's; here are the option loop, the current-theme resolution and
+ * four actions over that library. Its own command, not a mode of `osr
+ * install`, because this is not an install. test/unit_c/wallpaper_test.c
+ * states what it must do.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -28,14 +25,10 @@
 #include "config.h"
 #include "module.h"
 
-static const char *root_dir(void) { return env_str("OSR_ROOT", "."); }
-
-/* usage -- ASCII only, hence "SS6a" for the section sign: D-2 says every byte
- * written to the terminal is 7-bit. */
+/* usage -- print the help text to stdout. */
 static void usage(void) {
-    fputs(
-        "wallpaper.sh - set or query the wallpaper of the current theme (SS6a).\n",
-        stdout);
+    fputs("wallpaper.sh - set or query the wallpaper of the current theme.\n",
+          stdout);
     fputs("\n", stdout);
     fputs("  wallpaper.sh                 print the wallpaper in use\n",
           stdout);
@@ -55,15 +48,15 @@ static void usage(void) {
     fputs("layers are rewritten.\n", stdout);
 }
 
+/* print_line -- text and a newline on stdout, dflt when text is empty. */
 static void print_line(const char *text, const char *dflt) {
     fputs((text != NULL && *text != '\0') ? text : dflt, stdout);
     fputc('\n', stdout);
 }
 
-/* resolve_theme -- the current theme decides which wallpapers are on offer and
- * which key the choice is stored under. With no theme applied yet, the default;
- * with one recorded that no longer exists, a fatal error rather than a silent
- * fallback -- the library it would offer would be another theme's. */
+/* resolve_theme -- export OSR_THEME and OSR_THEME_DIR for the recorded theme,
+ * $OSR_DEFAULT_THEME when none is. Fatal when the recorded one no longer
+ * exists: falling back would offer another theme's library. */
 static void resolve_theme(void) {
     Str theme, dir;
 
@@ -75,21 +68,17 @@ static void resolve_theme(void) {
                 str_text(&theme));
 
     str_init(&dir);
-    str_addzz(&dir, root_dir(), "/themes/", str_text(&theme),
+    str_addzz(&dir, osr_mod_root(), "/themes/", str_text(&theme),
               (const char *)NULL);
     osr_setenv("OSR_THEME", str_text(&theme));
     osr_setenv("OSR_THEME_DIR", str_text(&dir));
     str_freev(&dir, &theme, (Str *)NULL);
 }
 
-/* next_in_library -- the wrap-around step a single hotkey cycles wallpapers
- * with. The current image is matched by BASENAME, because the library holds the
- * theme's copy and ~/Pictures/Wallpapers' copy of the same file under one name;
- * a current one that is not in the library (or none at all) starts at the
- * first.
- *
- * The library is walked a line at a time, so a path containing a space stays
- * one entry. */
+/* next_in_library -- append the library image after the current wallpaper to
+ * out, wrapping around; the first image when the current one is unset or not
+ * in the library. Matched by basename: the library lists the theme's copy and
+ * the ~/Pictures/Wallpapers copy of one image under the same name. */
 static void next_in_library(Str *out) {
     Str lib, cur, cur_base, first, base;
     size_t pos = 0;
@@ -126,6 +115,51 @@ static void next_in_library(Str *out) {
     str_freev(&base, &first, &cur_base, &cur, &lib, (Str *)NULL);
 }
 
+/* show_wallpaper -- print the current theme's wallpaper, "(none)" if unset. */
+static void show_wallpaper(void) {
+    Str cur;
+    str_init(&cur);
+    osr_theme_wallpaper(&cur);
+    print_line(str_text(&cur), "(none)");
+    str_free(&cur);
+}
+
+/* list_library -- print the current theme's library, one image per line. */
+static void list_library(void) {
+    Str lib;
+    str_init(&lib);
+    osr_wallpaper_library(&lib);
+    fwrite(str_text(&lib), 1, lib.len, stdout);
+    str_free(&lib);
+}
+
+/* step_wallpaper -- choose the next image in the library and print it. Fatal
+ * when the library is empty. */
+static void step_wallpaper(void) {
+    Str next, installed;
+
+    str_initv(&next, &installed, (Str *)NULL);
+    next_in_library(&next);
+    if (next.len == 0)
+        osr_die("no wallpapers found for theme '%s'", env_str("OSR_THEME", ""));
+    osr_choose_wallpaper(&installed, str_text(&next));
+    print_line(str_text(&next), "");
+    str_freev(&next, &installed, (Str *)NULL);
+}
+
+/* set_wallpaper -- choose target as the current theme's wallpaper. Fatal when
+ * it does not exist. */
+static void set_wallpaper(const char *target) {
+    Str installed;
+
+    if (!osr_path_taken(target)) osr_die("no such file: %s", target);
+    str_init(&installed);
+    osr_choose_wallpaper(&installed, target);
+    str_free(&installed);
+    osr_successf("wallpaper set for theme '%s': %s", env_str("OSR_THEME", ""),
+                 target);
+}
+
 int osr_wallpaper_main(int argc, char **argv) {
     const char *user = "";
     const char *action = "show";
@@ -154,51 +188,13 @@ int osr_wallpaper_main(int argc, char **argv) {
 
     osr_resolve_user(user);
     resolve_theme();
-
-    if (strcmp(action, "show") == 0) {
-        Str cur;
-        str_init(&cur);
-        osr_theme_wallpaper(&cur);
-        print_line(str_text(&cur), "(none)");
-        str_free(&cur);
-        return 0;
-    }
-
-    if (strcmp(action, "list") == 0) {
-        Str lib;
-        str_init(&lib);
-        osr_wallpaper_library(&lib);
-        fwrite(str_text(&lib), 1, lib.len, stdout);
-        str_free(&lib);
-        return 0;
-    }
-
-    if (strcmp(action, "next") == 0) {
-        Str next, installed;
-
-        str_init(&next);
-        next_in_library(&next);
-        if (next.len == 0)
-            osr_die("no wallpapers found for theme '%s'",
-                    env_str("OSR_THEME", ""));
-
-        str_init(&installed);
-        osr_choose_wallpaper(&installed, str_text(&next));
-        str_free(&installed);
-        print_line(str_text(&next), "");
-        str_free(&next);
-        return 0;
-    }
-
-    /* set */
-    if (!osr_path_taken(target)) osr_die("no such file: %s", target);
-    {
-        Str installed;
-        str_init(&installed);
-        osr_choose_wallpaper(&installed, target);
-        str_free(&installed);
-    }
-    osr_successf("wallpaper set for theme '%s': %s", env_str("OSR_THEME", ""),
-                 target);
+    if (strcmp(action, "show") == 0)
+        show_wallpaper();
+    else if (strcmp(action, "list") == 0)
+        list_library();
+    else if (strcmp(action, "next") == 0)
+        step_wallpaper();
+    else
+        set_wallpaper(target);
     return 0;
 }

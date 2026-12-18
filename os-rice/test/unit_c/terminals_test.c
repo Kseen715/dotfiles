@@ -24,9 +24,6 @@
  *
  * Hermetic: $PATH is stubs, so no package manager runs, no font is downloaded
  * and every version probe answers what the scenario says.
- *
- * Replaces test/unit/alacritty_module.sh, foot_module.sh, ghostty_module.sh,
- * wezterm_module.sh and serie_module.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -164,16 +161,16 @@ int main(void) {
         "home/.config/alacritty/alacritty.toml", "[colors",
         "alacritty: the base carries NO palette -- colours are theme-owned, so "
         "a theme switch never rewrites the file holding the user's font and "
-        "keybindings (SS5)");
+        "keybindings (§5)");
     no_directive(
         "home/.config/alacritty/alacritty.toml", "opacity",
-        "alacritty: nor transparency, which is a theme's decision too (SS6)");
+        "alacritty: nor transparency, which is a theme's decision too (§6)");
 
     holds("home/.config/alacritty/alacritty-theme.toml", "RICE-PALETTE-MARKER",
           "alacritty: the rice's palette wins over the dotfiles default");
     osr_refute_log(
         &sb, "curl",
-        "alacritty: a Nerd Font already registered is not downloaded again (SS2)");
+        "alacritty: a Nerd Font already registered is not downloaded again (§2)");
 
     /* No rice palette: the dotfiles default lands instead, so the terminal is
      * never left with an empty theme file. */
@@ -199,7 +196,7 @@ int main(void) {
           "foot: the rice's palette wins");
     holds("home/.config/foot/foot-colors.ini", "[colors-dark]",
           "foot: 1.26 understands the light/dark sections, so they are kept");
-    osr_refute_log(&sb, "curl", "foot: the font is not re-downloaded (SS2)");
+    osr_refute_log(&sb, "curl", "foot: the font is not re-downloaded (§2)");
 
     /* An older foot rejects the file outright if it carries a section it does
      * not know -- and a terminal that will not start is one the user cannot
@@ -250,7 +247,7 @@ int main(void) {
     run_module("ghostty");
     holds("home/.config/ghostty/ghostty-theme", "palette = 0=",
           "ghostty: with no rice palette the dotfiles default is used");
-    osr_refute_log(&sb, "curl", "ghostty: the font is not re-downloaded (SS2)");
+    osr_refute_log(&sb, "curl", "ghostty: the font is not re-downloaded (§2)");
 
     /* ================================================================
      * 4. wezterm

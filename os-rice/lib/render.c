@@ -1,13 +1,13 @@
 /* lib/render.c -- see lib/render.h. C89, on either system: the substitution
- * is plain text work, and the only two things it asks of the host -- where a
- * scratch file goes and what this process's id is -- come from lib/common.h.
+ * is plain text work, and the scratch directory and process id it needs come
+ * from lib/common.h.
  */
 #include "render.h"
 #include "module.h"
 
-/* apply_rules -- every rule over the whole buffer, each over the previous
- * rule's output, so a value containing a `{{key}}` is still rewritten by a
- * later rule. */
+/* apply_rules -- append text to out with every rule applied in order, each
+ * over the previous rule's output, so a value holding a `{{key}}` is still
+ * rewritten by a later rule. */
 static void apply_rules(Str *out, const char *text, size_t len,
                         const Rules *rules) {
     Str cur;
@@ -44,90 +44,111 @@ static void apply_rules(Str *out, const char *text, size_t len,
     str_free(&cur);
 }
 
+/* name_cmp -- strcmp over two char * array elements, for qsort. */
 static int name_cmp(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-/* unfilled -- the `{{key}}` names the theme did not define, sorted, unique,
- * each followed by a space. Only the LAST unfilled placeholder on a line is
- * reported. */
+/* last_unfilled -- the key of the last `{{key}}` on line, length in *len;
+ * NULL when there is none. {{WALLPAPER_PATH}} does not count: the wallpaper
+ * layer fills it in a second pass, once there is an installed path (§6). */
+static const char *last_unfilled(const char *line, size_t *len) {
+    const char *p = line;
+    const char *last = NULL;
+    const char *name;
+    const char *q;
+
+    while ((p = strstr(p, "{{")) != NULL) {
+        name = p + 2;
+        q = name;
+        while ((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z')
+               || (*q >= '0' && *q <= '9') || *q == '_')
+            q++;
+        if (q[0] == '}' && q[1] == '}' && q > name
+            && !(q - name == 14 && memcmp(name, "WALLPAPER_PATH", 14) == 0)) {
+            last = name;
+            *len = (size_t)(q - name);
+        }
+        p += 2;
+    }
+    return last;
+}
+
+/* unfilled -- append the keys of the placeholders left in text to out,
+ * sorted, unique, each followed by a space. Only the last one on a line
+ * counts. */
 static void unfilled(Str *out, const char *text, size_t len) {
     size_t pos = 0;
     Line line;
+    Str l;
+    const char *key;
+    size_t key_len = 0;
     char **names = NULL;
     size_t count = 0;
     size_t cap = 0;
     size_t i;
 
+    str_init(&l);
     while (next_line(text, len, &pos, &line)) {
-        Str l;
-        const char *p;
-        const char *last_start = NULL;
-        size_t last_len = 0;
-
-        str_init(&l);
+        str_reset(&l);
         str_add(&l, line.start, line.len);
-        p = str_text(&l);
-        while ((p = strstr(p, "{{")) != NULL) {
-            const char *name = p + 2;
-            const char *q = name;
-            while ((*q >= 'A' && *q <= 'Z') || (*q >= 'a' && *q <= 'z')
-                   || (*q >= '0' && *q <= '9') || *q == '_')
-                q++;
-            if (q[0] == '}' && q[1] == '}' && q > name) {
-                size_t n = (size_t)(q - name);
-                /* {{WALLPAPER_PATH}} is not missing, it is DEFERRED: the
-                 * wallpaper layer fills it in a second pass, once there is an
-                 * installed path to fill it with (§6). Only that placeholder
-                 * is skipped, not its line: another key missing on the same
-                 * line is still reported. */
-                if (!(n == 14 && memcmp(name, "WALLPAPER_PATH", 14) == 0)) {
-                    last_start = name;
-                    last_len = n;
-                }
-            }
-            p += 2;
+        key = last_unfilled(str_text(&l), &key_len);
+        if (key == NULL) continue;
+        if (count == cap) {
+            cap = cap ? cap * 2 : 8;
+            names = (char **)realloc(names, cap * sizeof(char *));
+            if (names == NULL) osr_die_oom();
         }
-        if (last_start != NULL) {
-            if (count == cap) {
-                cap = cap ? cap * 2 : 8;
-                names = (char **)realloc(names, cap * sizeof(char *));
-                if (names == NULL) osr_die_oom();
-            }
-            names[count] = (char *)malloc(last_len + 1);
-            if (names[count] == NULL) osr_die_oom();
-            memcpy(names[count], last_start, last_len);
-            names[count][last_len] = '\0';
-            count++;
-        }
-        str_free(&l);
+        names[count] = (char *)malloc(key_len + 1);
+        if (names[count] == NULL) osr_die_oom();
+        memcpy(names[count], key, key_len);
+        names[count][key_len] = '\0';
+        count++;
     }
+    str_free(&l);
 
     if (count > 1) qsort(names, count, sizeof(char *), name_cmp);
     for (i = 0; i < count; i++) {
-        if (i == 0 || strcmp(names[i], names[i - 1]) != 0) {
+        if (i == 0 || strcmp(names[i], names[i - 1]) != 0)
             str_addzz(out, names[i], " ", (const char *)NULL);
-        }
         free(names[i]);
     }
     free(names);
 }
 
+/* warn_unfilled -- warn about the placeholders left in the rendering of src,
+ * which the theme does not define. */
+static void warn_unfilled(const char *theme, const char *src, const Str *text) {
+    Str left;
+    Str base;
+
+    str_initv(&left, &base, (Str *)NULL);
+    unfilled(&left, str_text(text), text->len);
+    if (left.len > 0) {
+        base_of(&base, src);
+        osr_warnf("theme '%s' defines no %s - left unsubstituted in %s", theme,
+                  str_text(&left), str_text(&base));
+    }
+    str_freev(&left, &base, (Str *)NULL);
+}
+
 int osr_render_template(const char *src, const char *dst, const char *theme) {
+    /* Over 40 lines: read, render, write, then check what is unfilled. */
     char *buf;
     size_t len;
     Str out;
     Rules rules;
     FILE *fp;
+    int ok;
 
     buf = slurp(src, &len);
     if (buf == NULL) {
-        osr_warnf("render_theme_template: template not found: %s", src);
+        osr_warnf("osr_render_template: template not found: %s", src);
         return 0;
     }
     if (*theme == '\0') {
         free(buf);
-        osr_warnf("render_theme_template: no theme resolved");
+        osr_warnf("osr_render_template: no theme resolved");
         return 0;
     }
 
@@ -139,82 +160,52 @@ int osr_render_template(const char *src, const char *dst, const char *theme) {
 
     fp = fopen(dst, "wb");
     if (fp == NULL) {
-        osr_warnf("render_theme_template: cannot write %s", dst);
+        osr_warnf("osr_render_template: cannot write %s", dst);
         str_free(&out);
         return 0;
     }
-    if (out.len > 0) fwrite(str_text(&out), 1, out.len, fp);
-    fclose(fp);
-
-    /* {{WALLPAPER_PATH}} is deliberately left: it is filled by the wallpaper
-     * layer in a second pass, because the value is an installed path rather
-     * than anything the theme's palette knows (§6). */
-    {
-        Str left;
-        str_init(&left);
-        unfilled(&left, str_text(&out), out.len);
-        if (left.len > 0) {
-            Str base;
-            str_init(&base);
-            base_of(&base, src);
-            osr_warnf("theme '%s' defines no %s - left unsubstituted in %s",
-                      theme, str_text(&left), str_text(&base));
-            str_free(&base);
-        }
-        str_free(&left);
+    ok = out.len == 0 || fwrite(str_text(&out), 1, out.len, fp) == out.len;
+    if (fclose(fp) != 0) ok = 0;
+    if (!ok) {
+        osr_warnf("osr_render_template: cannot write %s", dst);
+        str_free(&out);
+        return 0;
     }
+
+    warn_unfilled(theme, src, &out);
     str_free(&out);
     return 1;
 }
 
 int osr_theme_source(Str *out, const char *app, const char *name,
                      int *is_temp) {
-    Str path;
     const char *theme_dir = osr_mod_theme_dir();
     const char *theme = osr_mod_theme();
+    Str path, tmp, base;
+    int ok = 0;
 
     *is_temp = 0;
+    str_initv(&path, &tmp, &base, (Str *)NULL);
     if (*theme_dir != '\0') {
-        str_init(&path);
         str_addzz(&path, theme_dir, "/config/", app, "/", name,
                   (const char *)NULL);
-        if (file_exists(str_text(&path))) {
-            str_add(out, str_text(&path), path.len);
-            str_free(&path);
-            return 1;
-        }
-        str_free(&path);
+        ok = file_exists(str_text(&path));
+        if (ok) str_add(out, str_text(&path), path.len);
     }
 
-    str_init(&path);
-    str_addzz(&path, osr_mod_dotfiles(), "/", app, "/", name, ".tmpl",
-              (const char *)NULL);
-    if (!file_exists(str_text(&path)) || *theme == '\0') {
-        str_free(&path);
-        return 0;
-    }
-    {
-        Str tmp;
-        Str base;
-        int ok;
-        str_init(&tmp);
+    if (!ok && *theme != '\0') {
+        str_setz(&path, osr_mod_dotfiles(), "/", app, "/", name, ".tmpl",
+                 (const char *)NULL);
+        base_of(&base, name);
         str_addzz(&tmp, osr_tmpdir(), "/osr-theme-", app, "-",
                   (const char *)NULL);
         str_addl(&tmp, osr_pid());
-        str_addc(&tmp, '-');
-        str_init(&base);
-        base_of(&base, name);
-        str_add(&tmp, str_text(&base), base.len);
-        str_free(&base);
-        ok = osr_render_template(str_text(&path), str_text(&tmp), theme);
-        str_free(&path);
-        if (!ok) {
-            str_free(&tmp);
-            return 0;
-        }
-        str_add(out, str_text(&tmp), tmp.len);
-        str_free(&tmp);
-        *is_temp = 1;
-        return 1;
+        str_addzz(&tmp, "-", str_text(&base), (const char *)NULL);
+        ok = file_exists(str_text(&path))
+             && osr_render_template(str_text(&path), str_text(&tmp), theme);
+        if (ok) str_add(out, str_text(&tmp), tmp.len);
+        *is_temp = ok;
     }
+    str_freev(&path, &tmp, &base, (Str *)NULL);
+    return ok;
 }

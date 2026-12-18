@@ -4,17 +4,16 @@
  * modules/<name>.c exporting `int osrm_<name>(void)`, registered in the one
  * table below, and everything it may call is lib/module.h.
  *
- * ONE TABLE for both systems: lib/module.c is the module runtime on each, so
- * a module reads its context (repo root, theme, theme-only pass) through
- * osr_mod_* rather than through its signature.
+ * Both systems share this file and the one signature: lib/module.c is the
+ * module runtime on each, so a module reads its context (repo root, theme,
+ * theme-only pass) through osr_mod_* rather than through its signature.
  *
- * WHICH ROWS ARE GUARDED, and why guarded rather than split: a module that
- * only one system can run is still one file in modules/ with an empty branch
- * for the other (modules/win-tweaks.c, modules/flameshot.c). The guard here is
- * about the REGISTRY, and it says something narrower -- do not offer this name
- * on a system where running it would do nothing. `osr module has flameshot`
- * answering yes on Windows and then installing nothing is worse than answering
- * no, because the runner's next move depends on the answer.
+ * Rows are listed per system: a module only one system can run is still one
+ * file in modules/ with an empty branch for the other (modules/win-tweaks.c,
+ * modules/flameshot.c), but the registry does not offer its name where
+ * running it would do nothing. `osr module has flameshot` answering yes on
+ * Windows and then installing nothing is worse than answering no, because the
+ * runner's next move depends on the answer.
  *
  * The `session` field (x11 / wayland / x11+wayland) is what answers "what
  * breaks if I move this rice to Wayland" without reading every module.
@@ -25,7 +24,7 @@
  *   osr module session <name> its session marker
  *   osr module themable <name>  exit 0 when it consumes the theme
  *   osr module run <name>     install it
- *   osr module run --theme-only <name>   only its theme layer (section 6a)
+ *   osr module run --theme-only <name>   only its theme layer (§6a)
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -39,7 +38,8 @@
 #include "cmds.h"
 #include "module.h"
 
-/* One row per module. Keep it alphabetical: it is also the listing order. */
+/* One registry row: the name, its session marker, whether it reads the
+ * resolved theme, and its entry point. */
 typedef struct {
     const char *name;
     const char *session;
@@ -90,6 +90,8 @@ typedef struct {
     X("brightnessctl", brightnessctl, "x11+wayland", 0)     \
     X("btop", btop, "x11+wayland", 1)                       \
     X("celluloid", celluloid, "x11+wayland", 0)             \
+    X("clang", clang, "x11+wayland", 0)                     \
+    X("clang-format", clang_format, "x11+wayland", 0)       \
     X("cliphist", cliphist, "wayland", 1)                   \
     X("codecs", codecs, "x11+wayland", 0)                   \
     X("copyq", copyq, "x11", 1)                             \
@@ -234,20 +236,17 @@ static const ModuleRow modules[] = {
 };
 #define MODULE_COUNT (sizeof(modules) / sizeof(modules[0]))
 
-static const ModuleRow *find(const char *name);
+/* find -- the registry row named name, or NULL. */
+static const ModuleRow *find(const char *name) {
+    size_t i;
+    for (i = 0; i < MODULE_COUNT; i++) {
+        if (strcmp(modules[i].name, name) == 0) return &modules[i];
+    }
+    return NULL;
+}
 
-/* osr_module_has -- does the registry hold that name? */
 int osr_module_has(const char *name) { return find(name) != NULL; }
 
-/* osr_module_run -- run one module, in this process.
- *
- * theme_only is the §6a pass: everything that installs, downloads, builds or
- * starts becomes a no-op for the rest of this process, so what the module does
- * is its file copying -- which is what a theme is.
- *
- * Returns 1 for success. A failing module is reported and the caller decides
- * whether to continue -- one broken module must not abort a whole rice
- * install. */
 int osr_module_run(const char *name, int theme_only) {
     const ModuleRow *m;
     int ok;
@@ -258,12 +257,10 @@ int osr_module_run(const char *name, int theme_only) {
         osr_warn("no such C module");
         return 0;
     }
-    /* A theme pass runs a module for its theme layer, so a module that has no
-     * theme layer has nothing to do on one. Running it anyway would not merely
-     * waste work: theme-only neutralises the package and service verbs, but
-     * not a plain command, so `rust` would shell out to cargo and `cliphist`
-     * to go -- installs, on the pass that is documented to install nothing,
-     * failing the layer on any box without those toolchains. */
+    /* A module with no theme layer has nothing to do on a theme pass, and
+     * running it would install: theme-only neutralises the package and
+     * service verbs but not a plain command, so `rust` would still shell out
+     * to cargo and `cliphist` to go. */
     if (theme_only && !m->themable) return 1;
 
 #ifdef OSR_RUNTIME_MODULES
@@ -271,70 +268,19 @@ int osr_module_run(const char *name, int theme_only) {
 #else
     ok = m->run();
 #endif
-    /* Remember it. A theme apply repaints what is INSTALLED, and the rice
-     * manifest only knows what the rice shipped -- anything added later with
-     * `osr module <name>` would otherwise keep its old colors through every
-     * switch.
-     *
-     * Two exclusions, both because the record exists ONLY to drive that
-     * repaint. Not on a theme pass: that pass runs modules precisely because
-     * they are already installed, and recording there would turn the rice's
-     * own list into state on first switch. And not a module with no theme
-     * layer: `paru` on apt or a microcode blob paints nothing, so recording
-     * one would only add a name a theme apply then has to skip -- and would
-     * put a write in the middle of a module that is meant to do nothing on
-     * this box. */
+    /* Recorded so a theme apply repaints what is installed, not only what
+     * the rice manifest shipped. The record exists only for that repaint, so
+     * not on a theme pass (which would turn the rice's own list into state on
+     * the first switch) and not for a module that paints nothing. */
     if (ok && !theme_only && m->themable) (void)osr_installed_add(name);
     return ok;
 }
 
-/* osr_module_themable -- "does installing this module need a theme?".
- *
- * Only a module that reads $OSR_THEME/$OSR_THEME_DIR has anything to do with
- * the answer, so only those make install.sh ask the question. Asking it for
- * `osr module benchmark` -- a package install with no appearance at all --
- * would put a theme picker in front of a benchmark.
- *
- * A module in the table carries the flag in its row; any other name is
- * answered by a `# themable: yes` line in the header of modules/<name>.sh. */
 int osr_module_themable(const char *name) {
-    Str path;
-    char *buf;
-    size_t len, pos = 0;
-    Line line;
-    int themable = 0;
-    const ModuleRow *m;
-
-    m = find(name);
-    if (m != NULL) return m->themable;
-
-    str_init(&path);
-    str_addzz(&path, env_str("OSR_ROOT", "."), "/modules/", name, ".sh",
-              (const char *)NULL);
-    buf = slurp(str_text(&path), &len);
-    str_free(&path);
-    if (buf == NULL) return 0;
-
-    /* The header block only: a `# themable:` further down is prose, not a
-     * marker, and the whole point is that the answer is cheap to find. */
-    while (next_line(buf, len, &pos, &line)) {
-        if (line.len == 0 || line.start[0] != '#') break;
-        if (line.len > 11 && memcmp(line.start, "# themable:", 11) == 0) {
-            const char *v = line.start + 11;
-            size_t n = line.len - 11;
-            while (n > 0 && is_space(*v)) {
-                v++;
-                n--;
-            }
-            themable = (n >= 3 && memcmp(v, "yes", 3) == 0);
-            break;
-        }
-    }
-    free(buf);
-    return themable;
+    const ModuleRow *m = find(name);
+    return m != NULL && m->themable;
 }
 
-/* osr_module_names -- every module's name, appended to out one per line. */
 void osr_module_names(Str *out) {
     size_t i;
     for (i = 0; i < MODULE_COUNT; i++) {
@@ -342,14 +288,7 @@ void osr_module_names(Str *out) {
     }
 }
 
-static const ModuleRow *find(const char *name) {
-    size_t i;
-    for (i = 0; i < MODULE_COUNT; i++) {
-        if (strcmp(modules[i].name, name) == 0) return &modules[i];
-    }
-    return NULL;
-}
-
+/* usage -- print `osr module`'s usage to stderr and return 2. */
 static int usage(void) {
     fputs("usage: osr module <subcommand> [name]\n\n", stderr);
     fputs("  list              every module this tier implements\n", stderr);
@@ -377,8 +316,7 @@ int osr_module_main(int argc, char **argv) {
         return 0;
     }
     if (strcmp(argv[1], "pkgmap") == 0 && argc == 3) {
-        /* the resolver by itself, so a test can check it without installing
-         * anything */
+        /* The resolver alone, so a test can check it without installing. */
         Str out;
         str_init(&out);
         osr_pkgmap_resolve(&out, argv[2]);

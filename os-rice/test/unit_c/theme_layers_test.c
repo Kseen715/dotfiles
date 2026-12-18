@@ -18,13 +18,10 @@
  *   theme resolution entirely, instead of stopping to ask the user which
  *   theme they want before installing docker.
  *
- * DEGRADE, NEVER BREAK A SWITCH (SS9). A placeholder no theme defines does not
+ * DEGRADE, NEVER BREAK A SWITCH (§9). A placeholder no theme defines does not
  * fail the render. The file lands with `{{nosuchrole}}` visible and a warning
  * names it -- so the gap is obvious, local, and does not take a whole rice
  * switch down with it.
- *
- * Replaces test/unit/theme_template.sh, theme_picker.sh and
- * module_themable.sh. See test/harness.h.
  */
 #include "../harness.c"
 

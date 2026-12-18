@@ -1,6 +1,6 @@
 /* modules/zsh.c -- zsh + prompt + layered rc.d config. POSIX,
  * distro-agnostic: the package line goes through pkgmap, everything else is
- * shared (§Module example).
+ * shared.
  *
  * starship (prompt) + its Nerd Font + starship.toml theme live in
  * modules/starship.c, so manifest order lists starship before zsh. zsh only
@@ -26,12 +26,11 @@
 #include <string.h>
 
 /* --- the regions the migrations replace, byte for byte -----------------------
- * seed_once/seed_empty deliberately skip a file that is already there, so none
- * of the fixes below would ever reach an existing machine. Each one is either
- * purely additive or an exact match against text os-rice itself shipped;
- * anything the user has edited is reported by migrate_stale instead of
- * rewritten. The long ones are line arrays because C89 only promises 509
- * bytes per string literal. */
+ * seed_once/seed_empty skip a file that is already there, so these fixes
+ * reach an existing machine only as migrations. Each is purely additive or an
+ * exact match against text os-rice itself shipped; anything the user edited
+ * is reported by osr_migrate_stale instead of rewritten. The long ones are
+ * line arrays because C89 only promises 509 bytes per string literal. */
 
 static const char *const MIG_LOCAL_OLD[] = {
     "# --- ssh-agent: reuse an existing agent, or start one -------------------------\n",
@@ -62,22 +61,16 @@ static const char *const MIG_LOCAL_OLD[] = {
 };
 
 /* The stock ~/.zshrc that oh-my-zsh's installer writes sources the framework
- * itself. os-rice's 10-omz.zsh sources it too - with the rice's plugin list,
- * its own $ZSH_COMPDUMP and the autocomplete settings that have to be in place
- * BEFORE the framework loads - so a box that had omz installed by hand
- * initialises the whole thing TWICE: 21 lib files, five plugins and a compinit,
- * all of it a second time, and every one of those plugins re-registering its
- * completions. Measured on a 2010 laptop: 195 ms per shell against 127 ms with
- * the duplicate gone, which is 35% of the startup cost of every terminal.
+ * itself, and 10-omz.zsh sources it again with the rice's plugins, its own
+ * $ZSH_COMPDUMP and the settings that must precede the framework: a box with
+ * omz installed by hand initialises everything twice (195 ms per shell
+ * against 127 ms on a 2010 laptop).
  *
- * The line is commented rather than deleted: ~/.zshrc is the user's file, this
- * is a two-line explanation of where its framework went, and uncommenting it is
- * how somebody who wants omz loaded from there gets it back.
- *
- * Both needles START WITH A NEWLINE, and that is load-bearing: the replacement
- * keeps the original line as a comment, so a needle that was not anchored to
- * the start of a line would match inside its own comment on the next run and
- * migrate the file again, forever. */
+ * The line is commented out rather than deleted: ~/.zshrc is the user's file,
+ * and uncommenting it is how they take omz back. Both needles START WITH A
+ * NEWLINE, which is load-bearing: the replacement keeps the original line as
+ * a comment, and an unanchored needle would match inside that comment on the
+ * next run and migrate the file again, forever. */
 static const char *const MIG_OMZ_DUP_V1 = "\nsource $ZSH/oh-my-zsh.sh\n";
 
 static const char *const MIG_OMZ_DUP_V2 = "\nsource \"$ZSH/oh-my-zsh.sh\"\n";
@@ -136,11 +129,13 @@ static const char *const MIG_TYPESET =
     "# duplicate. Guarded so a POSIX sh sourcing this file still works.\n"
     "[ -n \"${ZSH_VERSION:-}\" ] && typeset -U path PATH\n";
 
-/* rcdir -- ~/.config/osr/zsh/rc.d, the layered rc directory (§5). */
+/* rcdir -- set out to ~/.config/osr/zsh/rc.d, the layered rc directory
+ * (§5). */
 static void rcdir(Str *out) {
     str_setz(out, osr_mod_home(), "/.config/osr/zsh/rc.d", (const char *)NULL);
 }
 
+/* omz -- the osr_step body: install oh-my-zsh. */
 static int omz(void *ctx) {
     (void)ctx;
     return osr_install_omz();
@@ -150,108 +145,106 @@ typedef struct {
     const char *name;
     const char *url;
 } Plugin;
+
+/* plugin -- the osr_step body: install the Plugin ctx points at. */
 static int plugin(void *ctx) {
     const Plugin *p = (const Plugin *)ctx;
     return osr_zsh_plugin(p->name, p->url);
 }
 
-static int build_fzf(void *ctx) {
-    (void)ctx;
-    return osr_build_run("provide_fzf");
-}
+/* build -- the osr_step body: run the lib/build.c builder named by ctx. */
+static int build(void *ctx) { return osr_build_run((const char *)ctx); }
 
-static int build_lsd(void *ctx) {
-    (void)ctx;
-    return osr_build_run("provide_lsd_tarball");
-}
+/* migrate_local -- drop the legacy nvm/ssh-agent block from 99-local.zsh,
+ * now owned by 30-tools.zsh. Sourcing nvm.sh eagerly cost ~360 ms per shell,
+ * start_agent never wrote $SSH_ENV so every shell leaked an agent, and
+ * 99-local loads last, so the old block would override the new layer. */
+static void migrate_local(const char *dir) {
+    Str local, old;
 
-/* migrate_layers -- the fixes that have to reach a box installed before the
- * layer that now owns the text. */
-static int migrate_layers(void *ctx) {
-    Str dir, local, env, old, brew;
-
-    (void)ctx;
-    str_initv(&dir, &local, &env, &old, &brew, (Str *)NULL);
+    str_initv(&local, &old, (Str *)NULL);
     str_addlines(&old, MIG_LOCAL_OLD);
-    str_addlines(&brew, MIG_BREW_NEW);
-    rcdir(&dir);
-    str_addzz(&local, str_text(&dir), "/99-local.zsh", (const char *)NULL);
-    str_addzz(&env, str_text(&dir), "/00-env.zsh", (const char *)NULL);
-
-    /* 1. Drop the legacy tool config now owned by 30-tools.zsh. Sourcing
-     *    nvm.sh eagerly cost ~360 ms per shell, and start_agent never wrote
-     *    $SSH_ENV so every shell leaked an agent. Because 99-local loads
-     *    LAST, leaving this behind would not just be slow, it would override
-     *    the new layer entirely. */
+    str_addzz(&local, dir, "/99-local.zsh", (const char *)NULL);
     if (!osr_migrate_replace(str_text(&local),
                              "legacy nvm/ssh-agent -> 30-tools.zsh",
                              str_text(&old), ""))
         (void)osr_migrate_stale(str_text(&local), "NVM_DIR/nvm\\.sh",
                                 "an eager nvm.sh source (~360 ms/shell, and it "
                                 "overrides 30-tools.zsh)");
+    str_freev(&local, &old, (Str *)NULL);
+}
 
-    /* 2. Absolute-path brew probe, whichever generation is on disk. A PATH
-     *    lookup that MISSES stats every entry, and under WSL interop $PATH
-     *    carries ~25 /mnt/c dirs: 44.5 ms per shell with no brew installed. */
-    if (!osr_migrate_replace(str_text(&env), "brew probe -> absolute path",
-                             MIG_BREW_V1, str_text(&brew))
-        && !osr_migrate_replace(str_text(&env), "brew probe -> absolute path",
-                                MIG_BREW_V2, str_text(&brew)))
+/* migrate_brew -- move env, the 00-env.zsh layer, to the absolute-path brew
+ * probe from either earlier one: a PATH lookup that misses stats every entry,
+ * and under WSL interop $PATH carries ~25 /mnt/c dirs (44.5 ms per shell). */
+static void migrate_brew(const char *env) {
+    Str brew;
+
+    str_init(&brew);
+    str_addlines(&brew, MIG_BREW_NEW);
+    if (!osr_migrate_replace(env, "brew probe -> absolute path", MIG_BREW_V1,
+                             str_text(&brew))
+        && !osr_migrate_replace(env, "brew probe -> absolute path", MIG_BREW_V2,
+                                str_text(&brew)))
         (void)osr_migrate_stale(
-            str_text(&env), "command -v brew",
+            env, "command -v brew",
             "a `command -v brew` PATH probe (44.5 ms/shell under WSL)");
+    str_free(&brew);
+}
 
-    /* 3. The duplicate oh-my-zsh init in a hand-installed ~/.zshrc. Both
-     *    spellings the installer has used, and a warning when neither matched
-     *    but the line is still there in some third form. */
-    {
-        Str rc;
-        str_init(&rc);
-        str_addzz(&rc, osr_mod_home(), "/.zshrc", (const char *)NULL);
-        if (!osr_migrate_replace(str_text(&rc),
-                                 "duplicate oh-my-zsh init -> 10-omz.zsh",
-                                 MIG_OMZ_DUP_V1, MIG_OMZ_DUP_NEW)
-            && !osr_migrate_replace(str_text(&rc),
-                                    "duplicate oh-my-zsh init -> 10-omz.zsh",
-                                    MIG_OMZ_DUP_V2, MIG_OMZ_DUP_NEW))
-            (void)osr_migrate_stale(
-                str_text(&rc), "^[^#]*(source|\\.) .*oh-my-zsh\\.sh",
-                "a second oh-my-zsh init (68 ms/shell: the "
-                "framework, its libs and compinit, all twice)");
-        str_free(&rc);
-    }
+/* migrate_zshrc -- comment out the duplicate oh-my-zsh init in a
+ * hand-installed ~/.zshrc, in either spelling the installer has used, and
+ * warn when the line is still there in some third form. */
+static void migrate_zshrc(void) {
+    Str rc;
 
-    /* 4. Additive, so it needs no exact match: without it PATH accumulates
-     *    duplicates from anything that prepends unconditionally later. */
+    str_init(&rc);
+    str_addzz(&rc, osr_mod_home(), "/.zshrc", (const char *)NULL);
+    if (!osr_migrate_replace(str_text(&rc),
+                             "duplicate oh-my-zsh init -> 10-omz.zsh",
+                             MIG_OMZ_DUP_V1, MIG_OMZ_DUP_NEW)
+        && !osr_migrate_replace(str_text(&rc),
+                                "duplicate oh-my-zsh init -> 10-omz.zsh",
+                                MIG_OMZ_DUP_V2, MIG_OMZ_DUP_NEW))
+        (void)osr_migrate_stale(str_text(&rc),
+                                "^[^#]*(source|\\.) .*oh-my-zsh\\.sh",
+                                "a second oh-my-zsh init (68 ms/shell: the "
+                                "framework, its libs and compinit, all twice)");
+    str_free(&rc);
+}
+
+/* migrate_layers -- the osr_step body: the fixes that have to reach a box
+ * installed before the layer that now owns the text. Always 1. */
+static int migrate_layers(void *ctx) {
+    Str dir, env;
+
+    (void)ctx;
+    str_initv(&dir, &env, (Str *)NULL);
+    rcdir(&dir);
+    str_addzz(&env, str_text(&dir), "/00-env.zsh", (const char *)NULL);
+    migrate_local(str_text(&dir));
+    migrate_brew(str_text(&env));
+    migrate_zshrc();
+
+    /* Additive, so no exact match needed. Without them PATH collects
+     * duplicates from anything that prepends later, and the prompt cannot
+     * find osrvv (modules/osrvv.c) nor the shell lcc. */
     (void)osr_migrate_append(str_text(&env), "typeset -U path",
                              "typeset -U path PATH", MIG_TYPESET);
-
-    /* 5. Additive too: without ~/.local/bin on PATH the prompt cannot find
-     *    osrvv (modules/osrvv.c) and lcc is invisible. */
     (void)osr_migrate_append(str_text(&env), "\\.local/bin",
                              "~/.local/bin on PATH", MIG_LOCALBIN);
-
-    str_freev(&dir, &local, &env, &old, &brew, (Str *)NULL);
+    str_freev(&dir, &env, (Str *)NULL);
     return 1;
 }
 
-/* zcompile_layers -- byte-compile everything a shell parses at startup.
- *
- * zsh parses its scripts on every start, and this setup hands it a lot of text:
- * the rc.d layers (one is 39 KB of framework glue), oh-my-zsh's 21 lib files,
- * and the plugin scripts. `zcompile` writes a .zwc beside each file, and zsh
- * prefers it automatically whenever it is not older than the source - so this
- * is a pure cache: nothing reads it if it goes stale, and deleting every .zwc
- * only makes shells slower again. Measured on the 2010 laptop: 126 ms -> 108
- * ms.
- *
- * Runs at install time rather than from the rc: recompiling on every start
- * would cost what it saves, and a shell must never write to files it also
- * sources - two shells opening at once would then race over the same .zwc.
- *
- * Best-effort. A missing zsh, an unwritable oh-my-zsh (a system-wide install,
- * a read-only /usr) or a file removed mid-run is not a reason to fail the
- * module: every one of them just means shells stay as fast as they were. */
+/* zcompile_layers -- the osr_step body: byte-compile everything a shell
+ * parses at startup (the rc.d layers, oh-my-zsh's lib files, the plugins)
+ * into a .zwc beside each file, which zsh prefers while it is not older than
+ * the source: a pure cache (126 ms -> 108 ms on a 2010 laptop). Run at install
+ * time, not from the rc: recompiling on every start would cost what it saves,
+ * and two shells starting at once would race over the same .zwc. Best effort,
+ * always 1: a missing zsh or a read-only oh-my-zsh only leaves shells as fast
+ * as they were. */
 static int zcompile_layers(void *ctx) {
     char *argv[4];
     (void)ctx;
@@ -272,7 +265,8 @@ static int zcompile_layers(void *ctx) {
     return 1;
 }
 
-/* set_login_shell -- the step body: a box where no mechanism works warns
+/* set_login_shell -- the osr_step body: make ctx, a shell path, the riced
+ * account's login shell. Always 1: a box where no mechanism works warns
  * instead of killing an otherwise good run. */
 static int set_login_shell(void *ctx) {
     const char *shell = (const char *)ctx;
@@ -282,7 +276,10 @@ static int set_login_shell(void *ctx) {
     return 1;
 }
 
-int osrm_zsh(void) {
+/* install_tools -- zsh and the tools its layers call, oh-my-zsh and the
+ * plugins. Returns 1 on success. */
+static int install_tools(void) {
+    /* Over 40 lines: the package list, then one step per tool. */
     static const char *const pkgs[] = {
         "zsh", "git", "curl", "lsd", "fzf", NULL
     };
@@ -297,115 +294,128 @@ int osrm_zsh(void) {
         { "zsh-autocomplete",
           "https://github.com/marlonrichert/zsh-autocomplete" }
     };
-    /* The dotfiles-owned layers, in load order. 30-tools is dotfiles-owned
-     * rather than 99-local so a fresh install gets it; every block inside is
-     * guarded, so it is a no-op on a machine with neither nvm nor an agent. */
-    static const char *const layers[] = { "10-omz.zsh", "20-aliases.zsh",
-                                          "30-tools.zsh", NULL };
-    Str dir, src, dst, zsh_bin;
+    Str step;
     size_t i;
     int ok;
 
     ok = osr_pkg_install_step("Installing zsh and tools", pkgs);
 
-    /* ...but presence is not sufficiency: the up-arrow widget draws itself with
-     * --gutter, which only exists in fzf 0.66+, and an older fzf exits with
-     * `unknown option: --gutter` the moment the key is pressed. The pkgmap rows
-     * route the releases known to be behind straight to provide_fzf, and this
-     * catches the rest: a box that ALREADY had an old distro fzf (which
-     * satisfies the package install's presence probe and would never be
-     * replaced), an EOL release, or an admin-pinned package. */
+    /* Presence is not sufficiency: the up-arrow widget draws with --gutter,
+     * fzf 0.66+ only, and an older fzf fails the moment the key is pressed.
+     * The pkgmap rows route releases known to be behind to provide_fzf; this
+     * catches the rest: a box that already had an old distro fzf (which
+     * passes the presence probe), an EOL release, a pinned package. */
     if (!osr_fzf_ok())
         ok = osr_step("Installing fzf >= " OSR_FZF_MIN
                       " (zsh up-arrow history picker)",
-                      build_fzf, NULL)
+                      build, (void *)"provide_fzf")
              && ok;
 
-    /* The same shape for lsd, but the sufficiency it tests is that the binary
-     * STARTS (osr_lsd_ok). A distro lsd is dynamically linked against the
-     * distro libgit2 -> libssh2, and 20-aliases.zsh aliases ls to it, so a gap
-     * anywhere down that chain turns every `ls` in every shell into a loader
-     * error. The release tarball is statically linked, which is precisely why
-     * it is the repair and not just a second source.
-     *
-     * apk is excluded for the reason spelled out against thunderbird in
-     * apk.map: that tarball is a GLIBC build. On musl it would install a binary
-     * that cannot start over one that merely might not - and because the alias
-     * guard is `command -v lsd`, a present-but-dead lsd is worse than none. */
+    /* The same for lsd, where sufficiency is that the binary STARTS
+     * (osr_lsd_ok): a distro lsd links the distro libgit2 -> libssh2, and with
+     * ls aliased to it a gap in that chain breaks every `ls`. The release
+     * tarball is static. Not on apk: it is a glibc build (see thunderbird in
+     * apk.map), and a present-but-dead lsd is worse than none, since the
+     * alias guard is `command -v lsd`. */
     if (!osr_lsd_ok() && strcmp(osr_mod_pkg(), "apk") != 0)
         ok = osr_step(
                  "Installing lsd from the release tarball (the packaged one "
                  "does not run)",
-                 build_lsd, NULL)
+                 build, (void *)"provide_lsd_tarball")
              && ok;
 
     ok = osr_step("Installing oh-my-zsh", omz, NULL) && ok;
+    str_init(&step);
     for (i = 0; i < sizeof(plugins) / sizeof(plugins[0]); i++) {
-        Str step;
-        str_init(&step);
-        str_addzz(&step, "Installing ", plugins[i].name, (const char *)NULL);
+        str_setz(&step, "Installing ", plugins[i].name, (const char *)NULL);
         ok = osr_step(str_text(&step), plugin, (void *)&plugins[i]) && ok;
-        str_free(&step);
     }
+    str_free(&step);
+    return ok;
+}
 
-    /* Layered rc.d config (§5): os-rice writes only what it owns. */
-    str_initv(&dir, &src, &dst, (Str *)NULL);
-    rcdir(&dir);
+/* install_rc_layers -- the layered rc.d config in dir (§5): 00-env seeded,
+ * the dotfiles-owned layers, the theme's 90-theme, 99-local seeded empty.
+ * Returns 1 on success. */
+static int install_rc_layers(const char *dir) {
+    /* In load order. 30-tools is dotfiles-owned rather than 99-local so a
+     * fresh install gets it; every block inside is guarded, so it is a no-op
+     * on a machine with neither nvm nor an agent. */
+    static const char *const layers[] = { "10-omz.zsh", "20-aliases.zsh",
+                                          "30-tools.zsh", NULL };
+    Str src, dst;
+    size_t i;
+    int ok;
+
+    str_initv(&src, &dst, (Str *)NULL);
     str_addzz(&src, osr_mod_dotfiles(), "/zsh/rc.d/00-env.zsh",
               (const char *)NULL);
-    str_addzz(&dst, str_text(&dir), "/00-env.zsh", (const char *)NULL);
-    ok = osr_seed_once(str_text(&src), str_text(&dst)) && ok;
+    str_addzz(&dst, dir, "/00-env.zsh", (const char *)NULL);
+    ok = osr_seed_once(str_text(&src), str_text(&dst));
     for (i = 0; layers[i] != NULL; i++) {
-        str_reset(&src);
-        str_reset(&dst);
-        str_addzz(&src, osr_mod_dotfiles(), "/zsh/rc.d/", layers[i],
-                  (const char *)NULL);
-        str_addzz(&dst, str_text(&dir), "/", layers[i], (const char *)NULL);
+        str_setz(&src, osr_mod_dotfiles(), "/zsh/rc.d/", layers[i],
+                 (const char *)NULL);
+        str_setz(&dst, dir, "/", layers[i], (const char *)NULL);
         ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }
 
-    /* rice-owned prompt theme, swapped on rice switch (§6). starship.toml is
-     * owned by modules/starship.c (G5), not here. */
-    str_setz(&dst, str_text(&dir), "/90-theme.zsh", (const char *)NULL);
+    /* The prompt theme is the theme's, swapped on a switch (§6); starship.toml
+     * is modules/starship.c's. */
+    str_setz(&dst, dir, "/90-theme.zsh", (const char *)NULL);
     (void)osr_install_theme_layer("zsh", "90-theme.zsh", str_text(&dst));
 
-    str_setz(&dst, str_text(&dir), "/99-local.zsh", (const char *)NULL);
+    str_setz(&dst, dir, "/99-local.zsh", (const char *)NULL);
     ok = osr_seed_empty(str_text(&dst)) && ok;
+    str_freev(&src, &dst, (Str *)NULL);
+    return ok;
+}
 
+/* set_default_shell -- make zsh the login shell unless it already is (§2).
+ * osr_set_login_shell walks chsh -> usermod -> /etc/passwd, since chsh is not
+ * everywhere. Not on a theme pass: the login shell is system state, and the
+ * write needs root and a sudo ticket that pass does not have. Returns 1 on
+ * success or when nothing was to be done. */
+static int set_default_shell(void) {
+    Str zsh_bin;
+    int ok = 1;
+
+    if (osr_theme_only()) return 1;
+    str_init(&zsh_bin);
+    if (!osr_path_lookup("zsh", &zsh_bin) || zsh_bin.len == 0)
+        osr_warn(
+            "zsh not on PATH after install - leaving login shell unchanged");
+    else if (!osr_user_shell_is(osr_mod_user(), str_text(&zsh_bin)))
+        ok = osr_step("Setting default shell to zsh", set_login_shell,
+                      (void *)str_text(&zsh_bin));
+    str_free(&zsh_bin);
+    return ok;
+}
+
+int osrm_zsh(void) {
+    Str dir, dst;
+    int ok;
+
+    ok = install_tools();
+
+    str_initv(&dir, &dst, (Str *)NULL);
+    rcdir(&dir);
+    ok = install_rc_layers(str_text(&dir)) && ok;
     ok = osr_step("Migrating pre-existing zsh layers", migrate_layers, NULL)
          && ok;
 
-    /* Thin loader: own only a marked block in ~/.zshrc (§5). */
+    /* Thin loader: own only a marked block in ~/.zshrc (§5), and one in
+     * ~/.zshenv, the only file early enough to suppress Ubuntu's duplicate
+     * global compinit (82 ms). */
     str_setz(&dst, osr_mod_home(), "/.zshrc", (const char *)NULL);
     ok = osr_install_zsh_loader(str_text(&dir), str_text(&dst)) && ok;
-    /* ...and a marked block in ~/.zshenv, which is the only file early enough
-     * to suppress Ubuntu's duplicate global compinit (82 ms). */
     str_setz(&dst, osr_mod_home(), "/.zshenv", (const char *)NULL);
     ok = osr_install_zsh_zshenv(str_text(&dst)) && ok;
 
-    /* Byte-compile last: every layer and the loader are on disk by now, so one
-     * pass covers them all. */
+    /* Last, so one pass covers every layer and the loader. */
     ok = osr_step("Byte-compiling the zsh startup files", zcompile_layers, NULL)
          && ok;
 
-    /* Default login shell -> zsh, only when it isn't already (§2). No package
-     * manager does this for us, and chsh is not everywhere, so
-     * osr_set_login_shell walks chsh -> usermod -> /etc/passwd and registers
-     * zsh in /etc/shells first. */
-    str_init(&zsh_bin);
-    if (osr_theme_only()) {
-        /* Not a theme layer: the login shell is system state, the write needs
-         * root, and a theme apply has neither the right nor a sudo ticket. */
-    } else if (!osr_path_lookup("zsh", &zsh_bin) || zsh_bin.len == 0) {
-        osr_warn(
-            "zsh not on PATH after install - leaving login shell unchanged");
-    } else if (!osr_user_shell_is(osr_mod_user(), str_text(&zsh_bin))) {
-        ok = osr_step("Setting default shell to zsh", set_login_shell,
-                      (void *)str_text(&zsh_bin))
-             && ok;
-    }
-    str_free(&zsh_bin);
-
-    str_freev(&dir, &src, &dst, (Str *)NULL);
+    ok = set_default_shell() && ok;
+    str_freev(&dir, &dst, (Str *)NULL);
     return ok;
 }

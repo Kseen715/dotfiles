@@ -1,13 +1,10 @@
-/* lib/common.c -- see lib/common.h. C89 + POSIX, and C89 + Win32 where the
- * two systems answer the same question differently.
+/* lib/common.c -- see lib/common.h. Str, the environment, printf %b and the
+ * log line shape are one body of C89; the questions only a kernel answers
+ * (descriptors, terminal width, PATH lookup, running a program, console
+ * color) have a POSIX and a Win32 body, kept together in the platform
+ * section.
  *
- * This unit is compiled into BOTH cores. Everything above the platform
- * section at the bottom -- Str, the environment readings, printf %b, the log
- * line shape -- is plain C89 and byte-identical on either side; only the
- * handful of questions a kernel has to answer (is this descriptor open, how
- * wide is the terminal, does this name resolve on PATH, run it quietly, paint
- * a tag in color) have two implementations, and they sit together under one
- * #ifdef rather than being scattered through the file.
+ * C89 + POSIX, and C89 + Win32.
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
@@ -30,17 +27,11 @@
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>
-/* ENABLE_VIRTUAL_TERMINAL_PROCESSING, spelled out rather than included: the
- * mingw headers that ship with older toolchains predate it, and this core is
- * meant to build with whatever compiler the machine already has. The value is
- * the documented one and has never changed. */
+/* ENABLE_VIRTUAL_TERMINAL_PROCESSING, spelled out: older mingw headers
+ * predate it, and the core builds with whatever compiler the machine has. */
 #define OSR_ENABLE_VT 0x0004
-/* S_ISREG/S_ISDIR, spelled out for the same reason: they are POSIX macros, and
- * MSVC's <sys/stat.h> publishes only the _S_IF* bits they are made of. mingw
- * defines them, which is why this is the one line that decides whether
- * file_exists and dir_exists below compile -- and why leaving it out fails as
- * a warning rather than an error, C4013 taking S_ISREG for a function nobody
- * ever links. The test is the documented one, byte for byte what POSIX says. */
+/* S_ISREG/S_ISDIR: MSVC's <sys/stat.h> has only the _S_IF* bits. Without
+ * these, file_exists compiles with a mere C4013 warning and fails to link. */
 #ifndef S_ISREG
 #define S_ISREG(m) (((m) & _S_IFMT) == _S_IFREG)
 #endif
@@ -48,8 +39,7 @@
 #define S_ISDIR(m) (((m) & _S_IFMT) == _S_IFDIR)
 #endif
 #else
-/* <dirent.h> is POSIX's alone: mingw ships one, MSVC does not, and the one
- * reader of it here (osr_list_dir) has a FindFirstFileA body on that side. */
+/* <dirent.h>: MSVC has none, so osr_list_dir uses FindFirstFileA there. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -73,6 +63,7 @@ void str_init(Str *s) {
     s->cap = 0;
 }
 
+/* str_need -- grow s, doubling, until extra more bytes and the NUL fit. */
 static void str_need(Str *s, size_t extra) {
     size_t want = s->len + extra + 1;
     char *np;
@@ -124,6 +115,7 @@ void str_freev(Str *first, ...) {
     va_end(ap);
 }
 
+/* str_addv -- append first, then each string of ap up to a NULL. */
 static void str_addv(Str *s, const char *first, va_list ap) {
     const char *piece = first;
     while (piece != NULL) {
@@ -178,8 +170,8 @@ void str_add_squeezed(Str *s, const char *p, size_t len) {
             pending = 1;
             continue;
         }
-        /* Emitted lazily, so a trailing run adds nothing: `pending` only
-         * becomes a space once another non-space byte follows it. */
+        /* A run becomes a space only once a non-space follows it, so a
+         * trailing run adds nothing. */
         if (pending) {
             str_addc(s, ' ');
             pending = 0;
@@ -216,12 +208,8 @@ void sh_assign(Str *out, const char *name, const char *value) {
     str_addc(out, '\n');
 }
 
-/* --- printf %b -------------------------------------------------------
- *
- * Octal is POSIX %b's `\0ddd` (up to three digits after the zero); an
- * unrecognized escape stays literal, backslash and all, which is what dash
- * and bash both do.
- */
+/* --- printf %b ------------------------------------------------------- */
+
 int expand_b(Str *out, const char *s) {
     const char *p;
     for (p = s; *p != '\0'; p++) {
@@ -297,16 +285,10 @@ const char *const *osr_palette_values(int fd) {
     return (osr_color_mode(fd) == OSR_COLOR_ANSI) ? on : off;
 }
 
-/* $COLUMNS first because that is what ncurses' tput itself honors before it
- * asks the terminal; asking the kernel (or the console) is what tput reports
- * otherwise (verified equal on a pty). The asking half is osr_term_cols_raw,
- * down in the platform section; the policy -- the environment override and
- * the floor -- is the same on both systems and lives here.
- */
 long term_cols(void) {
+    /* $COLUMNS first: tput itself honours it before asking the terminal. */
     long cols = env_long("COLUMNS", 0);
     if (cols <= 0) cols = osr_term_cols_raw();
-    if (cols <= 0) cols = OSR_COLS_FALLBACK;
     if (cols < OSR_COLS_FLOOR) cols = OSR_COLS_FALLBACK;
     return cols;
 }
@@ -334,28 +316,20 @@ void log_line(Str *out, const char *color_env, const char *tag,
     str_addzz(out, msg, "\n", (const char *)NULL);
 }
 
-/* log_now -- one whole log line, printed now.
- *
- * Two ways to get color onto a line, and which one is available is a property
- * of the terminal rather than of the operating system: osr_color_mode answers
- * ANSI (every POSIX terminal, and a Windows console new enough to have virtual
- * terminal processing), CLASSIC (a Windows console that has to be painted
- * through the console API -- XP and 7 interpret no escape sequence at all), or
- * NONE (a pipe, a file, NO_COLOR). ANSI and NONE are the same code path,
- * because the palette is simply empty in the NONE case; CLASSIC has to
- * interleave a system call with the write, so it is the one branch that
- * cannot compose the line first.
- */
+/* log_now -- one whole log line on stream (stdout or stderr), printed now.
+ * prefix may be NULL. A CLASSIC console is painted through the console API,
+ * which interleaves system calls with the writes; ANSI and NONE share the
+ * composed line, the palette being empty for NONE. */
 static void log_now(FILE *stream, const char *color_env, const char *tag,
-                    const char *msg) {
+                    const char *prefix, const char *msg) {
     Str out;
 
     if (osr_color_mode(stream == stdout ? 1 : 2) == OSR_COLOR_CLASSIC) {
-        osr_paint_tagged(stream, color_env, tag, NULL, msg);
+        osr_paint_tagged(stream, color_env, tag, prefix, msg);
         return;
     }
     str_init(&out);
-    log_line(&out, color_env, tag, NULL, msg);
+    log_line(&out, color_env, tag, prefix, msg);
     if (stream == stdout)
         out_flush(&out);
     else
@@ -363,16 +337,8 @@ static void log_now(FILE *stream, const char *color_env, const char *tag,
     str_free(&out);
 }
 
-/* --- the printf-style five ---------------------------------------------
- *
- * The same five lines again, taking a format instead of a finished string.
- * Both cores print through them (a module says osr_warnf, the Windows package
- * dispatch says osr_warnf), so they live beside the line shape they use rather
- * than in either core's own files.
- *
- * The text is rendered into a bounded buffer and then passed as data: a log
- * message is never itself a format string.
- */
+/* --- the printf-style five ------------------------------------------- */
+
 /* format_msg -- vsprintf cut at OSR_LOG_MSG_MAX: a message can carry text
  * from outside (an archive member name), so its length is not ours. C89 has
  * no bounded form; every libc this builds against has one. */
@@ -385,6 +351,7 @@ static void format_msg(char *buf, const char *fmt, va_list ap) {
 #endif
 }
 
+/* say -- format into a bounded buffer and hand the text to emit. */
 static void say(void (*emit)(const char *), const char *fmt, va_list ap) {
     char buf[OSR_LOG_MSG_MAX];
     format_msg(buf, fmt, ap);
@@ -419,7 +386,6 @@ void osr_successf(const char *fmt, ...) {
     va_end(ap);
 }
 
-/* osr_die -- the one fatal path. Prints, then exits 1. */
 void osr_die(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -428,14 +394,10 @@ void osr_die(const char *fmt, ...) {
     exit(1);
 }
 
-/* osr_stepf -- osr_infof carrying the "[03/12] " counter the runner prints in
- * front of every module. total == 0 omits the prefix entirely, which is what
- * makes a standalone `osr module foo` print no counter at all. */
 void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...) {
     char msg[OSR_LOG_MSG_MAX];
     char prefix[48]; /* fits two 20-digit unsigned longs */
     va_list ap;
-    Str out;
 
     va_start(ap, fmt);
     format_msg(msg, fmt, ap);
@@ -445,31 +407,28 @@ void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...) {
         sprintf(prefix, "[%02lu/%02lu] ", n, total);
     else
         prefix[0] = '\0';
-
-    if (osr_color_mode(1) == OSR_COLOR_CLASSIC) {
-        osr_paint_tagged(stdout, "OSR_CYAN", "[INFO]", prefix, msg);
-        return;
-    }
-    str_init(&out);
-    log_line(&out, "OSR_CYAN", "[INFO]", prefix, msg);
-    out_flush(&out);
-    str_free(&out);
+    log_now(stdout, "OSR_CYAN", "[INFO]", prefix, msg);
 }
 
-void osr_info(const char *msg) { log_now(stdout, "OSR_CYAN", "[INFO]", msg); }
+void osr_info(const char *msg) {
+    log_now(stdout, "OSR_CYAN", "[INFO]", NULL, msg);
+}
+
 void osr_success_line(const char *msg) {
-    log_now(stdout, "OSR_GREEN", "[DONE]", msg);
+    log_now(stdout, "OSR_GREEN", "[DONE]", NULL, msg);
 }
-void osr_warn(const char *msg) { log_now(stderr, "OSR_YELLOW", "[WARN]", msg); }
-/* osr_debug_line -- off unless OSR_DEBUG is set: a theme apply skips dozens of
- * steps by design, and printing each one would bury the handful of lines that
- * say what actually changed. */
+
+void osr_warn(const char *msg) {
+    log_now(stderr, "OSR_YELLOW", "[WARN]", NULL, msg);
+}
+
 void osr_debug_line(const char *msg) {
-    if (env_is_set("OSR_DEBUG")) log_now(stderr, "OSR_DIM", "[DEBUG]", msg);
+    if (env_is_set("OSR_DEBUG"))
+        log_now(stderr, "OSR_DIM", "[DEBUG]", NULL, msg);
 }
 
 void osr_error_line(const char *msg) {
-    log_now(stderr, "OSR_RED", "[ERROR]", msg);
+    log_now(stderr, "OSR_RED", "[ERROR]", NULL, msg);
 }
 
 /* --- small file helpers ---------------------------------------------- */
@@ -483,9 +442,8 @@ char *slurp(const char *path, size_t *len) {
     *len = 0;
     fp = fopen(path, "rb");
     if (fp == NULL) return NULL;
-    /* Read to EOF in chunks rather than trusting a stat: /proc files report a
-     * size of 0 and would come back empty, and /proc/meminfo is exactly one of
-     * the things the detector reads. */
+    /* Read to EOF rather than trusting a stat: /proc files (meminfo, which
+     * the detector reads) report a size of 0. */
     for (;;) {
         size_t got;
         if (used + 4096 + 1 > cap) {
@@ -513,8 +471,6 @@ char *slurp(const char *path, size_t *len) {
     return buf;
 }
 
-/* file_exists -- `[ -f ]`: a regular file (or a symlink to one), not a
- * directory. */
 int file_exists(const char *path) {
     struct stat st;
     if (stat(path, &st) != 0) return 0;
@@ -527,16 +483,24 @@ int dir_exists(const char *path) {
     return S_ISDIR(st.st_mode) ? 1 : 0;
 }
 
-/* Three probes, widest first, because each alone has a hole: $TERMUX_VERSION is
- * exported by termux-tools' login profile, so a non-login shell (adb, an ssh
- * into sshd, a cron-ish wrapper) does not have it; $PREFIX/bin/pkg catches
- * those and also the rebuilt-with-another-app-id forks, whose prefix is not the
- * stock path; and the stock path itself answers when neither variable survived
- * an env-scrubbing exec. Probed at most once. */
+int file_is_exec(const char *path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+#ifdef _WIN32
+    return 1;
+#else
+    return (st.st_mode & S_IXUSR) != 0;
+#endif
+}
+
 int osr_on_termux(void) {
     static int answer = -1;
     const char *prefix;
 
+    /* Three probes, each covering the last one's hole: $TERMUX_VERSION comes
+     * from the login profile (absent over adb or ssh), $PREFIX/bin/pkg also
+     * catches forks with another app id, and the stock path answers after an
+     * env-scrubbing exec. */
     if (answer >= 0) return answer;
     answer = 0;
     if (*env_str("TERMUX_VERSION", "") != '\0') {
@@ -647,20 +611,13 @@ int osr_files_equal(const char *a, const char *b) {
 }
 
 /* ---------------------------------------------------------------------
- * the platform section
- *
- * Everything above is the same C on both systems. Below are the questions
- * only a kernel can answer, each with one POSIX body and one Win32 body,
- * kept together so that "what actually differs between the two cores" is a
- * single block a reader can hold in their head rather than a search.
+ * the platform section: one POSIX and one Win32 body per question
  * ------------------------------------------------------------------ */
 
 #ifndef _WIN32
 
 int fd_is_open(int fd) { return fcntl(fd, F_GETFD) != -1; }
 
-/* query_fd -- fd 3 when a caller handed the real terminal over on it (an
- * `exec 3>&1` before reading us inside a `$(...)`), else plain stdout. */
 int query_fd(void) { return fd_is_open(3) ? 3 : 1; }
 
 int osr_color_mode(int fd) {
@@ -668,19 +625,11 @@ int osr_color_mode(int fd) {
     return isatty(fd) ? OSR_COLOR_ANSI : OSR_COLOR_NONE;
 }
 
-/* osr_paint_tagged -- never reached on POSIX: OSR_COLOR_CLASSIC is a Windows
- * console state and osr_color_mode above cannot return it. Defined anyway, as
- * the ordinary composed line, so the shared callers need no #ifdef. */
 void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
                       const char *prefix, const char *msg) {
-    Str out;
-    str_init(&out);
-    log_line(&out, color_env, tag, prefix, msg);
-    if (stream == stdout)
-        out_flush(&out);
-    else
-        err_flush(&out);
-    str_free(&out);
+    /* No console API here: POSIX never returns OSR_COLOR_CLASSIC, so this is
+     * the composed line. */
+    log_now(stream, color_env, tag, prefix, msg);
 }
 
 long osr_term_cols_raw(void) {
@@ -770,8 +719,6 @@ int fd_is_open(int fd) {
     return _get_osfhandle(fd) != (intptr_t)INVALID_HANDLE_VALUE;
 }
 
-/* query_fd -- there is no `exec 3>&1` here: nothing wraps this core in a
- * shell, so the terminal question is always asked of stdout. */
 int query_fd(void) { return 1; }
 
 /* std_handle -- the console handle behind a C descriptor, or
@@ -784,27 +731,15 @@ static HANDLE std_handle(int fd) {
     return h;
 }
 
-/* osr_color_mode -- which of the two ways of coloring a line this stream can
- * take.
- *
- * ANSI is preferred wherever it can be had, because it is the one the whole
- * palette is written in: a Windows 10 console accepts it as soon as
- * ENABLE_VIRTUAL_TERMINAL_PROCESSING is set, so this asks for that once and
- * reports ANSI if the console agreed. A console that refuses is XP or 7,
- * which interprets no escape sequence at all -- there the only way to color
- * anything is the classic console API, and printing escapes would put
- * literal `ESC[0;36m` in front of every line. Anything that is not a console
- * (a pipe, a redirect, NO_COLOR) gets no color either way.
- *
- * Cached per stream: SetConsoleMode is a system call, and this is asked once
- * per printed line.
- */
 int osr_color_mode(int fd) {
     static int cached[3] = { -1, -1, -1 };
     int slot = (fd == 2) ? 2 : 1;
     HANDLE h;
     DWORD mode;
 
+    /* Cached per stream: SetConsoleMode is a system call, and this is asked
+     * once per line. A console that refuses VT processing is XP or 7, which
+     * reads no escape at all. */
     if (env_is_set("NO_COLOR")) return OSR_COLOR_NONE;
     if (cached[slot] >= 0) return cached[slot];
 
@@ -836,10 +771,6 @@ static WORD classic_attr(const char *color_env) {
     return FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
 }
 
-/* osr_paint_tagged -- log_line's shape written through the console API: the
- * tag colored and padded to OSR_TAG_WIDTH, then the step prefix and the
- * message in the console's own colors. The same bytes as the ANSI branch,
- * minus the escapes this terminal could not have read. */
 void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
                       const char *prefix, const char *msg) {
     HANDLE h = std_handle(stream == stdout ? 1 : 2);
@@ -877,20 +808,14 @@ long osr_term_cols_raw(void) {
     return 0;
 }
 
-/* osr_path_lookup -- `command -v <name>`, with the two differences Windows
- * makes to that question: the search list is separated by ';' rather than
- * ':', and a program is identified by an extension out of %PATHEXT% rather
- * than by a mode bit. SearchPath is the resolver CreateProcess itself uses,
- * so a hit here is a promise that running the name finds the same file; the
- * PATHEXT loop is the fallback for a bare name SearchPath would not complete
- * on its own.
- */
 int osr_path_lookup(const char *name, Str *out) {
     static const char *const dflt_exts = ".COM;.EXE;.BAT;.CMD";
     char found[MAX_PATH];
     size_t name_len = strlen(name);
     DWORD n;
 
+    /* SearchPath is CreateProcess's own resolver, so a hit runs the same
+     * file; the %PATHEXT% loop completes a bare name it would not. */
     n = SearchPathA(NULL, name, NULL, (DWORD)sizeof(found), found, NULL);
     if (n == 0 || n >= sizeof(found)) {
         const char *exts = env_str("PATHEXT", dflt_exts);
@@ -919,15 +844,12 @@ int osr_path_lookup(const char *name, Str *out) {
     return 1;
 }
 
-/* osr_run_quiet -- the `>/dev/null 2>&1` probe, spawned rather than forked:
- * there is no fork here, and _spawnvp is the one call that takes the same
- * argv vector the POSIX branch does, so a caller composes one command for
- * both systems. NUL is this machine's /dev/null.
- */
 int osr_run_quiet(char *const argv[]) {
     int saved_out, saved_err, devnull;
     intptr_t rc;
 
+    /* _spawnvp: there is no fork, and it takes the same argv as the POSIX
+     * body. NUL is the /dev/null. */
     fflush(stdout);
     fflush(stderr);
 
@@ -967,15 +889,7 @@ void base_of(Str *out, const char *path) {
     str_add(out, path + start, end - start);
 }
 
-/* ---------------------------------------------------------------------
- * bounded path helpers
- *
- * The Str type above is what most of this tree composes paths with, but a
- * module or a builder frequently has a fixed buffer and one path to put in
- * it -- and a truncated path is a command that acts on the wrong file. These
- * four say so by returning 0 and leaving the buffer empty rather than by
- * handing back a shortened path that still looks usable.
- * ------------------------------------------------------------------ */
+/* --- bounded path helpers ------------------------------------------- */
 
 int osr_copy_bounded(char *dst, unsigned long dst_sz, const char *src) {
     unsigned long len = (unsigned long)strlen(src);
@@ -1001,10 +915,6 @@ int osr_append_bounded(char *dst, unsigned long dst_sz, const char *suffix) {
     return 1;
 }
 
-/* osr_path_join -- a + separator + b. '/' is the separator written, on both
- * systems: every Windows API this tree calls accepts it, and one separator
- * keeps a path comparable no matter which half of the tree composed it.
- * An `a` that already ends in either separator does not get a second one. */
 int osr_path_join(char *out, unsigned long out_sz, const char *a,
                   const char *b) {
     unsigned long len_a = (unsigned long)strlen(a);
@@ -1026,9 +936,6 @@ int osr_path_join(char *out, unsigned long out_sz, const char *a,
     return 1;
 }
 
-/* osr_dirname -- the directory holding path, "." when it has no separator.
- * Both separators are checked because argv[0] on Windows carries whichever
- * one the caller typed. */
 void osr_dirname(const char *path, char *out, unsigned long out_sz) {
     const char *fwd = strrchr(path, '/');
     const char *back = strrchr(path, '\\');
@@ -1040,14 +947,13 @@ void osr_dirname(const char *path, char *out, unsigned long out_sz) {
         osr_copy_bounded(out, out_sz, ".");
         return;
     }
-    len = (unsigned long)(slash - path);
+    len = slash == path ? 1 : (unsigned long)(slash - path);
     if (out_sz == 0) return;
     if (len >= out_sz) len = out_sz - 1;
     memcpy(out, path, len);
     out[len] = '\0';
 }
 
-/* osr_basename -- the last component of path, in place: a pointer into it. */
 const char *osr_basename(const char *path) {
     const char *fwd = strrchr(path, '/');
     const char *back = strrchr(path, '\\');
@@ -1056,10 +962,6 @@ const char *osr_basename(const char *path) {
     return (slash != NULL) ? slash + 1 : path;
 }
 
-/* osr_home -- the account's home directory. %USERPROFILE% is the Windows
- * spelling of $HOME, and OSR_HOME wins over both because an elevated Windows
- * run and a sudo'd POSIX one are both running as somebody other than the
- * person being riced. */
 const char *osr_home(void) {
 #ifdef _WIN32
     return env_str("OSR_HOME", env_str("USERPROFILE", ""));
@@ -1091,8 +993,6 @@ static int make_one_dir(const char *path) {
 #endif
 }
 
-/* osr_mkdir_parents -- `mkdir -p`, without the fork. A bare drive letter is
- * skipped: "C:" is not a directory anything can create. */
 int osr_mkdir_parents(const char *dir) {
     char buf[OSR_PATH_MAX];
     char *p;
@@ -1111,9 +1011,6 @@ int osr_mkdir_parents(const char *dir) {
     return make_one_dir(buf);
 }
 
-/* osr_copy_file -- copy src over dst, creating dst's parent tree first.
- * A plain read/write loop rather than either system's copy call, so the one
- * genuinely OS-specific part of it is the directory creation above. */
 int osr_copy_file(const char *src, const char *dst) {
     char parent[OSR_PATH_MAX];
     FILE *in;
@@ -1147,24 +1044,12 @@ int osr_copy_file(const char *src, const char *dst) {
     return ok;
 }
 
-/* ---------------------------------------------------------------------
- * the last four platform questions
- *
- * Each of these is a POSIX call with a Windows spelling that is not the same
- * word. Naming them once here is what keeps the callers -- lib/theme.c's
- * picker, lib/install.c's listings, osr.c's startup -- one body rather than
- * two.
- * ------------------------------------------------------------------ */
+/* --- POSIX calls with another spelling on Windows -------------------- */
 
-/* osr_setenv -- put a value in this process's environment, where every child
- * it spawns will inherit it. That inheritance is the whole point: the runner
- * detects the facts once and every module sees them.
- *
- * There is no setenv() in the Microsoft C runtime; _putenv takes one
- * "NAME=value" string instead, and (unlike putenv) copies it, so the buffer
- * here may be a local. */
 void osr_setenv(const char *name, const char *value) {
 #ifdef _WIN32
+    /* No setenv() in the MS CRT; _putenv copies its "NAME=value", unlike
+     * putenv, so a local buffer is fine. */
     Str kv;
     str_init(&kv);
     str_addzz(&kv, name, "=", value, (const char *)NULL);
@@ -1175,10 +1060,9 @@ void osr_setenv(const char *name, const char *value) {
 #endif
 }
 
-/* osr_unsetenv -- remove it. _putenv with an empty value is how the CRT
- * spells that. */
 void osr_unsetenv(const char *name) {
 #ifdef _WIN32
+    /* _putenv("NAME=") is the CRT's unsetenv. */
     Str kv;
     str_init(&kv);
     str_addzz(&kv, name, "=", (const char *)NULL);
@@ -1197,9 +1081,6 @@ long osr_pid(void) {
 #endif
 }
 
-/* osr_tmpdir -- where a scratch file goes. $TMPDIR is the POSIX spelling and
- * %TEMP% the Windows one; both are honoured on both systems, because a test
- * that sets TMPDIR to a sandbox has to be obeyed wherever it runs. */
 const char *osr_tmpdir(void) {
 #ifdef _WIN32
     return env_str("TMPDIR", env_str("TEMP", env_str("TMP", ".")));
@@ -1208,13 +1089,9 @@ const char *osr_tmpdir(void) {
 #endif
 }
 
-/* osr_scratch_fd -- see lib/common.h. The three calls under it are the same
- * act on either system and differ only in spelling, so the spelling is settled
- * once here and the body is written once: MSVC publishes open, write, lseek
- * and close under underscored names only, and _O_TEMPORARY is its answer to
- * unlinking a file that is still open. _O_BINARY goes with it, because the
- * payload is bytes a child reads back and the text mode a Windows descriptor
- * defaults to would rewrite every newline on the way in. */
+/* osr_scratch_fd's calls under MSVC's underscored names. _O_TEMPORARY deletes
+ * the file on close, its answer to unlinking an open file; _O_BINARY keeps
+ * text mode from rewriting the payload's newlines. */
 #ifdef _WIN32
 #define OSR_SCRATCH_OPEN(path)                                              \
     _open((path), _O_RDWR | _O_CREAT | _O_TRUNC | _O_TEMPORARY | _O_BINARY, \
@@ -1242,9 +1119,7 @@ int osr_scratch_fd(const char *tag, const char *text, size_t len) {
     str_addl(&path, osr_pid());
 
     fd = OSR_SCRATCH_OPEN(str_text(&path));
-    /* POSIX drops the name now and keeps the bytes alive through this
-     * descriptor; _O_TEMPORARY did the same thing above at open time, and a
-     * remove() here would fail on a file Windows still has open. */
+    /* On Windows _O_TEMPORARY stands in: remove() fails on an open file. */
 #ifndef _WIN32
     if (fd >= 0) remove(str_text(&path));
 #endif
@@ -1270,15 +1145,14 @@ void osr_scratch_close(int fd) {
     if (fd >= 0) OSR_SCRATCH_CLOSE(fd);
 }
 
+/* name_cmp_qsort -- strcmp, for qsort over an array of char *. */
 static int name_cmp_qsort(const void *a, const void *b) {
     return strcmp(*(const char *const *)a, *(const char *const *)b);
 }
 
-/* list_dir_keep -- everything osr_list_dir does that does not depend on which
- * system handed it the name: the three filters, and the array they feed. It
- * is a function rather than the middle of one loop so that the two
- * enumerations below differ only in how they ask for a name -- readdir on
- * POSIX, FindFirstFileA on Windows -- and not in what counts as one. */
+/* list_dir_keep -- add name, suffix stripped, to *names when osr_list_dir's
+ * filters keep it, growing the array. Shared by the readdir and the
+ * FindFirstFileA loop, so both count the same names. */
 static void list_dir_keep(const char *name, const char *dir, const char *marker,
                           const char *strip_suffix, char ***names,
                           size_t *count, size_t *cap) {
@@ -1289,8 +1163,7 @@ static void list_dir_keep(const char *name, const char *dir, const char *marker,
 
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return;
 
-    /* A leading dot is skipped whichever mode this is in, as a shell glob's
-     * `*` skips one: a theme's `.DS_Store` is not a wallpaper. */
+    /* As a glob's `*` skips one: a `.DS_Store` is not a wallpaper. */
     if (name[0] == '.') return;
 
     if (marker != NULL) {
@@ -1316,22 +1189,6 @@ static void list_dir_keep(const char *name, const char *dir, const char *marker,
     (*count)++;
 }
 
-/* osr_list_dir -- the listing behind every "what is available" answer this
- * tree gives: the rices, the themes, the modules.
- *
- * With `marker`, it lists the SUBDIRECTORIES of dir that contain a file of
- * that name -- which is what makes "a theme is a directory carrying a
- * theme.list" a definition rather than a convention, and what stops a stray
- * folder under themes/ from being offered as one.
- *
- * With `strip_suffix`, it lists the FILES in dir whose name ends with it,
- * with that suffix removed.
- *
- * Names are sorted and appended to out one per line, so the caller can walk
- * them with next_line. Sorted rather than in readdir order: this text is read
- * by a person, and a listing that changes order between two machines is one
- * they cannot diff. Not glob(): mingw's C runtime does not have it.
- */
 void osr_list_dir(Str *out, const char *dir, const char *marker,
                   const char *strip_suffix) {
     char **names = NULL;
@@ -1341,11 +1198,8 @@ void osr_list_dir(Str *out, const char *dir, const char *marker,
     HANDLE h;
     char pattern[OSR_PATH_MAX];
 
-    /* Windows enumerates a pattern, not a directory, so the `*` that POSIX
-     * leaves implicit has to be written out. A directory that is not there
-     * comes back as INVALID_HANDLE_VALUE, which is the same silent nothing
-     * opendir's NULL gets on the other side -- a listing of what is not
-     * installed is empty, not an error. */
+    /* Windows enumerates a pattern, so the `*` is spelled out. A missing
+     * directory lists nothing, as opendir's NULL does. */
     if (!osr_path_join(pattern, sizeof(pattern), dir, "*")) return;
     h = FindFirstFileA(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -1366,6 +1220,7 @@ void osr_list_dir(Str *out, const char *dir, const char *marker,
     closedir(d);
 #endif
 
+    /* Sorted: a person reads this, and must be able to diff two machines. */
     if (count > 1) qsort(names, count, sizeof *names, name_cmp_qsort);
     for (i = 0; i < count; i++) {
         str_addzz(out, names[i], "\n", (const char *)NULL);
@@ -1374,8 +1229,6 @@ void osr_list_dir(Str *out, const char *dir, const char *marker,
     free(names);
 }
 
-/* osr_interactive -- is there a person at the other end? Both directions are
- * asked, because a picker has to print a prompt AND read an answer. */
 int osr_interactive(void) {
 #ifdef _WIN32
     return osr_color_mode(1) != OSR_COLOR_NONE && _isatty(0);
@@ -1384,15 +1237,6 @@ int osr_interactive(void) {
 #endif
 }
 
-/* osr_tty_open -- the controlling terminal itself, opened for reading and
- * writing, or NULL when there is none.
- *
- * A picker must not read its answer from stdin or print its prompt to stdout:
- * either one may be a pipe carrying the value this command is being asked
- * for. /dev/tty is the POSIX name for "the terminal regardless of
- * redirection"; CONIN$/CONOUT$ are the Windows pair, and because they are two
- * names rather than one, the write half is handed back separately.
- */
 FILE *osr_tty_open(FILE **out_stream) {
 #ifdef _WIN32
     FILE *in = fopen("CONIN$", "r");
@@ -1415,15 +1259,6 @@ FILE *osr_tty_open(FILE **out_stream) {
 #endif
 }
 
-/* osr_path_taken -- `[ -e path ]`: is there ANYTHING at this path?
- *
- * Not file_exists, and the difference is the whole reason this exists: a
- * dangling symlink is not a file you can open, but it is a path that is
- * already spoken for, and a seed-once layer that overwrote one would be
- * clobbering a deliberate link. lstat answers that on POSIX; on Windows the
- * file attributes do, and a reparse point is reported without following it,
- * which is the same reading.
- */
 int osr_path_taken(const char *path) {
 #ifdef _WIN32
     return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
@@ -1433,10 +1268,6 @@ int osr_path_taken(const char *path) {
 #endif
 }
 
-/* osr_absolute_dir -- an existing directory's canonical absolute path, the
- * `cd -- "$dir" && pwd` answer that turns a relative pick into something
- * storable. Returns 0 when the directory cannot be resolved, and the caller
- * keeps what it had. */
 int osr_absolute_dir(const char *dir, char *out, unsigned long out_sz) {
 #ifdef _WIN32
     DWORD n = GetFullPathNameA(dir, (DWORD)out_sz, out, NULL);

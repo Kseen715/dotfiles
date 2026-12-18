@@ -1,9 +1,10 @@
-/* test/unit_c/net_parse_test.c -- lib/net.c's portable parsers.
- * Platform-independent: exercises only the code outside net.c's #ifdef _WIN32.
+/* test/unit_c/net_parse_test.c -- lib/fetch.c's portable parsers, the code
+ * outside its #ifdef _WIN32 split, asserted on whichever host runs the suite.
  */
 #include "../c_test.h"
 #include "../../lib/fetch.h"
 
+/* test_url_filename -- osr_url_filename: last segment, query stripped. */
 static void test_url_filename(void) {
     char out[64];
 
@@ -23,6 +24,7 @@ static void test_url_filename(void) {
     osr_t_eq_str("url_filename: trailing slash yields empty name", out, "");
 }
 
+/* test_content_length -- osr_parse_content_length over header blocks. */
 static void test_content_length(void) {
     long n;
 
@@ -37,8 +39,7 @@ static void test_content_length(void) {
         "HTTP/1.1 200 OK\r\ncontent-length: 7\r\n\r\n");
     osr_t_eq_int("content_length: lowercase header name", n, 7);
 
-    /* redirect chain: two header blocks concatenated, last one wins (matches
-     * lib/net.sh's `tail -n 1` over a HEAD that followed redirects). */
+    /* redirect chain: two header blocks concatenated, last one wins. */
     n = osr_parse_content_length(
         "HTTP/1.1 302 Found\r\nContent-Length: 0\r\nLocation: https://x/y\r\n\r\n"
         "HTTP/1.1 200 OK\r\nContent-Length: 999\r\n\r\n");
@@ -49,6 +50,7 @@ static void test_content_length(void) {
     osr_t_eq_int("content_length: absent header yields -1", n, -1);
 }
 
+/* test_location -- osr_parse_location over header blocks. */
 static void test_location(void) {
     char out[256];
 

@@ -7,17 +7,15 @@
 #   script:<url> [args]    pipe a remote installer to sh, args forwarded
 #   source:<builder-fn>    build via a builder in lib/build.c
 
-# starship prompt is native on arch/alpine/void/gentoo + recent Debian/Ubuntu, so
-# it passes through to the native package (updatable). Only the distros/releases
-# that lack it carry a `script:` fallback row: dnf.map (Fedora) and apt.map
-# (Ubuntu jammy/noble). Keeping it native-by-default honors §1's "no identity
-# rows" - the exception is tagged, not the common case.
+# starship has no row here: it is native on arch/alpine/void/gentoo and recent
+# Debian/Ubuntu, so it passes through to the updatable native package (§1).
+# Only dnf.map (Fedora) and apt.map (Ubuntu jammy/noble) carry a `script:` row.
 
-# wezterm is built from source on EVERY target (no AppImage, no flatpak): one
-# recipe, one binary, everywhere. Upstream's ./get-deps installs the per-distro
-# build deps, so this row needs no distro variants; the toolchain does not come
-# for free, so list `rust` before `wezterm` in a rice (§4). Verified on Ubuntu
-# (apt), see DESIGN §9.
+# wezterm is built from source on every target, not from an AppImage or
+# flatpak, so one recipe serves all. Upstream's ./get-deps installs the
+# per-distro build deps, so the row needs no distro variants; the toolchain is
+# not among them, so list `rust` before `wezterm` in a rice (§4). Verified on
+# Ubuntu (apt).
 wezterm = source:provide_wezterm
 
 # yazi: upstream prebuilt binary (sxyazi/yazi releases), `cargo install` as the
@@ -26,28 +24,21 @@ yazi = source:provide_yazi_bin
 
 amneziavpn = source:provide_amneziavpn
 
-# proteus is the theme/wallpaper picker; it reads this repo's theme directory and
-# has no meaning apart from these dotfiles, so a source build (from ../proteus)
-# is the only route on every target - same class as wezterm.
+# proteus is the theme/wallpaper picker; it reads this repo's theme directory
+# and has no meaning apart from these dotfiles, so a source build (from
+# ../proteus) is the only route on every target.
 proteus = source:provide_proteus
 
 # datagrip: JetBrains publishes a Linux .tar.gz and nothing else (no repo, no
-# deb/rpm), so the vendor tarball is the route on every target. Note that a rice
-# listing `datagrip` installs it ONCE - the source: probe is presence-based -
-# while `osr module datagrip` (modules/datagrip.c) upgrades it, because that
-# calls the builder directly and the builder compares versions.
+# deb/rpm), so the vendor tarball is the route on every target.
 datagrip = source:provide_datagrip
 
 # telegram-desktop: the packaged builds lag upstream, and the vendor tarball
 # (telegram.org/desktop) carries its own updater, so it is the route everywhere.
-# Same presence-vs-version caveat as datagrip above: modules/telegram.c calls
-# provide_telegram directly so `osr module telegram` can repair a stale tree.
 telegram-desktop = source:provide_telegram
 
 # sqldeveloper: Oracle publishes one platform-neutral zip for Linux (plus a
-# noarch RPM), no repo anywhere, so the zip is the route on every target. Same
-# presence-vs-version caveat as datagrip above: modules/sqldeveloper.c calls
-# provide_sqldeveloper directly so `osr module sqldeveloper` upgrades the tree.
+# noarch RPM), no repo anywhere, so the zip is the route on every target.
 sqldeveloper = source:provide_sqldeveloper
 
 # 32-bit libnm is an Arch-ism: it exists to let 32-bit apps (Steam's runtime,

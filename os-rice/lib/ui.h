@@ -1,19 +1,10 @@
 /* lib/ui.h -- the live step window, for callers inside the core.
  *
- * One header, two implementations (lib/ui.c holds both): the POSIX one paints
- * with ANSI escapes around a child it watches with kill/waitpid, the Windows
- * one with the console API around a CreateProcess handle. What differs is not
- * only the drawing -- it is the shape of the call, which is why the two halves
- * of this header are guarded rather than merged into one signature that would
- * fit neither.
- *
- * POSIX side: `osr ui` (lib/ui.c) is the surface a `.sh` module drives, and a
- * module written in C drives the same paint loop directly through the
- * spin/result pair, which is what lib/module.c's osr_run_step does.
- *
- * Windows side: nothing is driven from a shell, so there is one entry point,
- * and it takes the whole command LINE its callers hold rather than an argv
- * vector.
+ * Two implementations in lib/ui.c: the POSIX one paints with ANSI escapes
+ * around a child it reaps with waitpid, the Windows one with the console API
+ * around a CreateProcess handle. The shape of the call differs too, so the two
+ * halves of this header are guarded rather than merged into one signature that
+ * would fit neither. lib/module.c's osr_run_step drives either.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -24,31 +15,23 @@
 
 #include <sys/types.h>
 
-/* osr_ui_live -- does the live window apply? Only when stdout is a TTY and
- * OSR_VERBOSE is unset (section 3 auto-degrade). */
+/* osr_ui_live -- 1 when the live window applies: stdout is a TTY and
+ * OSR_VERBOSE is unset (§3 auto-degrade). */
 int osr_ui_live(void);
 
-/* osr_ui_spin_pid -- repaint the block until pid exits, tailing log_path.
- * Returns how many rows the last paint left on screen, which is what
- * osr_ui_result needs to erase.
- *
- * For a pid that is NOT our child: it polls with kill(pid, 0), which works
- * because another process (the calling shell) reaps the pid. Waiting on our
- * OWN child this way would hang forever --
- * an exited child stays a pid until someone reaps it -- so use
- * osr_ui_spin_child for that. */
-int osr_ui_spin_pid(pid_t pid, const char *desc, const char *log_path);
-
-/* osr_ui_spin_child -- the same window around a child of THIS process: reaps
- * it as part of the loop (waitpid(WNOHANG)) instead of asking whether the pid
- * still exists, and reports its exit status. */
+/* osr_ui_spin_child -- repaint the window, tailing log_path, until pid (a
+ * child of this process) exits; reaps it and stores its exit code in
+ * *exit_status when not NULL (1 when it did not exit normally). Returns the
+ * rows the last paint left on screen, for osr_ui_result. */
 int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path,
                       int *exit_status);
 
-/* osr_ui_result -- erase those rows and leave one `[ok]`/`[!!] <desc>` line. */
+/* osr_ui_result -- erase the painted rows and leave one `[ok] <desc>` or
+ * `[!!] <desc>` line, then show the cursor again. */
 void osr_ui_result(int painted, int ok, const char *desc);
 
-/* osr_ui_fail_tail -- the last n lines of a failed step's log, to stderr. */
+/* osr_ui_fail_tail -- the last n lines of a failed step's log, raw, to
+ * stderr. Nothing when the log is missing or empty. */
 void osr_ui_fail_tail(long n, const char *log_path);
 
 /* osr_ui_append_log -- append the per-step log to $OSR_LOG, so the run log
@@ -57,21 +40,12 @@ void osr_ui_append_log(const char *step_log);
 
 #else /* _WIN32 */
 
-/* osr_run_step_cmd -- run cmd (a whole command line, handed to the platform's
- * command interpreter the way system() would) under a live status line
- * labeled desc. Returns cmd's exit code, 0 on success.
- *
- * Takes a command LINE rather than an argv vector because that is what its
- * callers hold: a `winget install --id ... -e` line, a vendor's `irm | iex`
- * one-liner. lib/module.h's osr_run_step is the argv-taking form a module
- * uses, and it composes a line for this.
- *
- * This does not end the run on a non-zero exit: it returns the code and lets
- * the caller decide. Its callers -- the package
- * dispatch and the builders -- report and carry on; the fatal shape lives one
- * level up in osr_run_step, and the difference between the two is exactly
- * that function.
- */
+/* osr_run_step_cmd -- run cmd, a whole command line handed to `cmd /c` the way
+ * system() would, under a live status line labeled desc. Returns cmd's exit
+ * code, 0 on success, and never ends the run: the caller decides
+ * (lib/module.c's osr_run_step is the fatal, argv-taking form). Takes a line
+ * because that is what its callers hold: a `winget install ...`, a vendor's
+ * `irm | iex`. */
 int osr_run_step_cmd(const char *desc, const char *cmd);
 
 #endif /* _WIN32 */

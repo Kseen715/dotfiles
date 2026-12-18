@@ -28,9 +28,6 @@
  * Hermetic: $PATH is a directory of stubs, so "is this installed" and every
  * install command are properties of the scenario. The argv log IS the
  * assertion -- what a module did to a box is the list of commands it ran.
- *
- * Replaces test/unit/module_c_parity.sh, which diffed 120 modules against
- * frozen recordings of the shell modules they replaced. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -101,6 +98,9 @@ int main(void) {
      * run as root, the sandbox's `sudo` stub execs a real tee into the host's
      * /usr/share, which poisons every run after it. */
     osr_sb_env(&sb, "OSR_XFCE_HELPERS_DIR", at("usr/share/xfce4/helpers"));
+    /* modules/benchmark.c's drop-in, for the same reason: absent here, so the
+     * sweep writes nothing; section 9 creates it. */
+    osr_sb_env(&sb, "OSR_MODULES_LOAD_DIR", at("etc/modules-load.d"));
 
     osr_sb_stub_body(&sb, "apt-get",
                      "printf 'apt-get %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
@@ -121,7 +121,7 @@ int main(void) {
     run_module("flameshot");
     did_not(
         "apt-get install",
-        "flameshot: a rerun on an installed box runs no install at all (SS2)");
+        "flameshot: a rerun on an installed box runs no install at all (§2)");
 
     /* ================================================================
      * 2. The SS2 sweep, over every module in the tree
@@ -174,7 +174,7 @@ int main(void) {
         osr_assert_eq(
             "", hs_text(&offenders),
             "no module installs anything on a box where everything is already "
-            "installed (SS2) -- this is what makes `osr install` safe to rerun");
+            "installed (§2) -- this is what makes `osr install` safe to rerun");
         hs_free(&offenders);
         hs_free(&names);
     }
@@ -281,7 +281,7 @@ int main(void) {
     run_module("docker");
     did_not("groupadd", "docker: a rerun does not recreate the group");
     did_not("usermod", "docker: nor re-add the user");
-    did_not("systemctl enable", "docker: nor re-enable the daemon (SS2)");
+    did_not("systemctl enable", "docker: nor re-enable the daemon (§2)");
     installed(0);
 
     /* ================================================================
@@ -439,7 +439,7 @@ int main(void) {
         osr_assert_true(
             strstr(got, "missing={{nosuchkey}}") != NULL,
             "fastfetch: a key the theme does not define is left VISIBLE, so "
-            "the gap is obvious rather than a silently empty value (SS9)");
+            "the gap is obvious rather than a silently empty value (§9)");
         osr_assert_true(
             strstr(got, "wall={{WALLPAPER_PATH}}") != NULL,
             "fastfetch: {{WALLPAPER_PATH}} survives this pass -- it is "
@@ -525,7 +525,7 @@ int main(void) {
     did_not(
         "tee ROOT/usr/share/xfce4/helpers",
         "helpers: nor rewrites the system helper entry -- a seed is a seed on "
-        "both sides of the privilege boundary (SS5)");
+        "both sides of the privilege boundary (§5)");
     {
         char *rc = h_slurp(at("home/.config/xfce4/helpers.rc"));
         osr_assert_eq(
@@ -534,6 +534,58 @@ int main(void) {
             "it -- that is the whole point of seeding rather than installing");
         free(rc);
     }
+
+    /* ================================================================
+     * 8. clang and clang-format -- a distro package, and a major to meet
+     *
+     * test/lint.sh formats with clang-format 23, and other majors lay out
+     * some code differently, so an older distro clang-format is not enough.
+     * ================================================================ */
+    installed(0);
+    run_module("clang");
+    ran("apt-get install -y -q -o Dpkg::Use-Pty=0 clang",
+        "clang: the distro package");
+
+    osr_sb_stub_body(&sb, "clang-format",
+                     "printf 'Ubuntu clang-format version 23.1.0\\n'\n");
+    run_module("clang-format");
+    ran("apt-get install -y -q -o Dpkg::Use-Pty=0 clang-format",
+        "clang-format: the distro package first");
+    osr_assert_true(strstr(osr_sb_capture_both(&sb), "apt.llvm.org") == NULL,
+                    "clang-format: at the wanted major, nothing else is added");
+
+    installed(1);
+    osr_sb_stub_body(&sb, "clang-format",
+                     "printf 'Ubuntu clang-format version 22.1.3\\n'\n");
+    osr_assert_true(run_module("clang-format") == 0,
+                    "clang-format: an older one does not fail the run");
+    said("apt.llvm.org",
+         "clang-format: an older one sends apt to LLVM's own repository");
+    did_not("clang-format-23",
+            "clang-format: and with no suite found there, nothing is "
+            "installed from it");
+    osr_sb_rm(&sb, "bin/clang-format");
+    installed(0);
+
+    /* ================================================================
+     * 9. benchmark -- the sensor drivers outlive a reboot
+     *
+     * /etc/modules-load.d is root's: the drop-in is written as root, or the
+     * power reading is gone after the next boot.
+     * ================================================================ */
+    osr_sb_mkdir(&sb, "etc/modules-load.d");
+    installed(1);
+    run_module("benchmark");
+    ran("sudo tee ROOT/etc/modules-load.d/osr-benchmark.conf",
+        "benchmark: the modules-load.d drop-in is written as root");
+    {
+        char *conf = h_slurp(at("etc/modules-load.d/osr-benchmark.conf"));
+        osr_assert_true(strstr(conf, "\nintel_rapl_msr\n") != NULL,
+                        "benchmark: and it loads the RAPL driver at boot");
+        free(conf);
+    }
+    osr_sb_rm(&sb, "etc");
+    installed(0);
 
     hs_free(&p);
     osr_sb_free(&sb);

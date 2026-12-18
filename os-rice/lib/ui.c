@@ -2,37 +2,28 @@
  * a spinner line under it, repainted in place, collapsing to one [ok]/[!!]
  * line when the step finishes.
  *
- * ONE FILE, TWO BODIES, and this is the subsystem where that split is least
- * negotiable: the two systems share no code here at all. The POSIX body moves
- * the cursor with ANSI escapes around a child it watches with kill/waitpid;
- * the Windows body moves it with the console API around a CreateProcess
- * handle, because a real XP or Windows 7 console interprets no escape
- * sequence -- and unlike color, which degrades to plain text, a block that
- * repaints itself has nothing to degrade to. Everything they DO share -- the
- * tag column, the palette, the five log lines -- is lib/common.c's.
+ * Two bodies sharing no code: the POSIX one moves the cursor with ANSI
+ * escapes, the Windows one with the console API, because an XP or Windows 7
+ * console interprets no escape sequence, and unlike color a block that
+ * repaints itself has nothing to degrade to. The tag column, the palette and
+ * the log lines are lib/common.c's.
  *
- * What the POSIX window must do is stated in test/unit_c/ui_test.c. Several
- * behaviours below look like quirks and are load-bearing, so they are kept
- * and explained rather than cleaned up:
+ * test/unit_c/ui_test.c states what the POSIX window must do. Load-bearing
+ * details that look like quirks:
  *
  *   - the status line has its backslash escapes expanded (expand_b, printf's
  *     `%b`); the tailed log lines are printed as they are.
  *   - the tail strips only the CSI shape `ESC [ [0-9;?]* [A-Za-z]`, lets CR
  *     overwrite its line as a terminal does (filter_line_bytes), cuts each
- *     line to COLS - 1 BYTES and drops trailing blank lines (tail_window).
+ *     line to COLS - 1 bytes and drops trailing blank lines (tail_window).
  *   - isatty(1) gates colors, the cursor hide/show and the whole live window
- *     (section 3 auto-degrade): piped or --verbose output stays plain.
+ *     (§3 auto-degrade): piped or --verbose output stays plain.
  *   - the tag column is padded to OSR_TAG_WIDTH (tag_pad), so a spinner or
  *     [ok] line starts its text where the [INFO] lines around it do.
  *
- * The POSIX side is also a helper BINARY (`osr ui ...`), the surface a `.sh`
- * module gets: such a module forks its own command, so `spin` watches a
- * process it did not spawn, with kill(pid, 0). Nothing in this tree calls it
- * that way; a C module uses the in-process API in ui.h.
- *
- * Subcommands (see usage() at the bottom):
- *   vars step-prefix tty-mode cursor-hide cursor-show
- *   paint done spin result fail-tail
+ * The POSIX side is also `osr ui <subcommand>` (usage() at the bottom), the
+ * same window for a shell script, which forks its own command: `spin` watches
+ * a process it did not spawn, with kill(pid, 0).
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -63,14 +54,12 @@
  * ------------------------------------------------------------------ */
 
 /* read_tail -- the bytes `tail -n n <path>` would print, as a malloc'd
- * NUL-terminated buffer (*out_len excludes the NUL). NULL when the file is
- * missing or empty.
- *
- * Reads from the end in growing chunks instead of slurping the file: a
- * step's log is whatever the command printed, and a kernel build's log is
- * not something to re-read in full several times a second.
- */
+ * NUL-terminated buffer the caller frees (*out_len excludes the NUL). NULL
+ * when the file is missing or empty. Reads from the end in growing chunks:
+ * a kernel build's log is not something to re-read whole several times a
+ * second. */
 static char *read_tail(const char *path, long n, size_t *out_len) {
+    /* Over 40 lines: a seek-and-read loop that cleans up on every exit. */
     FILE *fp;
     long size;
     long chunk = 8192;
@@ -111,8 +100,8 @@ static char *read_tail(const char *path, long n, size_t *out_len) {
         buf[got] = '\0';
 
         /* Walk back over (at most) n line breaks. The newline that ends
-         * the file is a terminator, not a separator -- `tail -n 1` on
-         * "a\nb\n" is "b\n", so it does not count. */
+         * the file is a terminator, not a separator: `tail -n 1` on
+         * "a\nb\n" is "b\n". */
         i = (long)got;
         if (i > 0 && buf[i - 1] == '\n') i--;
         lines = 0;
@@ -136,25 +125,17 @@ static char *read_tail(const char *path, long n, size_t *out_len) {
             fclose(fp);
             return buf;
         }
-        chunk *= 4; /* not enough lines in this chunk -- reach further back */
+        chunk *= 4; /* not enough lines in this chunk: reach further back */
     }
 }
 
-/* filter_line_bytes -- drop every CSI escape `ESC [ [0-9;?]* [A-Za-z]` from
- * the buffer, with CR given the meaning a terminal gives it. The CSI scan
- * cannot run past a newline (neither the parameter class nor the final byte
- * class contains one), so scanning the whole buffer at once is the same as
- * scanning it line by line.
- *
- * CR is a carriage return, not a byte to delete. dpkg writes its progress as
- * one line rewritten in place (`(Reading database ... 5%\r(Reading database
- * ... 10%\r...`); deleting the CRs glues every frame of it into a single
- * enormous line, which then wraps and desyncs the repaint (a shredded
- * `apt install` window). Here CR rewinds the write position to the start of
- * the current line and the bytes after it OVERWRITE what was there, exactly as
- * on a terminal: progress collapses to its last state, while a CRLF log still
- * keeps the text before the CR.
- */
+/* filter_line_bytes -- b appended to out without its CSI escapes
+ * (`ESC [ [0-9;?]* [A-Za-z]`, which cannot span a newline, so one pass over
+ * the whole buffer equals one per line), and with CR doing what a terminal
+ * does: rewind to the line start so what follows overwrites it. Deleting CRs
+ * instead would glue dpkg's in-place progress frames into one huge line that
+ * wraps and desyncs the repaint; this way progress collapses to its last
+ * state and a CRLF log keeps its text. */
 static void filter_line_bytes(Str *out, const char *b, size_t len) {
     size_t line_start = out->len; /* first byte of the line being built */
     size_t w = out->len;          /* write position: <= out->len after a CR */
@@ -181,9 +162,9 @@ static void filter_line_bytes(Str *out, const char *b, size_t len) {
              * scanning carries on from the next byte. */
         }
         if (b[i] == '\n') {
-            /* The line ends with whatever it holds -- an overwrite shorter
-             * than what it replaced leaves the old tail visible, as on a
-             * terminal -- so append past it, never at w. */
+            /* The line ends with whatever it holds (a shorter overwrite
+             * leaves the old tail visible, as on a terminal), so append past
+             * it, never at w. */
             str_addc(out, '\n');
             line_start = w = out->len;
         } else if (w < out->len) {
@@ -201,6 +182,7 @@ typedef struct {
     size_t count;
 } Lines;
 
+/* lines_free -- free every line and empty l. */
 static void lines_free(Lines *l) {
     size_t i;
     for (i = 0; i < l->count; i++) str_free(&l->items[i]);
@@ -209,24 +191,45 @@ static void lines_free(Lines *l) {
     l->count = 0;
 }
 
+/* split_lines -- text's newline-separated lines into out, each cut to
+ * cols - 1 bytes (no cut when cols <= 1). text must not be empty. */
+static void split_lines(Lines *out, const Str *text, long cols) {
+    size_t i;
+    size_t start = 0;
+    size_t count = 1;
+
+    for (i = 0; i < text->len; i++) {
+        if (text->p[i] == '\n') count++;
+    }
+    out->items = (Str *)calloc(count, sizeof(Str));
+    if (out->items == NULL) osr_die_oom();
+
+    out->count = 0;
+    for (i = 0; i <= text->len; i++) {
+        if (i == text->len || text->p[i] == '\n') {
+            size_t len = i - start;
+            if (cols > 1 && len > (size_t)(cols - 1)) len = (size_t)(cols - 1);
+            str_init(&out->items[out->count]);
+            str_add(&out->items[out->count], text->p + start, len);
+            out->count++;
+            start = i + 1;
+        }
+    }
+}
+
 /* tail_window -- the last tail_lines lines of the log, filtered, every line
  * cut to fit one terminal row. Trailing blank lines are dropped, so an
  * all-blank tail paints nothing.
  *
  * cols - 1, not cols: paint_block rewinds by the number of lines it printed,
- * so a line that fills the last column -- and wraps onto a second row on a
- * terminal that wraps eagerly -- would make every later rewind one row short
- * and walk the block down the screen, leaving the old frames behind.
- */
+ * and a line that fills the last column wraps onto a second row on a terminal
+ * that wraps eagerly, so every later rewind would come up one row short and
+ * walk the block down the screen. */
 static void tail_window(Lines *out, const char *path, long tail_lines,
                         long cols) {
     char *raw;
     size_t raw_len;
     Str filtered;
-    size_t i;
-    size_t start;
-    size_t count;
-    Str *items;
 
     out->items = NULL;
     out->count = 0;
@@ -240,34 +243,8 @@ static void tail_window(Lines *out, const char *path, long tail_lines,
 
     while (filtered.len > 0 && filtered.p[filtered.len - 1] == '\n')
         filtered.p[--filtered.len] = '\0';
-    if (filtered.len == 0) {
-        str_free(&filtered);
-        return;
-    }
-
-    count = 1;
-    for (i = 0; i < filtered.len; i++) {
-        if (filtered.p[i] == '\n') count++;
-    }
-    items = (Str *)calloc(count, sizeof(Str));
-    if (items == NULL) osr_die_oom();
-
-    start = 0;
-    count = 0;
-    for (i = 0; i <= filtered.len; i++) {
-        if (i == filtered.len || filtered.p[i] == '\n') {
-            size_t len = i - start;
-            /* cols - 1 bytes: one row per line, never a wrap */
-            if (cols > 1 && len > (size_t)(cols - 1)) len = (size_t)(cols - 1);
-            str_init(&items[count]);
-            str_add(&items[count], filtered.p + start, len);
-            count++;
-            start = i + 1;
-        }
-    }
+    if (filtered.len > 0) split_lines(out, &filtered, cols);
     str_free(&filtered);
-    out->items = items;
-    out->count = count;
 }
 
 /* ---------------------------------------------------------------------
@@ -295,17 +272,17 @@ static void emit_status_line(Str *o, const char *line) {
     str_addc(o, '\n');
 }
 
+/* emit_cursor_up -- the escape that moves the cursor n rows up. */
 static void emit_cursor_up(Str *o, int n) {
     char buf[32];
     sprintf(buf, "\033[%dA", n);
     str_addz(o, buf);
 }
 
-/* paint_block -- rewind over the block we painted last time, lay down the
- * dimmed tail again, then status_line. Returns the number of rows the new
- * block occupies, which is what the next call rewinds by (relative, never an
- * absolute row -- a console that scrolled in between must not desync us).
- */
+/* paint_block -- rewind over the block painted last time, lay down the
+ * dimmed tail again, then status_line. Returns the rows the new block
+ * occupies, which the next call rewinds by: relative, never an absolute row,
+ * so a console that scrolled in between cannot desync it. */
 static int paint_block(Str *o, int painted, const char *log,
                        const char *status_line) {
     long tail_lines = env_long("OSR_TAIL_LINES", OSR_TAIL_LINES_DEFAULT);
@@ -346,6 +323,7 @@ static void done_block(Str *o, int painted, const char *line) {
  * subcommands
  * ------------------------------------------------------------------ */
 
+/* parse_int -- s as an int, 0 when it is not a whole decimal number. */
 static int parse_int(const char *s) {
     char *end;
     long n = strtol(s, &end, 10);
@@ -381,17 +359,12 @@ static void cmd_step_prefix(void) {
     printf("[%02ld/%02ld] ", n, total);
 }
 
-/* --- the same loop, for callers inside the core --------------------------
- *
- * A module written in C forks its own command and drives the window itself
- * (lib/module.c's osr_run_step), so it needs the loop as a function rather
- * than as two subcommands with a state file between them. The subcommands
- * below are a shell module's entry to exactly this.
- */
+/* --- the same loop, for callers inside the core (ui.h) ------------------- */
 
 int osr_ui_live(void) { return isatty(1) && !env_is_set("OSR_VERBOSE"); }
 
-/* paint_one -- one frame of the block, shared by both spin loops. */
+/* paint_one -- one frame of the block: the tail, then spinner frame and
+ * desc. Returns the rows painted, the next frame's painted. */
 static int paint_one(int painted, int frame, const char *desc,
                      const char *log_path) {
     static const char frames[4] = { '|', '/', '-', '\\' };
@@ -414,6 +387,7 @@ static int paint_one(int painted, int frame, const char *desc,
     return drawn;
 }
 
+/* spin_sleep -- the pause between two frames. */
 static void spin_sleep(void) {
     struct timespec ts;
     ts.tv_sec = 0;
@@ -421,6 +395,7 @@ static void spin_sleep(void) {
     nanosleep(&ts, NULL);
 }
 
+/* cursor_hide_if_tty -- hide the cursor while the block repaints. */
 static void cursor_hide_if_tty(void) {
     if (isatty(1)) {
         fputs("\033[?25l", stdout);
@@ -428,10 +403,10 @@ static void cursor_hide_if_tty(void) {
     }
 }
 
-/* spin_until_gone -- spin beside a process this program did NOT fork, so it
+/* spin_until_gone -- spin beside a process this program did not fork, so it
  * cannot be waited for: kill(pid, 0) is the only "still alive?" POSIX offers a
- * non-parent. Returns the painted-line count the caller hands to
- * osr_ui_result. */
+ * non-parent, and works because the real parent reaps it. Returns the rows
+ * painted. */
 static int spin_until_gone(pid_t pid, const char *desc, const char *log_path) {
     int painted = 0;
     int frame = 0;
@@ -450,34 +425,34 @@ int osr_ui_spin_child(pid_t pid, const char *desc, const char *log_path,
     int painted = 0;
     int frame = 0;
     int status = 0;
+    pid_t done;
 
     cursor_hide_if_tty();
     for (;;) {
-        pid_t done = waitpid(pid, &status, WNOHANG);
-        if (done == pid || done < 0) break; /* reaped here, not polled */
+        done = waitpid(pid, &status, WNOHANG);
+        if (done == pid || done < 0) break;
         painted = paint_one(painted, frame, desc, log_path);
         spin_sleep();
         frame++;
     }
     if (exit_status != NULL) {
-        *exit_status = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+        *exit_status = done > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : 1;
     }
     return painted;
 }
 
-int osr_ui_spin_pid(pid_t pid, const char *desc, const char *log_path) {
-    return spin_until_gone(pid, desc, log_path);
-}
-
-void osr_ui_result(int painted, int ok, const char *desc) {
+/* result_block -- collapse the painted rows onto one `<tag> <desc>` line,
+ * the tag in color col and padded to the tag column. */
+static void result_block(int painted, const char *tag, const char *col,
+                         const char *desc) {
     Str line;
     Str out;
 
     str_init(&line);
-    if (!expand_b(&line, color(ok ? "OSR_GREEN" : "OSR_RED"))) {
-        str_addz(&line, ok ? "[ok]" : "[!!]");
+    if (!expand_b(&line, color(col))) {
+        str_addz(&line, tag);
         if (!expand_b(&line, color("OSR_NC"))) {
-            tag_pad(&line, 4);
+            tag_pad(&line, strlen(tag));
             str_addz(&line, desc);
         }
     }
@@ -485,6 +460,11 @@ void osr_ui_result(int painted, int ok, const char *desc) {
     done_block(&out, painted, str_text(&line));
     out_flush(&out);
     str_freev(&out, &line, (Str *)NULL);
+}
+
+void osr_ui_result(int painted, int ok, const char *desc) {
+    result_block(painted, ok ? "[ok]" : "[!!]", ok ? "OSR_GREEN" : "OSR_RED",
+                 desc);
 }
 
 void osr_ui_fail_tail(long n, const char *log_path) {
@@ -511,17 +491,11 @@ void osr_ui_append_log(const char *step_log) {
     free(buf);
 }
 
-/* cmd_spin -- repaint until pid exits, then leave the row count in
- * state_path for `result`/`done` to erase: each `osr ui` call is a new
- * process, so it goes to a file.
- *
- * kill(pid, 0) rather than wait(): pid is the calling shell's child, not ours,
- * and the shell reaps it as soon as it exits, so the pid vanishing is the
- * signal that it did. */
+/* cmd_spin -- repaint until pid (the calling shell's child) exits, then
+ * leave the row count in state_path for `result` to erase: each `osr ui` call
+ * is a new process. desc stays raw: emit_status_line expands it, once. */
 static int cmd_spin(const char *pid_s, const char *desc, const char *log,
                     const char *state_path) {
-    /* The description stays raw here and is expanded by the `%b` in
-     * emit_status_line: exactly one expansion. */
     int painted = spin_until_gone((pid_t)parse_int(pid_s), desc, log);
     FILE *fp;
 
@@ -550,49 +524,24 @@ static int read_painted(const char *state_path) {
     return n;
 }
 
-/* cmd_result -- compose the `[ok]`/`[--]`/`[!!] <desc>` line, then collapse
- * the block onto it. */
+/* cmd_result -- collapse the block cmd_spin left onto one `[ok]`, `[--]` or
+ * `[!!] <desc>` line, and remove state_path. A `warn` step is a degraded
+ * result rather than a broken run (an optional tool this distro does not
+ * package): painting it red as `[!!]` taught people to ignore red. */
 static int cmd_result(const char *state_path, const char *status,
                       const char *desc) {
-    /* Three outcomes, not two: a `warn` step is one whose failure is a
-     * degraded result rather than a broken run (an optional cross-check tool
-     * that this distro does not package). Painting that `[!!]` in red taught
-     * people to ignore red, so it gets its own tag. */
     int warn = strcmp(status, "warn") == 0;
     int ok = strcmp(status, "ok") == 0;
-    const char *tag = warn ? "[--]" : ok ? "[ok]" : "[!!]";
-    const char *col = warn ? "OSR_YELLOW" : ok ? "OSR_GREEN" : "OSR_RED";
-    Str line;
-    Str out;
-    int painted = read_painted(state_path);
 
-    str_init(&line);
-    if (!expand_b(&line, color(col))) {
-        str_addz(&line, tag);
-        if (!expand_b(&line, color("OSR_NC"))) {
-            tag_pad(&line, strlen(tag));
-            str_addz(&line, desc);
-        }
-    }
-
-    str_init(&out);
-    done_block(&out, painted, str_text(&line));
-    out_flush(&out);
-    str_freev(&out, &line, (Str *)NULL);
-
+    result_block(read_painted(state_path),
+                 warn ? "[--]"
+                 : ok ? "[ok]"
+                      : "[!!]",
+                 warn ? "OSR_YELLOW"
+                 : ok ? "OSR_GREEN"
+                      : "OSR_RED",
+                 desc);
     remove(state_path);
-    return 0;
-}
-
-/* cmd_fail_tail -- `tail -n <n> <log> >&2`: the raw bytes, no filtering,
- * so a failed step's dump is exactly what the command printed. */
-static int cmd_fail_tail(const char *n_s, const char *log) {
-    size_t len = 0;
-    char *buf = read_tail(log, (long)parse_int(n_s), &len);
-    if (buf == NULL) return 0;
-    fwrite(buf, 1, len, stderr);
-    fflush(stderr);
-    free(buf);
     return 0;
 }
 
@@ -629,6 +578,7 @@ static int usage(void) {
 }
 
 int osr_ui_main(int argc, char **argv) {
+    /* Over 40 lines: one branch per subcommand. */
     const char *cmd;
 
     if (argc < 2) return usage();
@@ -661,7 +611,7 @@ int osr_ui_main(int argc, char **argv) {
         painted = paint_block(&out, parse_int(argv[2]), argv[3], argv[4]);
         out_flush(&out);
         str_free(&out);
-        return painted > 255 ? 255 : painted; /* rows painted, for the caller */
+        return painted > 255 ? 255 : painted;
     }
     if (strcmp(cmd, "done") == 0 && argc == 4) {
         Str out;
@@ -678,7 +628,8 @@ int osr_ui_main(int argc, char **argv) {
         return cmd_result(argv[2], argv[3], argv[4]);
     }
     if (strcmp(cmd, "fail-tail") == 0 && argc == 4) {
-        return cmd_fail_tail(argv[2], argv[3]);
+        osr_ui_fail_tail(parse_int(argv[2]), argv[3]);
+        return 0;
     }
     return usage();
 }
@@ -687,21 +638,11 @@ int osr_ui_main(int argc, char **argv) {
 
 /* --- the Windows body ------------------------------------------------------
  *
- * The same window, painted through the classic console API:
- * SetConsoleCursorPosition to get back to the top of the block,
- * FillConsoleOutputCharacterA to clear a row. Not ANSI, because the reach
- * targets this tree keeps (XP, 7) interpret none of it -- see the file header.
- *
- * The child is spawned with CreateProcess and its output redirected into a
- * temp file that the paint loop tails while it runs, which is this side's
- * answer to the POSIX body's pipe-and-waitpid. `cmd /c` wraps the command line
- * so that built-ins, pipes and quoting behave the way they would if the caller
- * had typed it, which is what its callers (the package dispatch, the vendor
- * install scripts) hand over.
- *
- * There is no `osr ui` command on this side: nothing here is driven from a
- * shell, so the surface is the one in-process entry point below.
- * ------------------------------------------------------------------------- */
+ * The same window through the console API: SetConsoleCursorPosition back to
+ * the top of the block, FillConsoleOutputCharacterA to clear a row. The child
+ * is spawned with CreateProcess, its output redirected into a temp file that
+ * the paint loop tails while it runs.
+ */
 
 #include "common.h"
 #include "cmds.h"
@@ -725,10 +666,9 @@ static int stream_is_console(HANDLE h) {
            && GetFileType(h) == FILE_TYPE_CHAR;
 }
 
-/* step_temp_log_path -- a per-run scratch file the child process's stdout
- * and stderr are redirected into, so the paint loop below can tail it
- * while the child is still running.
- */
+/* step_temp_log_path -- the per-run scratch file a step's child writes its
+ * output to, for the paint loop to tail: %TEMP%\osr-step-<pid>.log into out,
+ * "" when that does not fit. */
 static void step_temp_log_path(char *out, unsigned long out_sz) {
     char dir[300];
     DWORD n = GetTempPathA((DWORD)sizeof(dir), dir);
@@ -751,15 +691,14 @@ static void step_temp_log_path(char *out, unsigned long out_sz) {
             (unsigned long)GetCurrentProcessId());
 }
 
-/* step_read_tail -- last (up to) OSR_STEP_TAIL_LINES lines currently in
- * path, CR stripped. Reads only the trailing chunk of the file, not the
- * whole thing (the child may still be writing to it) -- a bounded
- * approximation of `tail -n 5`, not byte-exact, which is fine since this
- * is a cosmetic preview: the full log still lands on disk regardless.
- */
+/* step_read_tail -- the last (up to) max_lines lines now in path, CR
+ * stripped and cut to OSR_STEP_LINE_LEN, into lines. Returns how many. Reads
+ * only the file's last 4 KiB while the child writes it: an approximation of
+ * `tail`, fine for a cosmetic preview of a log that still lands whole. */
 static unsigned long step_read_tail(const char *path,
                                     char lines[][OSR_STEP_LINE_LEN],
                                     unsigned long max_lines) {
+    /* Over 40 lines: read the chunk, index its lines, copy the last ones. */
     FILE *fp;
     long size;
     static char buf[4096];
@@ -807,12 +746,9 @@ static unsigned long step_read_tail(const char *path,
     return count;
 }
 
-/* step_write_line -- clear the console row the cursor is currently on and
- * print text (color optional, bright applies FOREGROUND_INTENSITY), then
- * advance to the next row. Always re-reads the cursor position first --
- * see step_paint's comment on why nothing here caches a row number across
- * calls.
- */
+/* step_write_line -- clear the console row the cursor is on, print text in
+ * color clipped to the row, and advance to the next row. Re-reads the cursor
+ * every time, for the reason in step_paint. */
 static void step_write_line(HANDLE h, const char *text, WORD color) {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     COORD pos;
@@ -844,15 +780,11 @@ static void step_write_line(HANDLE h, const char *text, WORD color) {
     fflush(stdout);
 }
 
-/* step_paint -- repaint the block in place: up to OSR_STEP_TAIL_LINES
- * lines tailed from the step's own log (dim), then status_line last
- * (normal brightness). *painted tracks how many rows the block currently
- * occupies so the next call can find its way back to the top -- always by
- * asking the console where the cursor is NOW and subtracting *painted,
- * never by remembering an absolute row, so a console that scrolled during
- * the last paint can't desync this one (the same reason the POSIX body's
- * `\033[%dA` is relative, not absolute).
- */
+/* step_paint -- repaint the block in place: up to OSR_STEP_TAIL_LINES lines
+ * of the step's log, then status_line bright. *painted is the rows the block
+ * occupies; the way back to its top is the cursor's row now minus *painted,
+ * never a remembered absolute row, so a console that scrolled since the last
+ * paint cannot desync it. */
 static void step_paint(HANDLE h, const char *log_path, int *painted,
                        const char *status_line) {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
@@ -885,10 +817,8 @@ static void step_paint(HANDLE h, const char *log_path, int *painted,
     *painted = drawn;
 }
 
-/* step_erase -- clear the *painted rows the block currently occupies and
- * leave the cursor at the block's top row, ready for one final result
- * line. Same "re-read the cursor every time" rule as step_paint.
- */
+/* step_erase -- clear the painted rows the block occupies and leave the
+ * cursor on its top row, ready for the result line. */
 static void step_erase(HANDLE h, int painted) {
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     COORD pos;
@@ -913,41 +843,34 @@ static void step_erase(HANDLE h, int painted) {
     SetConsoleCursorPosition(h, pos);
 }
 
-/* run_step_plain -- the non-TTY / OSR_VERBOSE path: print desc once, run
- * the command with its output streamed straight to the real console (no
- * redirection, no spinner).
- */
+/* run_step_plain -- the non-TTY or OSR_VERBOSE path: log desc once and run
+ * cmd with its output straight on the console. Returns system()'s status. */
 static int run_step_plain(const char *desc, const char *cmd) {
     osr_infof("%s", desc);
     return system(cmd);
 }
 
-/* run_step_tty -- the live spinner path: TTY attached, OSR_VERBOSE unset. */
-static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
-                        char *log_path) {
-    static const char frames[4] = { '|', '/', '-', '\\' };
+/* spawn_logged -- start `cmd /c <cmd>` (built-ins, pipes and quoting as
+ * system() has them) with stdout and stderr in a fresh log_path and stdin
+ * inherited, into *pi. 0 when the line is too long or the log file or the
+ * process cannot be created. */
+static int spawn_logged(const char *cmd, const char *log_path,
+                        PROCESS_INFORMATION *pi) {
     STARTUPINFOA si;
-    PROCESS_INFORMATION pi;
-    HANDLE log_handle;
     SECURITY_ATTRIBUTES sa;
-    int painted;
-    unsigned long frame;
-    DWORD exit_code;
-    CONSOLE_CURSOR_INFO cursor_info;
-    BOOL cursor_was_visible;
-    char status[OSR_STEP_LINE_LEN];
+    HANDLE log_handle;
     char cmdline[1024];
+    BOOL ok;
 
-    if (strlen("cmd /c ") + strlen(cmd) >= sizeof(cmdline))
-        return run_step_plain(desc, cmd);
+    if (strlen("cmd /c ") + strlen(cmd) >= sizeof(cmdline)) return 0;
+    sprintf(cmdline, "cmd /c %s", cmd);
 
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = NULL;
     sa.bInheritHandle = TRUE;
-
     log_handle = CreateFileA(log_path, GENERIC_WRITE, FILE_SHARE_READ, &sa,
                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (log_handle == INVALID_HANDLE_VALUE) return run_step_plain(desc, cmd);
+    if (log_handle == INVALID_HANDLE_VALUE) return 0;
 
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
@@ -956,20 +879,31 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
     si.hStdError = log_handle;
     si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 
-    /* CreateProcess needs "cmd /c <cmd>" to run a shell command line the
-     * same way system() does (built-ins, pipes, quoting rules).
-     */
-    sprintf(cmdline, "cmd /c %s", cmd);
-
-    memset(&pi, 0, sizeof(pi));
-    if (!CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si,
-                        &pi)) {
-        CloseHandle(log_handle);
-        return run_step_plain(desc, cmd);
-    }
+    memset(pi, 0, sizeof(*pi));
+    ok =
+        CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, pi);
     CloseHandle(log_handle);
+    return ok != 0;
+}
 
-    cursor_was_visible = TRUE;
+/* run_step_tty -- the live spinner path: TTY attached, OSR_VERBOSE unset.
+ * Returns cmd's exit code; runs it plain when it cannot be spawned. */
+static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
+                        char *log_path) {
+    /* Over 40 lines: spin, then the result line, the cursor and the tail. */
+    static const char frames[4] = { '|', '/', '-', '\\' };
+    PROCESS_INFORMATION pi;
+    int painted;
+    unsigned long frame;
+    DWORD exit_code;
+    CONSOLE_CURSOR_INFO cursor_info;
+    BOOL cursor_was_visible;
+    char status[OSR_STEP_LINE_LEN];
+    char result[OSR_STEP_LINE_LEN];
+
+    if (!spawn_logged(cmd, log_path, &pi)) return run_step_plain(desc, cmd);
+
+    cursor_was_visible = FALSE;
     if (GetConsoleCursorInfo(h, &cursor_info)) {
         cursor_was_visible = cursor_info.bVisible;
         cursor_info.bVisible = FALSE;
@@ -992,17 +926,12 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
     CloseHandle(pi.hThread);
 
     step_erase(h, painted);
-    {
-        char result[OSR_STEP_LINE_LEN];
-        /* %.*s: desc is unbounded, the line is not. */
-        sprintf(result, "%-*s%.*s", OSR_TAG_WIDTH,
-                exit_code == 0 ? "[ok]" : "[!!]",
-                (int)(sizeof(result) - OSR_TAG_WIDTH - 1), desc);
-        step_write_line(h, result,
-                        exit_code == 0
-                            ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
-                            : (FOREGROUND_RED | FOREGROUND_INTENSITY));
-    }
+    /* %.*s: desc is unbounded, the line is not. */
+    sprintf(result, "%-*s%.*s", OSR_TAG_WIDTH, exit_code == 0 ? "[ok]" : "[!!]",
+            (int)(sizeof(result) - OSR_TAG_WIDTH - 1), desc);
+    step_write_line(h, result,
+                    exit_code == 0 ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
+                                   : (FOREGROUND_RED | FOREGROUND_INTENSITY));
 
     if (cursor_was_visible) {
         cursor_info.bVisible = TRUE;
@@ -1036,10 +965,8 @@ int osr_run_step_cmd(const char *desc, const char *cmd) {
     }
 }
 
-/* osr_ui_main -- `osr ui` is a shell-facing surface, and no shell drives this
- * core. Saying so beats a subcommand table that answers every word with a
- * window nothing asked for. */
 int osr_ui_main(int argc, char **argv) {
+    /* `osr ui` is a shell-facing surface, and no shell drives this core. */
     (void)argc;
     (void)argv;
     fputs(

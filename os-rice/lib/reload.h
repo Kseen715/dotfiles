@@ -20,13 +20,21 @@
 #ifndef OSR_RELOAD_H
 #define OSR_RELOAD_H
 
-int osr_reload_x11(void);     /* X resources, the i3 stack, the X compositor */
-int osr_reload_wayland(void); /* the Hyprland stack */
-int osr_reload_notify(void);  /* the notification daemons, either session */
-int osr_reload_gtk(void);     /* GTK/Qt theme names for apps already running */
+/* osr_reload_x11 -- X resources, the i3 stack and the X compositor, when
+ * DISPLAY is set. Always returns 1, like every reloader here. */
+int osr_reload_x11(void);
+
+/* osr_reload_wayland -- the Hyprland stack, when WAYLAND_DISPLAY is set. */
+int osr_reload_wayland(void);
+
+/* osr_reload_notify -- the notification daemons, in either session. */
+int osr_reload_notify(void);
+
+/* osr_reload_gtk -- rewrite the GTK theme name so running apps re-read it. */
+int osr_reload_gtk(void);
 
 /* osr_reload_all -- every reloader that applies to this session, then one line
- * naming what was reloaded. Always returns 1. */
+ * naming what was reloaded; nothing at all with no display server. */
 int osr_reload_all(void);
 
 #endif /* OSR_RELOAD_H */

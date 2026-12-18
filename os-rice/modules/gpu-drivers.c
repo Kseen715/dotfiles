@@ -2,25 +2,25 @@
  * detected GPU, across every generation the Arch repos and AUR still carry:
  * NVIDIA Blackwell..Curie, AMD Navi..R100, Intel Xe..gen3, plus the VM vendors.
  *
- * Vendor alone can't pick a driver -- the same "NVIDIA" needs nvidia-open-dkms
+ * Vendor alone can't pick a driver: the same "NVIDIA" needs nvidia-open-dkms
  * on Turing+, a frozen AUR branch on Maxwell/Kepler/Fermi/Tesla, and nouveau
- * below that. So each vendor's chip codename (OSR_GPU_DEVICES, §7) goes through
- * a family classifier, and the family picks the package set.
+ * below that. So each vendor's chip codename (OSR_GPU_DEVICES, from
+ * lib/detect.c) goes through a family classifier, and the family picks the
+ * package set.
  *
  * Package names below are Arch's (and the legacy NVIDIA branches are AUR rows),
  * but the module runs everywhere: the family matrix is distro-independent, so
  * on a non-pacman host it fails loudly on the first missing package instead of
  * silently installing no driver at all. Fix a break by adding the distro's rows
- * to lib/pkgmap/<mgr>.map -- the logical names here stay put.
+ * to lib/pkgmap/<mgr>.map; the logical names here stay put.
  *
  * dkms + kernel headers come from the dkms module and paru from the paru
- * module: list both BEFORE this one (manifest order is the dependency graph,
- * §4). No explicit `dkms install` -- Arch's dkms package ships the alpm hooks
+ * module: list both before this one (manifest order is the dependency graph,
+ * §4). No explicit `dkms install`: Arch's dkms package ships the alpm hooks
  * that build every module on install and on kernel upgrade.
  *
- * Hardware-dependent and NOT container-testable (§9); the classifiers are pure
- * functions, so test/unit_c/gpu_drivers_test.c covers the matrix without a
- * GPU.
+ * Hardware-dependent and not container-testable (§9); with lspci stubbed,
+ * test/unit_c/gpu_drivers_test.c covers the family matrix without a GPU.
  *
  * C89.
  */
@@ -36,7 +36,7 @@
 #define VK "vulkan-icd-loader", "lib32-vulkan-icd-loader", "vulkan-tools"
 
 /* One row of a family table: fnmatch patterns, '|'-separated, and the family
- * they name. First match wins, so ORDER IS THE SPECIFICATION -- Intel's
+ * they name. First match wins, so order is the specification: Intel's
  * "2nd Generation Core Processor" must be tested before the gen5 "Core
  * Processor" it contains. */
 typedef struct {
@@ -125,23 +125,12 @@ static const FamilyRow INTEL[] = {
     { NULL, NULL }
 };
 
-/* intel_pmu_perms -- make the GPU's load readable without root.
- *
- * Intel is the odd vendor out here: NVIDIA reports utilisation through NVML and
- * AMD through ROCm SMI or amdgpu's gpu_busy_percent in sysfs, both readable by
- * anyone, while i915 publishes engine busy-time only as a perf PMU. Opening a
- * PMU event is CPU-wide, so perf_event_open refuses it for an unprivileged
- * process at the upstream kernel default (perf_event_paranoid = 2) and refuses
- * it outright at Ubuntu's default of 4 -- which is why intel_gpu_top asks for
- * root and why btop just says "Failed to initialize PMU" and shows no GPU.
- *
- * The two ways out are lowering that sysctl to 0 for every process on the box,
- * or giving CAP_PERFMON to the handful of programs that read the PMU. This is
- * the second: narrower, and it leaves the machine's perf policy alone. btop
- * grants itself the same capability (modules/btop.c) because it is installed
- * after this module, not before it.
- *
- * Intel only: no other vendor's monitor needs a capability at all. */
+/* intel_pmu_perms -- grant intel_gpu_top CAP_PERFMON, so the GPU's load is
+ * readable without root. i915 publishes engine busy-time only as a perf PMU,
+ * which perf_event_open refuses an unprivileged process at
+ * perf_event_paranoid >= 2; the capability is narrower than lowering that
+ * sysctl for the whole box. btop grants itself the same (modules/btop.c),
+ * since it is installed after this module. */
 static void intel_pmu_perms(void) {
     (void)osr_setcap("cap_perfmon+ep", "intel_gpu_top");
 }
@@ -152,6 +141,7 @@ static const char *intel_family(const char *chip) {
     return strcmp(f, "Unknown") == 0 ? "modern" : f;
 }
 
+/* in -- is fam one of the NULL-terminated list? */
 static int in(const char *fam, const char *const list[]) {
     size_t i;
     for (i = 0; list[i] != NULL; i++)
@@ -230,6 +220,9 @@ static const char *const nv_current_fams[] = { "Blackwell", "Ada Lovelace",
                                                "Unknown",   NULL };
 static const char *const nv_570_fams[] = { "Volta", "Pascal", "Maxwell", NULL };
 
+/* install_nvidia -- the driver branch for an NVIDIA chip's family: the open
+ * kernel modules from Turing on, a frozen AUR branch down to Tesla, nouveau
+ * below. Returns the install step's result. */
 static int install_nvidia(const char *chip) {
     const char *fam = classify(NVIDIA, chip);
 
@@ -244,7 +237,7 @@ static int install_nvidia(const char *chip) {
         return osr_pkg_install_step("Installing NVIDIA 470xx drivers (Kepler)",
                                     nv_470);
     if (strcmp(fam, "Fermi") == 0) {
-        /* 390xx predates NVIDIA Vulkan on Fermi -- VDPAU is the accel path. */
+        /* 390xx predates NVIDIA Vulkan on Fermi: VDPAU is the accel path. */
         osr_warn("Fermi: no Vulkan support on the 390xx branch");
         return osr_pkg_install_step("Installing NVIDIA 390xx drivers (Fermi)",
                                     nv_390);
@@ -309,6 +302,9 @@ static const char *const amd_tera_fams[] = { "Evergreen", "Northern Islands",
                                              "R700", "R600", NULL };
 static const char *const amd_r300_fams[] = { "R500", "R400", "R300", NULL };
 
+/* install_amd -- the driver set for an AMD chip's family: amdgpu from GCN3,
+ * both DDX paths for GCN1/2, r600/r300 gallium below, mesa-amber for R100.
+ * Returns 1 for a family with no row. */
 static int install_amd(const char *chip) {
     const char *fam = classify(AMD, chip);
 
@@ -370,6 +366,8 @@ static const char *const intel_amber[] = { "mesa-amber",  "lib32-mesa-amber",
                                            "mesa-utils",  "xf86-video-intel",
                                            "libva-utils", NULL };
 
+/* install_intel -- the driver set for an Intel iGPU's era: iris/ANV, crocus
+ * (gen6-7.5) or mesa-amber (gen3-5). Returns the install step's result. */
 static int install_intel(const char *chip) {
     const char *fam = intel_family(chip);
     int ok;

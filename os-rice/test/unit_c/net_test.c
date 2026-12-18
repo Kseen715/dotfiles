@@ -21,19 +21,20 @@
  * below the size threshold, and that the fetch's exit status survives the
  * wrapper around it.
  *
- * Replaces test/unit/net_c_parity.sh and download_progress.sh, which drove
- * lib/net.sh. The pure header/JSON parsing is asserted separately and directly
- * in net_parse_test.c. See test/harness.h.
+ * The pure header parsing is asserted directly in net_parse_test.c. See
+ * test/harness.h.
  */
 #include "../harness.c"
 
 static OsrSandbox sb;
 
-/* net -- `osr net <args>`, log cleared first. */
+/* net1 -- `osr net <a> <b>`, log cleared first; returns the exit status. */
 static int net1(const char *a, const char *b) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "net", a, b, (const char *)NULL);
 }
+/* net2 -- `osr net <a> <b> <c> <d>`, log cleared first; returns the exit
+ * status. */
 static int net2(const char *a, const char *b, const char *c, const char *d) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "net", a, b, c, d, (const char *)NULL);
@@ -87,6 +88,7 @@ static int count_lines(const char *text) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another over a shared sandbox. */
     HStr dest;
 
     osr_sb_init(&sb);

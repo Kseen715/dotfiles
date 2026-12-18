@@ -17,7 +17,7 @@
  * newlines when it is not reading a directive. Upstream's own test suite is
  * unchanged by it (260 pass, the same 6 fail as without it).
  *
- * Idempotent (SS2), user-local (~/.local/share/lacc), no elevation. C89.
+ * Idempotent (§2), user-local (~/.local/share/lacc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 

@@ -1,4 +1,4 @@
-/* test/unit_c/config_test.c -- SS5, the layering rules: which files os-rice
+/* test/unit_c/config_test.c -- §5, the layering rules: which files os-rice
  * owns, which it seeds and then never touches again, and which it owns only a
  * marked region of.
  *
@@ -27,26 +27,29 @@
  * refuse to start, which for a terminal emulator means no way back in.
  *
  * Hermetic: every path is inside the sandbox and the version probes are stubs.
- *
- * Replaces test/unit/config_c_parity.sh and config_layering.sh. See
- * test/harness.h.
+ * See test/harness.h.
  */
 #include "../harness.c"
 
 static OsrSandbox sb;
 
+/* at -- the absolute path of rel inside the sandbox. */
 static const char *at(const char *rel) { return osr_sb_at(&sb, rel); }
 
+/* read_rel -- the sandbox file rel as a malloc'd string; the caller frees. */
 static char *read_rel(const char *rel) { return osr_sb_slurp(&sb, rel); }
 
+/* holds -- assert the sandbox file rel contains needle. */
 static void holds(const char *rel, const char *needle, const char *label) {
     osr_assert_file(&sb, rel, needle, label);
 }
+/* lacks -- assert the sandbox file rel does not contain needle. */
 static void lacks(const char *rel, const char *needle, const char *label) {
     char *got = read_rel(rel);
     osr_assert_true(strstr(got, needle) == NULL, label);
     free(got);
 }
+/* file_is -- assert the sandbox file rel holds exactly expected. */
 static void file_is(const char *rel, const char *expected, const char *label) {
     char *got = read_rel(rel);
     osr_assert_eq(expected, got, label);
@@ -67,6 +70,8 @@ static int count(const char *rel, const char *needle) {
     return n;
 }
 
+/* cfg -- `osr config a b c d` (trailing NULLs end the argv) from a reset
+ * sandbox. Returns its exit status. */
 static int cfg(const char *a, const char *b, const char *c, const char *d) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "config", a, b, c, d, (const char *)NULL);
@@ -93,6 +98,7 @@ static void fresh(void) {
 }
 
 int main(void) {
+    /* Over 40 lines: one block per scenario. */
     HStr p;
 
     osr_sb_init(&sb);
@@ -117,7 +123,7 @@ int main(void) {
     file_is("home/.config/zsh/rc.d/00-env.zsh", "export A=1\nUSER-EDIT\n",
             "seed-once: a second run keeps what the user wrote -- this file is "
             "theirs from the moment it exists, and changes to it ship as "
-            "migrations rather than as rewrites (SS5)");
+            "migrations rather than as rewrites");
 
     /* seed_empty is the same rule for a file whose shipped content is
      * nothing: 99-local.zsh exists so the user has somewhere to put things. */
@@ -218,7 +224,7 @@ int main(void) {
         "fragment is usually a typo in a rice");
 
     /* A box without python3 still gets a usable config -- the base, with a
-     * warning. SS9 again: degrade, do not break. */
+     * warning. §9: degrade, do not break. */
     fresh();
     osr_sb_rm(&sb, "bin/python3");
     osr_sb_write(&sb, "base.json", "{\n  \"editor.fontSize\": 13\n}\n", 0644);
@@ -375,6 +381,24 @@ int main(void) {
     osr_assert_out(
         &sb, "xyz789.default-release",
         "mozilla: with no profiles.ini the directories are globbed instead");
+
+    /* ================================================================
+     * 7. The wallpaper library -- deduplicated by whole basename
+     * ================================================================ */
+    fresh();
+    osr_sb_write(&sb, "theme/wallpapers/lake.png", "theme\n", 0644);
+    osr_sb_write(&sb, "theme/wallpapers/sky.png.jpg", "theme\n", 0644);
+    osr_sb_write(&sb, "home/Pictures/Wallpapers/lake.png", "copy\n", 0644);
+    osr_sb_write(&sb, "home/Pictures/Wallpapers/sky.png", "mine\n", 0644);
+    cfg("wallpaper-library", NULL, NULL, NULL);
+    osr_assert_true(
+        strstr(osr_sb_capture(&sb), "Pictures/Wallpapers/lake.png") == NULL,
+        "wallpaper-library: the installed copy of a theme image is listed "
+        "once, as the theme's");
+    osr_assert_out(
+        &sb, "Pictures/Wallpapers/sky.png\n",
+        "wallpaper-library: an image whose name is only a prefix of a theme "
+        "image's (sky.png, sky.png.jpg) is still listed");
 
     hs_free(&p);
     osr_sb_free(&sb);

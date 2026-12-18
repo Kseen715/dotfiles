@@ -21,8 +21,8 @@
  *
  * Hermetic: everything happens to files inside the sandbox.
  *
- * Replaces test/unit/migrate_c_parity.sh. The zsh module's use of these verbs
- * is asserted in zsh_test.c. See test/harness.h.
+ * The zsh module's use of these verbs is asserted in zsh_test.c. See
+ * test/harness.h.
  */
 #include "../harness.c"
 
@@ -138,7 +138,7 @@ int main(void) {
     content_is(RC,
                "export EDITOR=vi\n"
                "typeset -U path PATH\n",
-               "append: an already-migrated file is left byte-identical (SS2)");
+               "append: an already-migrated file is left byte-identical (§2)");
 
     /* A file that does not exist is not a file to patch. Creating it here
      * would put a fragment on disk with none of the seeded layer around it. */
@@ -239,6 +239,26 @@ int main(void) {
     osr_assert_rc(replace("nothing to do", "x", "y"), 1,
                   "replace: a file that does not exist reports failure");
     osr_assert_absent(&sb, RC, "replace: and it is not created");
+
+    /* A write that fails must not claim "migrated": the caller falls back to
+     * the stale check only on failure, and that check is what tells the user.
+     * Root writes through a read-only mode, so only a user can see this. */
+    if (geteuid() != 0) {
+        seed(NULL);
+        osr_sb_write(&sb, RC, "keep\n" OLD_BREW "\n", 0444);
+        osr_assert_rc(
+            replace("brew probe -> absolute path", OLD_BREW, NEW_BREW), 1,
+            "replace: a file it cannot write reports failure");
+        content_is(RC, "keep\n" OLD_BREW "\n",
+                   "replace: and the file is unchanged");
+        osr_assert_true(strstr(osr_sb_capture_both(&sb), "migrated") == NULL,
+                        "replace: and nothing claims it was migrated");
+
+        append("two", "add two", "two\n");
+        osr_assert_true(strstr(osr_sb_capture_both(&sb), "migrated") == NULL,
+                        "append: a file it cannot write is not reported "
+                        "migrated");
+    }
 
     /* ================================================================
      * 3. stale -- a legacy that cannot be patched

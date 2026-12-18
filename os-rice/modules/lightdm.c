@@ -26,7 +26,7 @@
 #include <stddef.h>
 #include <unistd.h>
 
-/* The systemd drop-in, verbatim. */
+/* VT1_DROPIN -- lightdm.service.d/10-osr-vt1.conf, written by systemd_vt1. */
 static const char *const VT1_DROPIN =
     "# Written by os-rice (modules/lightdm.c): the greeter is on vt1, so the getty\n"
     "# that would otherwise print `login:` over it must give way.\n"
@@ -312,7 +312,6 @@ static void install_greeter_conf(void) {
  * lightdm account. */
 static void write_greeter_css(const char *home, const char *css) {
     Str dir, dst, cfg;
-    char *argv[5];
     char *buf;
     size_t len;
 
@@ -323,23 +322,14 @@ static void write_greeter_css(const char *home, const char *css) {
     (void)osr_mkdir_p_root(str_text(&dir));
     buf = slurp(css, &len);
     if (buf != NULL) {
-        Str text;
-        str_init(&text);
-        str_add(&text, buf, len);
-        (void)osr_write_root(str_text(&dst), str_text(&text));
-        str_free(&text);
+        (void)osr_write_root(str_text(&dst), buf);
         free(buf);
     }
 
     /* GTK silently ignores a stylesheet it cannot read, and the greeter is not
      * root - the chown is what makes this file do anything. */
     str_addzz(&cfg, home, "/.config", (const char *)NULL);
-    argv[0] = (char *)"chown";
-    argv[1] = (char *)"-R";
-    argv[2] = (char *)"lightdm:lightdm";
-    argv[3] = cfg.p;
-    argv[4] = NULL;
-    if (osr_run_root_quiet(argv) != 0)
+    if (!osr_chown_r("lightdm:lightdm", str_text(&cfg)))
         osr_warnf("could not chown %s to lightdm - greeter CSS may be ignored",
                   str_text(&cfg));
     str_freev(&dir, &dst, &cfg, (Str *)NULL);

@@ -1,19 +1,18 @@
-/* modules/serie.c -- serie, a rich git-commit-graph TUI. POSIX,
- * distro-agnostic, C89. Native on arch/alpine; everywhere else it is
- * installed from crates.io via the cargo: provider, so the Rust toolchain is
- * installed here first (manifest order is the dependency graph, §4).
+/* modules/serie.c -- serie, a rich git-commit-graph TUI. Native on
+ * arch/alpine; everywhere else it is installed from crates.io via the cargo:
+ * provider, so the Rust toolchain is installed here first.
  *
  * config.toml is a pure palette here (§5): serie has no include mechanism
  * and we ship no non-color settings, so the whole file is the rice-owned
  * theme layer (90-*, swapped on rice switch, §6). Rice override wins; the
- * dotfiles default covers a rice that ships none. In --module mode
- * OSR_THEME_DIR is whatever rice the theme picker resolved (§6).
+ * dotfiles default covers a rice that ships none.
+ *
+ * C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 
 int osrm_rust(void);

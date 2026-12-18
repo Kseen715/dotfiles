@@ -22,10 +22,6 @@
  * Hermetic: every prefix is inside the sandbox, curl serves canned metadata and
  * builds the tarball layout each vendor really ships, and nothing escalates
  * outside the sandbox.
- *
- * Replaces test/unit/datagrip_module.sh, telegram_module.sh,
- * thunderbird_module.sh, yandex_browser_module.sh, rust_module.sh and
- * mirrors_module.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -199,7 +195,7 @@ int main(void) {
     did_not(
         "datagrip-2026.2.3.tar.gz",
         "datagrip: a tree already at the current version skips the download "
-        "entirely (SS2) -- this one is about a gigabyte");
+        "entirely (§2) -- this one is about a gigabyte");
     said("already the current release",
          "datagrip: and says why it did nothing");
 
@@ -254,10 +250,13 @@ int main(void) {
         "telegram: and the tree is handed to the USER -- Telegram ships its "
         "own updater, and a root-owned tree makes it fail silently forever");
 
+    said("installing Telegram Desktop 7.0.9",
+         "telegram: and the version being installed is named");
+
     build("provide_telegram");
     did_not(
-        "telegram.tar.xz",
-        "telegram: a tree already at that version downloads no tarball (SS2) "
+        "curl -fsSL -o",
+        "telegram: a tree already at that version downloads no tarball (§2) "
         "-- the version probe is a HEAD and still runs, which is how the "
         "module knows there is nothing newer to fetch");
     said("already installed", "telegram: and it says so");
@@ -266,6 +265,8 @@ int main(void) {
     build("provide_telegram");
     file_is("opt/telegram-desktop/.osr-version", "7.1.0\n",
             "telegram: a newer release upgrades the tree and restamps it");
+    said("upgrading Telegram Desktop 7.0.9 -> 7.1.0",
+         "telegram: naming both versions");
 
     /* ================================================================
      * 3. Oracle SQL Developer -- a vendor zip plus a JDK it does not ship
@@ -425,7 +426,7 @@ int main(void) {
     did_not(
         "-o ROOT/opt/.sqldeveloper",
         "sqldeveloper: a tree already at the current version downloads nothing "
-        "(SS2) -- this zip is about half a gigabyte");
+        "(§2) -- this zip is about half a gigabyte");
     said("already the current release",
          "sqldeveloper: and says why it did nothing");
     {
@@ -473,7 +474,7 @@ int main(void) {
     osr_sb_write(&sb, "dotfiles/yandex-browser/flags.conf",
                  "# a comment explaining the next line\n"
                  "--process-per-site\n"
-                 "--renderer-process-limit=4\n"
+                 "--renderer-process-limit=4\r\n"
                  "--incognito\n",
                  0644);
     osr_sb_env(&sb, "OSR_DOTFILES", at("dotfiles"));
@@ -493,12 +494,16 @@ int main(void) {
         "yandex: the rest of the entry is left exactly as the vendor packaged "
         "it -- the patched copy goes into the USER's applications directory, "
         "which XDG ranks above the system one, so the vendor's own file is "
-        "never touched and a package update cannot fight it (SS5)");
+        "never touched and a package update cannot fight it (§5)");
     lacks(
         "home/.local/share/applications/yandex-browser.desktop",
         "# a comment explaining",
         "yandex: comments in flags.conf are stripped rather than passed to the "
         "browser as switches");
+    holds("home/.local/share/applications/yandex-browser.desktop",
+          "--renderer-process-limit=4 --incognito",
+          "yandex: a CRLF line ending in flags.conf is a separator, not a CR "
+          "inside the Exec line");
     holds("home/.local/share/applications/yandex-browser.desktop",
           "[Desktop Action new-window]", "yandex: the action entries survive");
 
@@ -562,6 +567,14 @@ int main(void) {
           "user_pref(\"middlemouse.paste\", false);",
           "autoscroll: with the primary-selection paste that owns the same "
           "button turned off, or the click pastes instead of scrolling");
+
+    osr_sb_write(&sb, "home/.mozilla/firefox/abc123.default-release/user.js",
+                 "user_pref(\"a\", 1);", 0644);
+    run_module("autoscroll");
+    holds("home/.mozilla/firefox/abc123.default-release/user.js",
+          "user_pref(\"a\", 1);\nuser_pref(",
+          "autoscroll: a pref lands on a line of its own, even after a user.js "
+          "that ends without a newline");
 
     run_module("autoscroll");
     file_is(
@@ -935,6 +948,64 @@ int main(void) {
             hs_free(&label);
         }
     }
+    /* ================================================================
+     * 3c. Zen Browser -- a release tarball on a distro with no package
+     *
+     * Zen runs no apt repo, so on Debian and Ubuntu the release tarball goes
+     * into its own prefix, owned by the user so its updater works, with a
+     * menu entry and a command on PATH. A rerun compares the tree's
+     * application.ini with the newest release.
+     * ================================================================ */
+    osr_sb_env(&sb, "OSR_ZEN_PREFIX", at("opt/zen"));
+    osr_sb_env(&sb, "ZENVER", "1.26b");
+    osr_sb_stub_body(&sb, "ln",
+                     "case \"$3\" in /usr/local/bin/*) "
+                     "exec /bin/ln \"$1\" \"$2\" \"$TMPROOT$3\" ;; esac\n"
+                     "exec /bin/ln \"$@\"\n");
+    osr_sb_stub_body(&sb, "tee",
+                     "case \"$1\" in /usr/local/share/applications/*) "
+                     "exec /usr/bin/tee \"$TMPROOT$1\" ;; esac\n"
+                     "exec /usr/bin/tee \"$@\"\n");
+    osr_sb_stub_body(
+        &sb, "curl",
+        "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+        "_dest=; _prev=\n"
+        "for _a in \"$@\"; do [ \"$_prev\" = \"-o\" ] && _dest=$_a; _prev=$_a; done\n"
+        "if [ -z \"$_dest\" ]; then\n"
+        "  printf '{\"tag_name\": \"%s\"}\\n' \"$ZENVER\"; exit 0\n"
+        "fi\n"
+        "_stage=$TMPROOT/fake-zen; rm -rf \"$_stage\"; /bin/mkdir -p \"$_stage/zen\"\n"
+        "printf '#!/bin/sh\\n' >\"$_stage/zen/zen\"; chmod +x \"$_stage/zen/zen\"\n"
+        "printf '[App]\\nVersion=%s\\n' \"$ZENVER\" >\"$_stage/zen/application.ini\"\n"
+        "tar -cJf \"$_dest\" -C \"$_stage\" zen\n");
+
+    run_module("zen-browser");
+    ran("zen-browser/desktop/releases/download/1.26b/zen.linux-x86_64.tar.xz",
+        "zen: Debian and Ubuntu take the newest release tarball, with no "
+        "flatpak");
+    said("installing Zen Browser 1.26b",
+         "zen: and the version being installed is named");
+    holds("opt/zen/application.ini", "Version=1.26b",
+          "zen: the tree lands in its prefix");
+    ran("chown -R tester ROOT/opt/zen",
+        "zen: owned by the user, because the browser updates itself in place");
+    holds("usr/local/share/applications/zen.desktop", "/opt/zen/zen %u",
+          "zen: the menu entry starts the tarball's binary");
+    osr_assert_true(access(at("usr/local/bin/zen-browser"), X_OK) == 0,
+                    "zen: and zen-browser on PATH resolves to it");
+
+    build("provide_zen_browser");
+    did_not("curl -fsSL -o",
+            "zen: a tree at the newest release downloads nothing (§2)");
+    said("Zen Browser 1.26b is already installed", "zen: and says so");
+
+    osr_sb_env(&sb, "ZENVER", "1.27b");
+    build("provide_zen_browser");
+    said("upgrading Zen Browser 1.26b -> 1.27b",
+         "zen: a newer release upgrades the tree, naming both versions");
+    holds("opt/zen/application.ini", "Version=1.27b",
+          "zen: and the new tree replaces the old one");
+
     osr_sb_rm(&sb, "bin/thunderbird");
     osr_sb_rm(&sb, "bin/snap");
     osr_sb_rm(&sb, "bin/chown");
@@ -975,7 +1046,7 @@ int main(void) {
     osr_sb_write(&sb, "home/.cargo/bin/cargo", "#!/bin/sh\n", 0755);
     run_module("rust");
     did_not("sh -s -- -y",
-            "rust: an existing cargo means rustup is not run again (SS2)");
+            "rust: an existing cargo means rustup is not run again (§2)");
     said("skipping", "rust: and it says so");
 
     /* ================================================================
@@ -1015,7 +1086,7 @@ int main(void) {
 
     run_module("mirrors");
     said("already ranked",
-         "mirrors: a second run skips the probe (SS2) -- it takes minutes, and "
+         "mirrors: a second run skips the probe (§2) -- it takes minutes, and "
          "a rice install that redid it every time would be unusable");
     did_not("rankmirrors", "mirrors: and nothing is measured again");
 

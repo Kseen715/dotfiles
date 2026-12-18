@@ -1,7 +1,7 @@
 #!/bin/sh
-# test/xp.sh - the Windows XP tier's acceptance check (PLAN_UNIVERSAL.md,
-# phase 0/2). Cross-builds the tree for the XP target and then asks the one
-# question the compiler cannot: does the produced PE actually load on XP?
+# test/xp.sh - the Windows XP tier's acceptance check. Cross-builds the tree
+# for the XP target and then asks the one question the compiler cannot: does
+# the produced PE actually load on XP?
 #
 # Compiling clean at -D_WIN32_WINNT=0x0501 is necessary but not sufficient.
 # A binary passes that and still dies at load time on XP if it imports a

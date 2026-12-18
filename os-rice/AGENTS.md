@@ -15,10 +15,22 @@ human-expandable.
   copying the layers → empty line → enabling the service.
 - A block used in several files moves into its own module in `lib/` (a
   helper in `lib/module.h` or `lib/common.h`), called by each.
-- Comments say why the code is written this way, only where it does something
-  unusual for common code; never what the code does, and never its history
-  (what a file used to be, which port it came from: git keeps that). The code
-  itself is self-explanatory. Keep it DRY.
+- Reuse before writing: look in `lib/common.h` (strings, paths, files,
+  processes, logging) and `lib/module.h` (commands, packages, services,
+  installing files) for a helper that does the job, and call it. Do not keep
+  a private copy of a common helper in one file; when a common one is almost
+  right, extend it.
+- Every function has a short docstring right above it, with no blank line in
+  between, so VS Code shows it on hover: `/* name -- what it does and
+  returns. */`, one to three lines, plus anything a caller must know
+  (ownership, failure). A function declared in a header carries it on the
+  declaration there; a `static` one above its definition. Do not repeat it on
+  the other copy. A module's `osrm_<name>` is documented by its file's header
+  comment.
+- Other comments say why the code is written this way, only where it does
+  something unusual for common code; never what the code does, and never its
+  history (what a file used to be, which port it came from: git keeps that).
+  The code itself is self-explanatory. Keep it DRY.
 - Constants and shared variables go at the top of the file, under the
   includes, where possible.
 - No em dashes and no middle dots (U+00B7) anywhere: code, comments, program
@@ -37,6 +49,22 @@ The default compiler (tcc) prints no warnings. Check a change with gcc too:
 `CC=gcc ./build/nob test` builds with `-std=c89 -pedantic -Wall -Wextra`,
 and a new warning outside `thirdparty/` is a finding.
 
+## Installing software
+
+- Prefer the source that updates with the system: the distro package; else
+  the vendor's own package repository (with its signing key), so the system's
+  upgrades keep the app current; else an upstream release installed by a
+  builder that checks for the latest version on every run.
+- No snap and no flatpak, unless the distro offers no other way to get the
+  app; then the pkgmap row's comment says why.
+- Say which version is being installed: `installing <name> <version>`, or
+  `upgrading <name> <old> -> <new>`.
+- Rerunning a module updates what it installed when a newer version exists,
+  as long as the update keeps the user's configuration: a package manager
+  keeps modified config files, and a builder replaces program files, never
+  files under `$HOME`. Where a single-package upgrade is a partial upgrade of
+  a rolling distro (pacman), report the newer version instead.
+
 ## Formatters and linters
 
 Configured to the rules above; `sh test/lint.sh` fails on unformatted code.
@@ -46,7 +74,8 @@ Configured to the rules above; `sh test/lint.sh` fails on unformatted code.
   headers). `clang-format -i <files>`. `.clang-format-ignore` lists the
   vendored and upstream-shaped files, which keep their own style. Other
   clang-format versions lay out some constructs differently. It does not
-  reflow comments or split strings: wrap those by hand.
+  reflow comments or split strings: wrap those by hand. `./osr module
+  clang-format` installs it (the distro package, else apt.llvm.org).
 - Python: ruff with `ruff.toml` (80 columns, target py38: `modules/src/*.py`
   runs on the riced machine's Python). `ruff format .`, `ruff check --fix .`.
   E501 is off: the long lines are patch text matched byte for byte.

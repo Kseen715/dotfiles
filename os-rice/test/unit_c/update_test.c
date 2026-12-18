@@ -6,9 +6,9 @@
  * was fixed weeks ago. So both routes are pinned here by what they RUN.
  *
  * Hermetic: $PATH is stubs. git logs and does nothing, cc materialises the
- * nob it was asked to build so the build step has something to execute, and
- * curl never has to be reached at all -- every scenario here stops before the
- * network, on purpose. The download itself is lib/fetch.c's, tested there.
+ * nob it was asked to build so the build step has something to execute, curl
+ * answers the release lookup and writes a payload, and install only logs. The
+ * download itself is lib/fetch.c's, tested there.
  */
 #include "../harness.c"
 
@@ -25,6 +25,7 @@ static void checkout(const char *rel) {
     hs_free(&p);
 }
 
+/* update -- `osr update [flag]` with OSR_ROOT at root_rel; the exit status. */
 static int update(const char *root_rel, const char *flag) {
     HStr dir;
     int rc;
@@ -38,6 +39,9 @@ static int update(const char *root_rel, const char *flag) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another, each a few assertions. */
+    HStr tmp;
+
     osr_sb_init(&sb);
     osr_sb_stub_body(&sb, "git",
                      "printf 'git %s\\n' \"$*\" >>\"$LOG\"\nexit 0\n");
@@ -91,6 +95,36 @@ int main(void) {
         &sb, "nob static",
         "and the binary is rebuilt by nob, the same way every other build in "
         "this tree happens");
+
+    /* ================================================================
+     * 3. Standing alone: the release route
+     *
+     * The download reports success as 1, and the artifact it fetched is what
+     * gets installed over the running binary.
+     * ================================================================ */
+    osr_sb_stub_body(&sb, "curl",
+                     "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+                     "_dest=; _url=; _prev=\n"
+                     "for _a in \"$@\"; do\n"
+                     "  [ \"$_prev\" = \"-o\" ] && _dest=$_a\n"
+                     "  case \"$_a\" in https://*) _url=$_a ;; esac\n"
+                     "  _prev=$_a\n"
+                     "done\n"
+                     "case \"$_url\" in *api.github.com*/releases/latest)\n"
+                     "  printf '{\"tag_name\": \"v9.9.9\"}\\n'; exit 0 ;;\n"
+                     "esac\n"
+                     "[ -n \"$_dest\" ] && printf 'osr\\n' >\"$_dest\"\n"
+                     "exit 0\n");
+    osr_sb_mkdir(&sb, "tmp");
+    hs_init(&tmp);
+    hs_path(&tmp, hs_text(&sb.root), "tmp");
+    osr_sb_env(&sb, "TMPDIR", hs_text(&tmp));
+    hs_free(&tmp);
+    osr_sb_mkdir(&sb, "alone");
+    osr_assert_rc(update("alone", (const char *)NULL), 0,
+                  "a release update that downloaded its artifact succeeds");
+    osr_assert_log(&sb, "install -m 0755 ROOT/tmp/osr-v9.9.9-linux-",
+                   "and installs the downloaded artifact over this binary");
 
     osr_sb_free(&sb);
     return osr_finish();

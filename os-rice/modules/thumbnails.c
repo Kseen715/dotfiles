@@ -24,19 +24,19 @@ int osrm_thumbnails(void) {
                                            "librsvg",     "libheif",
                                            "libavif",     "libjxl",
                                            NULL };
-    char *argv[4];
+    char *argv[3];
     int ok;
 
     ok = osr_pkg_install_step("Installing thumbnailers", thumbs);
     ok = osr_pkg_install_step("Installing image loaders", loaders) && ok;
+
     /* The loader cache is what makes a newly installed pixbuf loader visible to
      * anything already running. Best effort: a distro that regenerates it from
      * a package hook has nothing for this to do. */
     if (osr_have_cmd("gdk-pixbuf-query-loaders")) {
-        argv[0] = (char *)"sh";
-        argv[1] = (char *)"-c";
-        argv[2] = (char *)"gdk-pixbuf-query-loaders --update-cache";
-        argv[3] = NULL;
+        argv[0] = (char *)"gdk-pixbuf-query-loaders";
+        argv[1] = (char *)"--update-cache";
+        argv[2] = NULL;
         (void)osr_run_root_quiet(argv);
     }
     return ok;

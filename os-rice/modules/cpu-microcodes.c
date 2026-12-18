@@ -1,23 +1,17 @@
-/* modules/cpu-microcodes.c -- CPU microcode package for the detected vendor.
- * Uses OSR_CPU_VENDOR from lib/detect.c. Hardware-dependent: correct only on
+/* modules/cpu-microcodes.c -- CPU microcode package for the detected vendor
+ * (OSR_CPU_VENDOR, from lib/detect.c). Hardware-dependent: correct only on
  * the machine it runs on (§9).
  *
- * Two things the package alone does not do, both learned on a 2010 Westmere
- * laptop that was booting `microcode: Current revision: 0x00000002` and
- * `MDS: Vulnerable: Clear CPU buffers attempted, no microcode` with an intact
- * intel-ucode in the repos:
+ * Two things the package alone does not do:
  *
- *   - On Void the blob is nonfree and the repo is opt-in, so the install is a
- *     no-op until that repo is on. The package layer's osr_pkg_nonfree()
- *     turns it on, announced and declinable with OSR_NONFREE=0 - it is not a
- *     microcode decision, and unrar and the nonfree firmware rows want the
- *     same switch.
- *   - Microcode is loaded by the CPU before the root filesystem exists, so it
- *     only ever takes effect from the INITRAMFS. Installing the package writes
- *     /usr/lib/firmware and nothing else; without a rebuild the update lands on
- *     no boot at all. Late loading through /sys is not the fallback: current
- *     kernels ship it off, and where it is on it cannot fix errata already
- *     latched at boot.
+ *   - On Void the blob is nonfree and the repo is opt-in, so installing the
+ *     name only produces "package not found". osr_pkg_nonfree() enables the
+ *     repo, announced and declinable with OSR_NONFREE=0: Void keeps more
+ *     than microcode behind it, so the package layer owns that decision.
+ *   - Early microcode is read from the initramfs, before the root filesystem
+ *     exists. The package only writes /usr/lib/firmware, so without a rebuild
+ *     the update reaches no boot. Late loading through /sys is no fallback:
+ *     current kernels ship it off, and it cannot fix errata latched at boot.
  *
  * C89.
  */
@@ -34,11 +28,6 @@ int osrm_cpu_microcodes(void) {
     int ok;
 
     if (strcmp(vendor, "GenuineIntel") == 0) {
-        /* No repo, no package: installing the name would only produce a
-         * "package not found" whose real cause is two steps back. Enabling the
-         * repo is not this module's business either - Void keeps more than
-         * microcode behind it - so the package layer owns the decision and the
-         * OSR_NONFREE knob that declines it. */
         if (!osr_pkg_nonfree("Intel microcode")) return 1;
         ok = osr_pkg_install_step("Installing Intel microcode", intel);
     } else if (strcmp(vendor, "AuthenticAMD") == 0) {
@@ -48,7 +37,6 @@ int osrm_cpu_microcodes(void) {
         return 1;
     }
 
-    /* Only the rebuild puts the blob where the CPU reads it. */
     ok = osr_initramfs_regen() && ok;
     osr_info("microcode is loaded at boot - reboot for it to take effect");
     return ok;

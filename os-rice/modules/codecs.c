@@ -15,6 +15,39 @@
 #include <stddef.h>
 #include <string.h>
 
+/* add_vaapi_drivers -- append to hw (n entries so far, room for max) the
+ * VA-API/VDPAU drivers for each vendor in the OSR_GPU_VENDOR word list; a
+ * laptop with switchable graphics has two, and wants both. Words past the
+ * room are ignored. Returns 1 when any vendor was recognised. */
+static int add_vaapi_drivers(const char **hw, size_t *n, size_t max) {
+    const char *p = env_str("OSR_GPU_VENDOR", "");
+    Str word;
+    int seen = 0;
+
+    str_init(&word);
+    /* Room for two more names and the NULL. */
+    while (*p != '\0' && *n + 3 <= max) {
+        str_reset(&word);
+        while (is_space(*p)) p++;
+        while (*p != '\0' && !is_space(*p)) str_addc(&word, *p++);
+        if (strcmp(str_text(&word), "Intel") == 0) {
+            hw[(*n)++] = "intel-media-driver";
+            hw[(*n)++] = "libva-intel-driver";
+            seen = 1;
+        } else if (strcmp(str_text(&word), "AMD") == 0) {
+            hw[(*n)++] = "libva-mesa-driver";
+            hw[(*n)++] = "mesa-vdpau";
+            seen = 1;
+        } else if (strcmp(str_text(&word), "NVIDIA") == 0) {
+            hw[(*n)++] = "nvidia-vaapi-driver";
+            hw[(*n)++] = "libva-mesa-driver";
+            seen = 1;
+        }
+    }
+    str_free(&word);
+    return seen;
+}
+
 int osrm_codecs(void) {
     static const char *const gst[] = {
         "gstreamer",           "gst-plugins-base", "gst-plugins-good",
@@ -28,42 +61,12 @@ int osrm_codecs(void) {
     };
     const char *hw[16];
     size_t n = 0, i;
-    const char *vendors = env_str("OSR_GPU_VENDOR", "");
-    int seen = 0;
     int ok;
 
     ok = osr_pkg_install_step("Installing GStreamer + ffmpeg", gst);
 
     for (i = 0; common[i] != NULL; i++) hw[n++] = common[i];
-    /* OSR_GPU_VENDOR is a word list: a laptop with switchable graphics has two,
-     * and both drivers are wanted. */
-    {
-        Str word;
-        const char *p = vendors;
-        str_init(&word);
-        /* Room for two more names and the NULL; a longer list is ignored. */
-        while (*p != '\0' && n + 3 <= sizeof(hw) / sizeof(hw[0])) {
-            str_reset(&word);
-            while (is_space(*p)) p++;
-            while (*p != '\0' && !is_space(*p)) str_addc(&word, *p++);
-            if (word.len == 0) continue;
-            if (strcmp(str_text(&word), "Intel") == 0) {
-                hw[n++] = "intel-media-driver";
-                hw[n++] = "libva-intel-driver";
-                seen = 1;
-            } else if (strcmp(str_text(&word), "AMD") == 0) {
-                hw[n++] = "libva-mesa-driver";
-                hw[n++] = "mesa-vdpau";
-                seen = 1;
-            } else if (strcmp(str_text(&word), "NVIDIA") == 0) {
-                hw[n++] = "nvidia-vaapi-driver";
-                hw[n++] = "libva-mesa-driver";
-                seen = 1;
-            }
-        }
-        str_free(&word);
-    }
-    if (!seen) {
+    if (!add_vaapi_drivers(hw, &n, sizeof(hw) / sizeof(hw[0]))) {
         /* mesa covers everything else that has a VA-API/VDPAU path at all, and
          * costs nothing where the hardware has none. */
         hw[n++] = "libva-mesa-driver";

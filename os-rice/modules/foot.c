@@ -21,10 +21,6 @@
 #include <stddef.h>
 #include <unistd.h>
 
-static int nerd_font(void *ctx) {
-    return osr_install_nerd_font((const char *)ctx);
-}
-
 int osrm_foot(void) {
     static const char *const pkgs[] = { "foot", "unzip", "fontconfig", NULL };
     Str src, dst, pal;
@@ -32,9 +28,7 @@ int osrm_foot(void) {
     int ok;
 
     ok = osr_pkg_install_step("Installing foot terminal", pkgs);
-    ok = osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
-                  (void *)"JetBrainsMono")
-         && ok;
+    ok = osr_step_nerd_font() && ok;
 
     str_initv(&src, &dst, &pal, (Str *)NULL);
     str_addzz(&src, osr_mod_dotfiles(), "/foot/foot.ini", (const char *)NULL);
@@ -42,9 +36,9 @@ int osrm_foot(void) {
               (const char *)NULL);
     ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
 
-    /* The palette goes through install_foot_palette, not install_layer: foot
-     * renamed its colour sections between releases, and the adapter is what
-     * makes one theme file work on both. */
+    /* osr_install_foot_palette, not osr_install_layer: foot renamed its colour
+     * sections between releases, and the adapter makes one theme file work on
+     * both. */
     str_setz(&dst, osr_mod_home(), "/.config/foot/foot-colors.ini",
              (const char *)NULL);
     if (osr_theme_source(&pal, "foot", "foot-colors.ini", &is_temp)) {

@@ -24,8 +24,7 @@
  * wallpaper setter on $PATH at all -- so the "headless" branch is what runs
  * and nothing tries to repaint the desktop of whoever runs the suite.
  *
- * Replaces test/unit/wallpaper_c_parity.sh, wallpaper_choice.sh and
- * wallpaper_layer.sh. See test/harness.h.
+ * See test/harness.h.
  */
 #include "../harness.c"
 

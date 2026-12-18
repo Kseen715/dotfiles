@@ -1,8 +1,12 @@
-/* modules/zen-browser.c -- Zen Browser (AUR). POSIX, C89. Available module.
+/* modules/zen-browser.c -- Zen Browser: the AUR package on Arch, and on apt
+ * distros the upstream release tarball in /opt/zen (provide_zen_browser),
+ * which updates itself. Zen has no apt repo, and flatpak is not used.
  * Chrome colors: Zen is a Firefox fork, so it takes the same userChrome.css
  * the firefox module installs - one template, both browsers (§6b). Profiles
  * live under ~/.zen rather than ~/.mozilla/firefox; install_mozilla_layer
  * resolves either from profiles.ini.
+ *
+ * POSIX, C89.
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
@@ -18,7 +22,7 @@ int osrm_zen_browser(void) {
     int is_temp = 0;
     int ok;
 
-    ok = osr_pkg_install_step("Installing Zen Browser (AUR)", pkgs);
+    ok = osr_pkg_install_step("Installing Zen Browser", pkgs);
 
     str_init(&css);
     if (osr_theme_source(&css, "firefox", "userChrome.css", &is_temp)) {

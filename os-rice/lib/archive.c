@@ -1,21 +1,19 @@
 /* lib/archive.c -- see lib/archive.h.
  *
- * C89 + POSIX, and C89 + Win32 for the handful of questions the two systems
- * answer differently (how a directory is made, whether a symlink exists at
- * all, what a permission bit means).
+ * Two halves. The top one is the same on every tier: sniff the format from
+ * magic bytes, walk the container, and write each member through one guarded
+ * path. The bottom one is the ladder osr_extract runs, system tool first,
+ * vendored decoder second.
  *
- * Two halves. The top one is ours and is the same on every tier: sniff the
- * format from magic bytes, walk the container, and write each member out
- * through one guarded path. The bottom one is the ladder osr_extract runs --
- * system tool first, vendored decoder second -- and it is the only part that
- * knows a `tar` binary might exist.
+ * THE WRITE PATH IS A TRUST BOUNDARY. Member names come out of a downloaded
+ * file, so `../../etc/cron.d/x` is a name an archive may contain and this
+ * program must not honour. Every writer here goes through safe_dest (no
+ * absolute path, no `..` component, no drive letter), open_member (no
+ * symlink followed onto the member), make_symlink (no link pointing out) and
+ * apply_mode (no setuid or setgid bit).
  *
- * THE WRITE PATH IS A TRUST BOUNDARY. Member names come out of a file that
- * was downloaded, so `dest_dir/../../etc/cron.d/x` is a name an archive is
- * allowed to contain and this program is not allowed to honour. safe_dest()
- * below is where that is decided, once, for every format: no absolute path,
- * no `..` component, no drive letter, no symlink followed on the way, and no
- * setuid or setgid bit kept. Every writer in this file goes through it.
+ * C89 + POSIX, and C89 + Win32 where the systems differ (making a directory,
+ * symlinks, permission bits).
  */
 #ifndef _WIN32
 #ifndef _POSIX_C_SOURCE
@@ -71,15 +69,17 @@ enum {
 static const char *const fmt_names[] = { "",     "tar", "gzip", "bzip2", "xz",
                                          "zstd", "zip", "7z",   "rar",   "ar" };
 
-/* How many layers of "this decompresses to another archive" to follow. A
- * .tar.gz is two; nothing real is three, and a file that claims to be more
- * is a decompression bomb aimed at the recursion, not an archive. */
+/* MAX_DEPTH -- how many layers of "this decompresses to another archive" to
+ * follow. A .tar.gz is two; a file that claims more than four is a bomb aimed
+ * at the recursion, not an archive. */
 #define MAX_DEPTH 4
 
 /* ------------------------------------------------------------------
  * sniffing
  * --------------------------------------------------------------- */
 
+/* sniff_bytes -- the FMT_* the first n bytes of a file announce, FMT_UNKNOWN
+ * when none. */
 static int sniff_bytes(const unsigned char *b, size_t n) {
     if (n >= 6
         && memcmp(b,
@@ -98,10 +98,8 @@ static int sniff_bytes(const unsigned char *b, size_t n) {
     if (n >= 4 && memcmp(b, "BZh", 3) == 0 && b[3] >= '1' && b[3] <= '9')
         return FMT_BZIP2;
     if (n >= 2 && b[0] == 0x1f && b[1] == 0x8b) return FMT_GZIP;
-    /* tar has no magic at offset 0: the "ustar" is 257 bytes in, and the
-     * ancient v7 format has not even that. A 512-byte header whose checksum
-     * field agrees with the block is the only honest test, and it is the one
-     * `file` uses too. */
+    /* tar has no magic at offset 0: "ustar" is 257 bytes in. A v7 tar, which
+     * lacks even that, reads as unknown. */
     if (n >= 265
         && (memcmp(b + 257, "ustar\0", 6) == 0
             || memcmp(b + 257, "ustar  ", 7) == 0))
@@ -109,6 +107,8 @@ static int sniff_bytes(const unsigned char *b, size_t n) {
     return FMT_UNKNOWN;
 }
 
+/* sniff_file -- sniff_bytes over the first 512 bytes of path, FMT_UNKNOWN
+ * when it cannot be read. */
 static int sniff_file(const char *path) {
     unsigned char b[512];
     size_t n;
@@ -140,17 +140,14 @@ void osr_extract_init(OsrExtract *o) {
  * the write path -- the trust boundary
  * --------------------------------------------------------------- */
 
-/* safe_dest -- where a member named `name` is allowed to land, if anywhere.
- *
- * Returns 1 with an absolute-enough path in `out`, or 0 having explained
- * itself. Refused, in order: a name that vanishes under strip_components, a
- * drive letter or UNC prefix, a leading separator, any component that is
- * exactly "..", and anything that does not fit OSR_PATH_MAX. Both separators
- * are treated as separators no matter which system is running: a zip written
- * on Windows carries backslashes, and a `..\..\x` that only Windows would
- * split is still an escape when POSIX writes the file. */
+/* safe_dest -- where the member name may land: 1 with dest_dir/<name> in out,
+ * leading components stripped and "." ones dropped, else 0 (warned unless
+ * the name was merely stripped away or too long). Refused: a leading
+ * separator, a drive letter or UNC prefix, a ".." component. Both separators
+ * count on every system: a zip written on Windows carries backslashes. */
 static int safe_dest(const OsrExtract *o, const char *name, char *out,
                      unsigned long out_sz) {
+    /* Over 40 lines: each refusal is its own case. */
     char clean[OSR_PATH_MAX];
     const char *p = name;
     unsigned long w = 0;
@@ -188,12 +185,12 @@ static int safe_dest(const OsrExtract *o, const char *name, char *out,
         p = (*end == '\0') ? end : end + 1;
     }
     clean[w] = '\0';
-    /* Everything the member named was stripped away: not an error, just a
-     * member this extraction does not want. */
-    if (w == 0) return 0;
+    if (w == 0) return 0; /* stripped away: a member this run does not want */
     return osr_path_join(out, out_sz, o->dest_dir, clean);
 }
 
+/* make_parents -- create the directory path lives in. Returns 1 on success.
+ */
 static int make_parents(const char *path) {
     char dir[OSR_PATH_MAX];
     osr_dirname(path, dir, sizeof(dir));
@@ -201,12 +198,11 @@ static int make_parents(const char *path) {
     return osr_mkdir_parents(dir);
 }
 
-/* open_member -- the member's file, created without following a symlink that
- * is already sitting there. An archive that ships `a` as a symlink to
- * /etc/passwd and then ships `a` as a regular file is asking exactly that,
- * and O_NOFOLLOW is the kernel answering no. Where there is no O_NOFOLLOW
- * (Windows, and pre-2008 POSIX), unlinking first gets most of the way: the
- * open then creates its own file rather than opening through the link. */
+/* open_member -- the member's file opened for writing, its directory created,
+ * or NULL. Opened without following a symlink already sitting there: an
+ * archive that ships `a` as a link to /etc/passwd and then `a` as a file is
+ * refused by O_NOFOLLOW. Without O_NOFOLLOW (Windows, pre-2008 POSIX) the
+ * remove() first gets most of the way. */
 static FILE *open_member(const char *path) {
 #ifndef _WIN32
     int flags = O_WRONLY | O_CREAT | O_TRUNC;
@@ -215,6 +211,7 @@ static FILE *open_member(const char *path) {
 #ifdef O_NOFOLLOW
     flags |= O_NOFOLLOW;
 #endif
+    if (!make_parents(path)) return NULL;
     remove(path);
     fd = open(path, flags, 0600);
     if (fd < 0) {
@@ -226,6 +223,7 @@ static FILE *open_member(const char *path) {
     return f;
 #else
     FILE *f;
+    if (!make_parents(path)) return NULL;
     remove(path);
     f = fopen(path, "wb");
     if (f == NULL) osr_warnf("archive: cannot write %s", path);
@@ -233,13 +231,9 @@ static FILE *open_member(const char *path) {
 #endif
 }
 
-/* apply_mode -- the permission bits, setuid and setgid dropped.
- *
- * A tar can carry mode 04755, and honouring that on a file this program just
- * wrote as root is how an archive turns into a root shell. Nothing os-rice
- * installs needs a setuid bit; the ones that do (sudo, ping) come from the
- * package manager. Windows has no such bits and one writable flag, so the
- * whole question is POSIX-only. */
+/* apply_mode -- chmod path to mode's permission bits (none when mode <= 0),
+ * setuid and setgid dropped: a 04755 member written as root is a root shell,
+ * and nothing os-rice unpacks needs one. A no-op on Windows. */
 static void apply_mode(const char *path, long mode) {
 #ifndef _WIN32
     if (mode <= 0) return;
@@ -250,6 +244,8 @@ static void apply_mode(const char *path, long mode) {
 #endif
 }
 
+/* apply_mtime -- set path's access and modification times to mtime, unless
+ * it is not positive. */
 static void apply_mtime(const char *path, long mtime) {
     struct utimbuf t;
     if (mtime <= 0) return;
@@ -258,20 +254,18 @@ static void apply_mtime(const char *path, long mtime) {
     utime(path, &t);
 }
 
+/* make_dir_member -- a directory member: path created with its parents and
+ * given mode. Returns 0 when it cannot be created. */
 static int make_dir_member(const char *path, long mode) {
     if (!osr_mkdir_parents(path)) return 0;
     apply_mode(path, mode);
     return 1;
 }
 
-/* make_symlink -- a symlink member, when the system has such a thing.
- *
- * The target is checked as strictly as a member name: a link to an absolute
- * path or one climbing out with `..` is refused. It is not that the link
- * itself does damage -- it is that the next member can be written *through*
- * it, and refusing the link is cheaper than resolving every path component
- * of every later write. Windows has no symlink an unprivileged process may
- * create, so there the member is skipped and said so. */
+/* make_symlink -- a symlink member at path pointing to target. A target that
+ * is absolute or has a `..` component is refused (0, warned): a later member
+ * could be written through it. Windows has no symlink an unprivileged process
+ * may create, so there it is skipped with a warning and returns 1. */
 static int make_symlink(const char *target, const char *path) {
 #ifndef _WIN32
     const char *p;
@@ -302,6 +296,8 @@ static int make_symlink(const char *target, const char *path) {
 #endif
 }
 
+/* copy_stream -- copy exactly bytes from in to out. Returns 0 on a short read
+ * or a failed write. */
 static int copy_stream(FILE *in, FILE *out, int64_t bytes) {
     char buf[16384];
     while (bytes > 0) {
@@ -320,14 +316,11 @@ static int copy_stream(FILE *in, FILE *out, int64_t bytes) {
  * tar
  * --------------------------------------------------------------- */
 
-/* tar is 512-byte blocks, and a header is one of them. Three dialects have
- * to be read, because all three are in the wild among the downloads this
- * program fetches: plain ustar, GNU's 'L'/'K' long-name members (a member
- * whose *contents* are the next member's name), and pax 'x' extended headers
- * (a member whose contents are "len key=value\n" records, of which only
- * `path` and `linkpath` matter here). Everything else in a pax record --
- * ownership, ACLs, nanosecond times -- is either not ours to restore or not
- * worth restoring for a dotfiles install. */
+/* tar is 512-byte blocks, a header being one. Three dialects are in the wild
+ * among the downloads: plain ustar, GNU 'L'/'K' long-name members (whose
+ * contents are the next member's name or link), and pax 'x' headers ("len
+ * key=value\n" records, of which only `path` and `linkpath` matter here:
+ * ownership, ACLs and fine-grained times are not restored). */
 
 #define TAR_BLK 512
 
@@ -351,10 +344,11 @@ typedef struct {
     char pad[12];
 } TarHdr;
 
+/* tar_octal -- the number in a header field of n bytes: octal digits
+ * (spaces and NULs skipped), or GNU's base-256 when the high bit is set. */
 static int64_t tar_octal(const char *p, size_t n) {
     int64_t v = 0;
     size_t i;
-    /* GNU writes sizes over 8GB as base-256 with the high bit set. */
     if ((unsigned char)p[0] & 0x80) {
         v = (int64_t)((unsigned char)p[0] & 0x7f);
         for (i = 1; i < n; i++) v = (v << 8) | (unsigned char)p[i];
@@ -368,6 +362,8 @@ static int64_t tar_octal(const char *p, size_t n) {
     return v;
 }
 
+/* tar_checksum_ok -- does the header's checksum field match its bytes, the
+ * field itself counted as spaces. */
 static int tar_checksum_ok(const TarHdr *h) {
     const unsigned char *b = (const unsigned char *)h;
     long sum = 0;
@@ -376,9 +372,7 @@ static int tar_checksum_ok(const TarHdr *h) {
     return sum == (long)tar_octal(h->chksum, sizeof(h->chksum));
 }
 
-/* tar_skip -- read past exactly this many bytes. Reading rather than seeking,
- * because the same reader runs over a pipe-like stream in the compressed
- * cases. */
+/* tar_skip -- read past exactly bytes of f. Returns 0 on a short read. */
 static int tar_skip(FILE *f, int64_t bytes) {
     char buf[TAR_BLK];
     while (bytes > 0) {
@@ -389,13 +383,14 @@ static int tar_skip(FILE *f, int64_t bytes) {
     return 1;
 }
 
-/* A member's body occupies whole blocks: its size rounded up. */
+/* tar_padded -- size rounded up to whole blocks, what a body occupies. */
 static int64_t tar_padded(int64_t size) {
     return (size + TAR_BLK - 1) / TAR_BLK * TAR_BLK;
 }
 
-/* Read a member's body into a Str: how the GNU long-name and pax members
- * hand their payload to the header that follows them. */
+/* tar_body_str -- out set to a member body of size bytes (at most 1 MiB),
+ * its padding consumed: the payload of a long-name or pax member. Returns 0
+ * on a short read or an oversized body. */
 static int tar_body_str(FILE *f, int64_t size, Str *out) {
     int64_t left = size;
     char buf[TAR_BLK];
@@ -410,7 +405,9 @@ static int tar_body_str(FILE *f, int64_t size, Str *out) {
     return 1;
 }
 
-/* pax records are "<len> <key>=<value>\n", len counting itself. */
+/* pax_lookup -- out set to key's value in the n bytes of pax records
+ * ("<len> <key>=<value>\n", len counting itself); out is left alone when
+ * key is absent, the records are malformed, or the value does not fit. */
 static void pax_lookup(const char *rec, size_t n, const char *key, char *out,
                        unsigned long out_sz) {
     size_t i = 0;
@@ -499,13 +496,12 @@ static void tar_names(const TarHdr *h, Str *next_name, Str *next_link,
     str_reset(next_link);
 }
 
-/* tar_file -- a regular member's body into dest, then the block padding
- * after it skipped. 0 ends the walk. */
+/* tar_file -- a regular member's body into dest with its mode and mtime,
+ * then the block padding after it skipped. 0 ends the walk. */
 static int tar_file(FILE *f, const TarHdr *h, int64_t size, const char *name,
                     const char *dest) {
     FILE *out;
 
-    if (!make_parents(dest)) return 0;
     out = open_member(dest);
     if (out == NULL) return 0;
     if (!copy_stream(f, out, size)) {
@@ -542,6 +538,8 @@ static int tar_member(FILE *f, const TarHdr *h, int64_t size, const char *name,
     return tar_skip(f, tar_padded(size));
 }
 
+/* extract_tar -- every member of the tar stream f into o->dest_dir. Returns 0
+ * on a bad header or a failed write. */
 static int extract_tar(const OsrExtract *o, FILE *f) {
     TarHdr h;
     Str next_name, next_link, pax;
@@ -587,19 +585,17 @@ static int extract_tar(const OsrExtract *o, FILE *f) {
  * ar -- the container a .deb is
  * --------------------------------------------------------------- */
 
-/* Each member is a 60-byte header (name 16, mtime 12, uid 6, gid 6, mode 8,
- * size 10, then "`\n") followed by its bytes, padded to an even offset.
+/* extract_ar -- every member of the ar archive f into o->dest_dir. Each
+ * member is a 60-byte header (name 16, mtime 12, uid 6, gid 6, mode 8, size
+ * 10 in decimal, then "`\n") and its bytes, padded to an even offset.
  *
- * ponytail: only the plain short-name form is read. A .deb holds exactly
- * three members -- debian-binary, control.tar.*, data.tar.* -- and every one
- * of those names fits the 16 bytes. GNU's "//" long-name table and BSD's
- * "#1/<len>" form belong to .a files built by a toolchain, which is not
- * something this program ever unpacks; add them the day it does. */
+ * shortcut: only the short-name form, which every .deb member
+ * (debian-binary, control.tar.*, data.tar.*) fits; add GNU's "//" table and
+ * BSD's "#1/<len>" the day a toolchain .a has to be unpacked. */
 static int extract_ar(const OsrExtract *o, FILE *f) {
     char hdr[60];
     char name[17];
     char dest[OSR_PATH_MAX];
-    int ok = 1;
 
     if (fseek(f, 8, SEEK_SET) != 0) return 0;
     while (fread(hdr, 1, sizeof(hdr), f) == sizeof(hdr)) {
@@ -615,7 +611,6 @@ static int extract_ar(const OsrExtract *o, FILE *f) {
         name[16] = '\0';
         for (i = 15; i >= 0 && (name[i] == ' ' || name[i] == '/'); i--)
             name[i] = '\0';
-        /* the size field is decimal, not octal */
         size = 0;
         for (i = 48; i < 58 && hdr[i] >= '0' && hdr[i] <= '9'; i++)
             size = size * 10 + (hdr[i] - '0');
@@ -624,7 +619,6 @@ static int extract_ar(const OsrExtract *o, FILE *f) {
             if (fseek(f, (long)(size + (size & 1)), SEEK_CUR) != 0) return 0;
             continue;
         }
-        if (!make_parents(dest)) return 0;
         out = open_member(dest);
         if (out == NULL) return 0;
         if (!copy_stream(f, out, size)) {
@@ -635,7 +629,7 @@ static int extract_ar(const OsrExtract *o, FILE *f) {
         fclose(out);
         if ((size & 1) != 0 && fseek(f, 1, SEEK_CUR) != 0) return 0;
     }
-    return ok;
+    return 1;
 }
 
 #ifdef OSR_HAVE_ARCHIVE
@@ -644,17 +638,17 @@ static int extract_ar(const OsrExtract *o, FILE *f) {
  * the single-stream decompressors
  * --------------------------------------------------------------- */
 
-/* Each of these turns one compressed file into one plain file. That is all a
- * .tar.gz needs: the tar reader above then walks the result. Streaming the
- * two together would save a temporary file and cost a coroutine or a thread
- * in a program that has neither; the temporary lives in osr_tmpdir() and is
- * removed on the way out.
- *
- * ponytail: buffers are 64 KiB in, 256 KiB out. Bigger buys nothing here --
- * the download that produced the file took a thousand times longer. */
+/* Each decoder turns one compressed file into one plain file, which the tar
+ * reader then walks: streaming the two together would need a coroutine or a
+ * thread. Each returns 1 when the stream decoded to its end and every byte
+ * was written. Buffers: 64 KiB in, 256 KiB out; the download that produced
+ * the file took far longer than any buffer size saves. */
 #define DEC_IN  65536
 #define DEC_OUT 262144
 
+/* gzip_skip_header -- read past a gzip member header (extra field, name,
+ * comment and header CRC included). Returns 0 when it is not deflate gzip or
+ * is cut short. */
 static int gzip_skip_header(FILE *in) {
     int flg, c, i;
     unsigned xlen;
@@ -683,12 +677,11 @@ static int gzip_skip_header(FILE *in) {
     return 1;
 }
 
-/* Raw deflate through tinfl, miniz's streaming decompressor: the vendored
- * miniz is built with MINIZ_NO_ZLIB_APIS, so there is no mz_inflate here and
- * this is upstream's own low-level interface. It decodes into a 32 KiB
- * wrapping window, which is the deflate dictionary itself -- output is
- * flushed out of that window as it goes, so the file size never matters. */
+/* decode_gzip -- one gzip member from in to out, through tinfl: the vendored
+ * miniz has no zlib API (MINIZ_NO_ZLIB_APIS). tinfl decodes into a 32 KiB
+ * wrapping window, the deflate dictionary itself, flushed as it goes. */
 static int decode_gzip(FILE *in, FILE *out) {
+    /* Over 40 lines: decoder setup, the decode loop and teardown. */
     tinfl_decompressor *inf;
     unsigned char *ibuf, *dict;
     const unsigned char *next_in;
@@ -739,7 +732,9 @@ static int decode_gzip(FILE *in, FILE *out) {
     return ok && done;
 }
 
+/* decode_bzip2 -- one bzip2 stream from in to out. */
 static int decode_bzip2(FILE *in, FILE *out) {
+    /* Over 40 lines: decoder setup, the decode loop and teardown. */
     bz_stream s;
     char *ibuf, *obuf;
     int ok = 1, done = 0;
@@ -781,9 +776,9 @@ static int decode_bzip2(FILE *in, FILE *out) {
     return ok && done;
 }
 
-/* The LZMA SDK builds its CRC tables at run time and every xz and 7z entry
- * point assumes someone did it -- an xz stream header fails its own check
- * with SZ_ERROR_NO_ARCHIVE otherwise, which reads like a corrupt file. */
+/* crc_tables_once -- build the LZMA SDK's CRC tables, once. Every xz and 7z
+ * entry point assumes it was done; otherwise an xz header fails its own
+ * check with SZ_ERROR_NO_ARCHIVE, which reads like a corrupt file. */
 static void crc_tables_once(void) {
     static int done = 0;
     if (!done) {
@@ -793,7 +788,9 @@ static void crc_tables_once(void) {
     }
 }
 
+/* decode_xz -- one xz stream from in to out. */
 static int decode_xz(FILE *in, FILE *out) {
+    /* Over 40 lines: decoder setup, the decode loop and teardown. */
     CXzUnpacker u;
     Byte *ibuf, *obuf;
     size_t have = 0, used = 0;
@@ -840,7 +837,9 @@ static int decode_xz(FILE *in, FILE *out) {
     return ok;
 }
 
+/* decode_zstd -- one zstd frame from in to out. */
 static int decode_zstd(FILE *in, FILE *out) {
+    /* Over 40 lines: decoder setup, the decode loop and teardown. */
     ZSTD_DStream *d = ZSTD_createDStream();
     char *ibuf, *obuf;
     ZSTD_inBuffer zin;
@@ -888,12 +887,18 @@ static int decode_zstd(FILE *in, FILE *out) {
  * zip, through miniz
  * --------------------------------------------------------------- */
 
+/* zip_sink -- miniz's write callback: n bytes of buf to the FILE in ctx.
+ * Returns n, or 0 on a failed write. */
 static size_t zip_sink(void *ctx, mz_uint64 ofs, const void *buf, size_t n) {
     (void)ofs;
     return fwrite(buf, 1, n, (FILE *)ctx) == n ? n : 0;
 }
 
+/* extract_zip -- every member of the zip at path into o->dest_dir, Unix
+ * modes and symlinks kept. Returns 0 when it cannot be read or a member
+ * cannot be written. */
 static int extract_zip(const OsrExtract *o, const char *path) {
+    /* Over 40 lines: a zip member is a directory, a symlink or a file. */
     mz_zip_archive z;
     mz_uint i, n;
     int ok = 1;
@@ -920,14 +925,11 @@ static int extract_zip(const OsrExtract *o, const char *path) {
             continue;
         }
         /* A zip written on Unix keeps the mode in the top 16 bits of the
-         * external attributes; one written on Windows has nothing there, and
-         * 0644 is the honest answer. The executable bit matters: half the
-         * things this program unpacks from a zip are programs. */
+         * external attributes; one written on Windows has none, so 0644. */
         mode = (long)((st.m_external_attr >> 16) & 0777);
         if (mode == 0) mode = 0644;
-        /* A symlink in a zip is a member whose body is the target text and
-         * whose file-type bits say S_IFLNK. Writing it as a regular file
-         * full of a path is worse than useless. */
+        /* A symlink is a member whose body is the target and whose file-type
+         * bits say S_IFLNK. */
         if (((st.m_external_attr >> 16) & 0xf000) == 0xa000
             && st.m_uncomp_size > 0 && st.m_uncomp_size < OSR_PATH_MAX) {
             char target[OSR_PATH_MAX];
@@ -937,10 +939,6 @@ static int extract_zip(const OsrExtract *o, const char *path) {
                 make_symlink(target, dest);
                 continue;
             }
-        }
-        if (!make_parents(dest)) {
-            ok = 0;
-            break;
         }
         out = open_member(dest);
         if (out == NULL) {
@@ -952,10 +950,7 @@ static int extract_zip(const OsrExtract *o, const char *path) {
             ok = 0;
         }
         fclose(out);
-        /* ponytail: no mtime. The vendored miniz is built with
-         * MINIZ_NO_TIME (thirdparty/miniz.h's PROLOGUE), so the stat struct
-         * carries no timestamp to restore; nothing this program unpacks from
-         * a zip cares what date the file claims. */
+        /* No mtime: miniz is built with MINIZ_NO_TIME, so there is none. */
         if (ok) apply_mode(dest, mode);
     }
     mz_zip_reader_end(&z);
@@ -966,9 +961,9 @@ static int extract_zip(const OsrExtract *o, const char *path) {
  * 7z, through the LZMA SDK
  * --------------------------------------------------------------- */
 
-/* 7z keeps names as UTF-16; everything this program touches wants UTF-8.
- * Surrogate pairs are folded back into one code point so a name outside the
- * BMP survives -- an emoji in a filename is rare but not invalid. */
+/* utf16_to_utf8 -- the n UTF-16 units of src (stopping at a 0) into out as
+ * NUL-terminated UTF-8, surrogate pairs joined; a character that would not
+ * fit in out_sz ends the conversion. 7z keeps names as UTF-16. */
 static void utf16_to_utf8(const UInt16 *src, size_t n, char *out,
                           size_t out_sz) {
     size_t i, w = 0;
@@ -1002,7 +997,12 @@ static void utf16_to_utf8(const UInt16 *src, size_t n, char *out,
     out[w] = '\0';
 }
 
+/* extract_7z -- every member of the 7z at path into o->dest_dir, Unix modes
+ * and symlinks kept. Returns 0 when it cannot be read or a member cannot be
+ * unpacked or written. */
 static int extract_7z(const OsrExtract *o, const char *path) {
+    /* Over 40 lines: opening the SDK's stream stack, then a member is a
+     * directory, a symlink or a file. */
     CFileInStream fs;
     CLookToRead2 look;
     CSzArEx db;
@@ -1065,8 +1065,8 @@ static int extract_7z(const OsrExtract *o, const char *path) {
             ok = 0;
             break;
         }
-        /* As in the zip walker: a symlink is a member whose body is the
-         * target text, marked by the Unix file-type bits in Attribs. */
+        /* As in a zip: the body is the target, marked by the Unix file-type
+         * bits in Attribs. */
         if (SzBitWithVals_Check(&db.Attribs, i) && (db.Attribs.Vals[i] & 0x8000)
             && ((db.Attribs.Vals[i] >> 16) & 0xf000) == 0xa000 && processed > 0
             && processed < OSR_PATH_MAX) {
@@ -1075,10 +1075,6 @@ static int extract_7z(const OsrExtract *o, const char *path) {
             target[processed] = '\0';
             make_symlink(target, dest);
             continue;
-        }
-        if (!make_parents(dest)) {
-            ok = 0;
-            break;
         }
         out = open_member(dest);
         if (out == NULL) {
@@ -1089,8 +1085,8 @@ static int extract_7z(const OsrExtract *o, const char *path) {
             && fwrite(outBuf + offset, 1, processed, out) != processed)
             ok = 0;
         fclose(out);
-        /* 7z carries Windows attributes; the Unix mode, when the archive was
-         * written on one, is in the high 16 bits of the same field. */
+        /* Bit 0x8000 says the high 16 bits of the Windows attributes hold a
+         * Unix mode. */
         if (ok && SzBitWithVals_Check(&db.Attribs, i)) {
             UInt32 attr = db.Attribs.Vals[i];
             if (attr & 0x8000) apply_mode(dest, (long)((attr >> 16) & 0777));
@@ -1109,7 +1105,11 @@ static int extract_7z(const OsrExtract *o, const char *path) {
  * RAR, through lib/rar_shim.c
  * --------------------------------------------------------------- */
 
+/* extract_rar -- every unencrypted member of the RAR at path into
+ * o->dest_dir; an encrypted one is warned about and skipped. Returns 0 when
+ * it cannot be read or a member cannot be written. */
 static int extract_rar(const OsrExtract *o, const char *path) {
+    /* Over 40 lines: a RAR member is a directory, a symlink or a file. */
     OsrRar *r = osr_rar_open(path);
     OsrRarEntry e;
     int rc, ok = 1;
@@ -1139,17 +1139,12 @@ static int extract_rar(const OsrExtract *o, const char *path) {
             continue;
         }
         if (e.kind != OSR_RAR_FILE) continue;
-        if (!make_parents(dest)) {
-            ok = 0;
-            break;
-        }
         out = open_member(dest);
         if (out == NULL) {
             ok = 0;
             break;
         }
-        /* RAR stores sparse members as blocks with gaps, so a block says
-         * where it belongs rather than simply following the last one. */
+        /* A sparse member's blocks have gaps: each says where it belongs. */
         while ((rc = osr_rar_read(r, &buf, &len, &off)) > 0) {
             if (fseek(out, (long)off, SEEK_SET) != 0
                 || fwrite(buf, 1, len, out) != len) {
@@ -1162,7 +1157,7 @@ static int extract_rar(const OsrExtract *o, const char *path) {
             ok = 0;
         }
         fclose(out);
-        if (ok) { apply_mode(dest, e.mode); }
+        if (ok) apply_mode(dest, e.mode);
     }
     if (rc < 0) {
         osr_warnf("archive: %s: %s", path, osr_rar_error(r));
@@ -1180,32 +1175,41 @@ static int extract_rar(const OsrExtract *o, const char *path) {
 
 static int extract_vendored(const OsrExtract *o, int fmt, int depth);
 
+/* extract_stream -- a tar or ar archive (fmt) at o->archive, through the
+ * plain-C readers. */
+static int extract_stream(const OsrExtract *o, int fmt) {
+    FILE *f;
+    int ok;
+
+    f = fopen(o->archive, "rb");
+    if (f == NULL) {
+        osr_warnf("archive: cannot open %s", o->archive);
+        return 0;
+    }
+    ok = (fmt == FMT_TAR) ? extract_tar(o, f) : extract_ar(o, f);
+    fclose(f);
+    return ok;
+}
+
 #ifdef OSR_HAVE_ARCHIVE
 
-/* tmp_name -- a scratch path under osr_tmpdir(), tagged with the pid so two
- * runs cannot collide. */
+/* tmp_name -- out set to a scratch path under osr_tmpdir(), tagged with the
+ * pid and depth so two runs and two layers cannot collide. */
 static int tmp_name(char *out, unsigned long out_sz, int depth) {
     char base[64];
     sprintf(base, "osr-ax-%ld-%d", osr_pid(), depth);
     return osr_path_join(out, out_sz, osr_tmpdir(), base);
 }
 
-/* A compressed stream holds one file. Decode it to a scratch file, then look
- * at what came out: a .tar.gz is a tar, and a bare .gz is the file itself,
- * which lands in dest_dir under the name minus its suffix. */
-static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
-    char tmp[OSR_PATH_MAX];
+/* decode_to -- decompress the fmt stream at archive into the file tmp.
+ * Returns 0, warned, when it cannot. */
+static int decode_to(const char *archive, int fmt, const char *tmp) {
     FILE *in, *out;
-    int inner, ok;
+    int ok;
 
-    if (depth >= MAX_DEPTH) {
-        osr_warnf("archive: %s is nested too deeply", o->archive);
-        return 0;
-    }
-    if (!tmp_name(tmp, sizeof(tmp), depth)) return 0;
-    in = fopen(o->archive, "rb");
+    in = fopen(archive, "rb");
     if (in == NULL) {
-        osr_warnf("archive: cannot open %s", o->archive);
+        osr_warnf("archive: cannot open %s", archive);
         return 0;
     }
     out = fopen(tmp, "wb");
@@ -1223,56 +1227,72 @@ static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
     }
     fclose(in);
     if (fclose(out) != 0) ok = 0;
-    if (!ok) {
-        osr_warnf("archive: cannot decompress %s", o->archive);
-        remove(tmp);
+    if (!ok) osr_warnf("archive: cannot decompress %s", archive);
+    return ok;
+}
+
+/* extract_plain -- the decompressed file tmp as a member named after
+ * o->archive minus its last suffix (`foo.txt.gz` gives `foo.txt`, as gunzip
+ * does). Returns 0 when it cannot be written. */
+static int extract_plain(const OsrExtract *o, const char *tmp) {
+    char name[OSR_PATH_MAX];
+    char dest[OSR_PATH_MAX];
+    char buf[16384];
+    char *dot;
+    size_t n;
+    FILE *in, *out;
+    int ok = 1;
+
+    if (!osr_copy_bounded(name, sizeof(name), osr_basename(o->archive)))
+        return 0;
+    dot = strrchr(name, '.');
+    if (dot != NULL && dot != name) *dot = '\0';
+    if (!safe_dest(o, name, dest, sizeof(dest))) return 0;
+
+    in = fopen(tmp, "rb");
+    if (in == NULL) return 0;
+    out = open_member(dest);
+    if (out == NULL) {
+        fclose(in);
         return 0;
     }
+    while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+        ok = fwrite(buf, 1, n, out) == n;
+    fclose(out);
+    fclose(in);
+    return ok;
+}
 
-    inner = sniff_file(tmp);
-    if (inner != FMT_UNKNOWN) {
-        OsrExtract inner_o = *o;
-        inner_o.archive = tmp;
-        ok = extract_vendored(&inner_o, inner, depth + 1);
-    } else {
-        /* Not a container: the decompressed file itself is the payload, and
-         * it is named after the archive with the compression suffix removed
-         * -- `foo.txt.gz` gives `foo.txt`, which is what gunzip does. */
-        char name[OSR_PATH_MAX];
-        char dest[OSR_PATH_MAX];
-        char *dot;
-        if (!osr_copy_bounded(name, sizeof(name), osr_basename(o->archive)))
-            return 0;
-        dot = strrchr(name, '.');
-        if (dot != NULL && dot != name) *dot = '\0';
-        if (!safe_dest(o, name, dest, sizeof(dest)) || !make_parents(dest)) {
-            remove(tmp);
-            return 0;
+/* extract_compressed -- a compressed stream holds one file: decode it to a
+ * scratch file, then extract that as the archive it is (a .tar.gz is a tar)
+ * or, when it is none, as the payload itself. depth counts the layers. */
+static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
+    char tmp[OSR_PATH_MAX];
+    int inner, ok;
+
+    if (depth >= MAX_DEPTH) {
+        osr_warnf("archive: %s is nested too deeply", o->archive);
+        return 0;
+    }
+    if (!tmp_name(tmp, sizeof(tmp), depth)) return 0;
+    ok = decode_to(o->archive, fmt, tmp);
+    if (ok) {
+        inner = sniff_file(tmp);
+        if (inner != FMT_UNKNOWN) {
+            OsrExtract inner_o = *o;
+            inner_o.archive = tmp;
+            ok = extract_vendored(&inner_o, inner, depth + 1);
+        } else {
+            ok = extract_plain(o, tmp);
         }
-        in = fopen(tmp, "rb");
-        out = in != NULL ? open_member(dest) : NULL;
-        ok = 0;
-        if (out != NULL) {
-            char buf[16384];
-            size_t n;
-            ok = 1;
-            while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
-                if (fwrite(buf, 1, n, out) != n) {
-                    ok = 0;
-                    break;
-                }
-            fclose(out);
-        }
-        if (in != NULL) fclose(in);
     }
     remove(tmp);
     return ok;
 }
 
+/* extract_vendored -- o->archive, already sniffed as fmt, through the
+ * vendored readers. depth counts the compression layers unwrapped so far. */
 static int extract_vendored(const OsrExtract *o, int fmt, int depth) {
-    FILE *f;
-    int ok;
-
     switch (fmt) {
     case FMT_ZIP: return extract_zip(o, o->archive);
     case FMT_7Z: return extract_7z(o, o->archive);
@@ -1282,57 +1302,43 @@ static int extract_vendored(const OsrExtract *o, int fmt, int depth) {
     case FMT_XZ:
     case FMT_ZSTD: return extract_compressed(o, fmt, depth);
     case FMT_TAR:
-    case FMT_AR: break;
+    case FMT_AR: return extract_stream(o, fmt);
     default:
         osr_warnf("archive: %s is in no format this program reads", o->archive);
         return 0;
     }
-
-    f = fopen(o->archive, "rb");
-    if (f == NULL) {
-        osr_warnf("archive: cannot open %s", o->archive);
-        return 0;
-    }
-    ok = (fmt == FMT_TAR) ? extract_tar(o, f) : extract_ar(o, f);
-    fclose(f);
-    return ok;
 }
 
 #else /* !OSR_HAVE_ARCHIVE */
 
-/* NOB_ARCHIVE=0 builds this half: the sniffer, the tar and ar readers and the
- * write path are all plain C and stay, but nothing that needs a vendored
- * decoder is compiled, exactly as lib/tls.c drops to the system TLS. A dev
- * build gets its seconds back; a shipped build never takes this branch. */
+/* extract_vendored -- the NOB_ARCHIVE=0 build: tar and ar only, the readers
+ * that need no vendored decoder (as lib/tls.c drops to the system TLS). A
+ * shipped build never takes this branch. */
 static int extract_vendored(const OsrExtract *o, int fmt, int depth) {
-    FILE *f;
-    int ok;
     (void)depth;
-
     if (fmt != FMT_TAR && fmt != FMT_AR) {
         osr_warnf(
             "archive: no built-in extractor for %s (built with NOB_ARCHIVE=0)",
             o->archive);
         return 0;
     }
-    f = fopen(o->archive, "rb");
-    if (f == NULL) {
-        osr_warnf("archive: cannot open %s", o->archive);
-        return 0;
-    }
-    ok = (fmt == FMT_TAR) ? extract_tar(o, f) : extract_ar(o, f);
-    fclose(f);
-    return ok;
+    return extract_stream(o, fmt);
 }
 
 #endif /* OSR_HAVE_ARCHIVE */
 
-/* system_tool -- the system's own extractor, preferred whenever it is there.
- *
- * `tar` reads every compression layer itself, so it is tried for the
- * compressed formats too; a tar that cannot (the ancient ones cannot do xz)
- * simply fails and the vendored path picks it up. */
+/* tar_tool -- "tar", else "bsdtar", else NULL when neither is on PATH. */
+static const char *tar_tool(void) {
+    if (osr_have_cmd("tar")) return "tar";
+    return osr_have_cmd("bsdtar") ? "bsdtar" : NULL;
+}
+
+/* system_tool -- extract with the system's own tool when there is one for
+ * fmt: tar for tar and every compression it reads itself, unzip for zip (but
+ * not with strip_components, which it lacks). Returns 1 when the tool ran
+ * and succeeded; 0 leaves the vendored path to try. */
 static int system_tool(const OsrExtract *o, int fmt) {
+    /* Over 40 lines: picking the tool, then each tool's argv. */
     char *argv[10];
     char strip[32];
     int n = 0;
@@ -1344,31 +1350,21 @@ static int system_tool(const OsrExtract *o, int fmt) {
     case FMT_GZIP:
     case FMT_BZIP2:
     case FMT_XZ:
-    case FMT_ZSTD:
-        tool = osr_have_cmd("tar") ? "tar"
-                                   : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
-        break;
+    case FMT_ZSTD: tool = tar_tool(); break;
     case FMT_ZIP: tool = osr_have_cmd("unzip") ? "unzip" : NULL; break;
     case FMT_UNKNOWN:
-        /* Nothing matched the magic bytes, which does not mean nothing can
-         * read it: .Z, .lz and .lzo are all formats tar knows and this file
-         * does not sniff. Hand it to the system tool named by the extension
-         * and let it report its own failure. */
+        /* No magic matched, yet tar reads .Z, .lz and .lzo: hand it to the
+         * tool the extension names and let that report its own failure. */
         dot = strrchr(o->archive, '.');
         if (dot != NULL && strcmp(dot, ".zip") == 0)
             tool = osr_have_cmd("unzip") ? "unzip" : NULL;
         else
-            tool = osr_have_cmd("tar")
-                       ? "tar"
-                       : (osr_have_cmd("bsdtar") ? "bsdtar" : NULL);
+            tool = tar_tool();
         break;
-    default:
-        /* 7z, RAR and ar: no system tool is assumed for these, so the
-         * vendored readers are the only path. */
-        tool = NULL;
-        break;
+    default: tool = NULL; break; /* 7z, RAR and ar: vendored only */
     }
     if (tool == NULL) return 0;
+    if (strcmp(tool, "unzip") == 0 && o->strip_components > 0) return 0;
 
     argv[n++] = (char *)tool;
     if (strcmp(tool, "unzip") == 0) {
@@ -1389,37 +1385,9 @@ static int system_tool(const OsrExtract *o, int fmt) {
     }
     argv[n] = NULL;
 
-    /* unzip has no --strip-components; letting it run and then finding the
-     * files one level too deep is worse than not running it. */
-    if (strcmp(tool, "unzip") == 0 && o->strip_components > 0) return 0;
-
     if (o->as_user)
         return (o->quiet ? osr_run_user_quiet(argv) : osr_run_user(argv)) == 0;
     return (o->as_root ? osr_run_root(argv) : osr_run(argv)) == 0;
-}
-
-/* give_to_user -- hand what the vendored path just wrote to OSR_USER. The
- * in-process writers run with whatever privilege the process has, and a rice
- * started under sudo is root, so without this a font unpacked into
- * ~/.local/share/fonts would be root-owned (SS8). Same shape as lib/git.c's
- * repair of a previous sudo run. */
-static void give_to_user(const char *dir) {
-#ifndef _WIN32
-    char *argv[5];
-    Str owner;
-
-    str_init(&owner);
-    str_addzz(&owner, osr_mod_user(), ":", osr_mod_user(), (const char *)NULL);
-    argv[0] = (char *)"chown";
-    argv[1] = (char *)"-R";
-    argv[2] = (char *)str_text(&owner);
-    argv[3] = (char *)dir;
-    argv[4] = NULL;
-    (void)osr_run_root_quiet(argv);
-    str_free(&owner);
-#else
-    (void)dir;
-#endif
 }
 
 int osr_extract(const OsrExtract *o) {
@@ -1427,9 +1395,8 @@ int osr_extract(const OsrExtract *o) {
 
     if (o == NULL || o->archive == NULL || o->dest_dir == NULL) return 0;
     if (!dir_exists(o->dest_dir)) {
-        /* A root destination (/usr/local/<tree>) cannot be created by this
-         * process when the rice runs unescalated, so an as_root extraction
-         * makes it the way everything else in the tree does. */
+        /* A root destination (/usr/local/<tree>) needs root to create when
+         * the rice runs unescalated. */
         if (o->as_root) {
             char *mk[4];
             mk[0] = (char *)"mkdir";
@@ -1453,6 +1420,6 @@ int osr_extract(const OsrExtract *o) {
         osr_warnf("archive: unpacking %s without root -- no system tool for it",
                   o->archive);
     if (!extract_vendored(o, fmt, 0)) return 0;
-    if (o->as_user) give_to_user(o->dest_dir);
+    if (o->as_user) (void)osr_chown_r(NULL, o->dest_dir);
     return 1;
 }

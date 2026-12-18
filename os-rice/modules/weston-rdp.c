@@ -1,40 +1,27 @@
 /* modules/weston-rdp.c -- a Wayland desktop reachable over RDP on a box with no
- * screen: weston driving its rdp-backend, with the session (Plasma, when
- * modules/plasma.c put one there) autolaunched inside it.
+ * screen: weston driving its rdp-backend, with the Plasma session (when
+ * modules/plasma.c put one there) as its one fullscreen client.
  *
- * WHY WESTON AND NOT THE SESSION'S OWN COMPOSITOR. RDP has to come from the
- * compositor -- it is the only thing holding the pixels -- and kwin has no RDP
- * backend before Plasma 6's krdp. weston does: rdp-backend.so is a real output,
- * so `weston --backend=rdp-backend.so` IS the remote desktop server, no X
- * server and no screen scraper in the middle. The session then runs as an
- * ordinary nested Wayland client of it, which is what the kiosk shell is for:
- * one client, fullscreen, no weston chrome around it.
+ * Weston, not the session's own compositor: RDP has to come from whatever
+ * holds the pixels, and kwin has no RDP backend before Plasma 6's krdp. With
+ * rdp-backend.so weston IS the remote desktop server, and the session is an
+ * ordinary nested Wayland client under the kiosk shell.
  *
- * THE SESSION STARTS WHEN THE FIRST CLIENT CONNECTS, and that is not a policy
- * choice. weston's rdp backend has no input devices of its own: it creates the
- * wl_seat out of the connecting client's keyboard and mouse, so until somebody
- * connects there is no seat on that compositor at all -- and kwin does not
- * check, it dereferences the seat it did not get and segfaults in
- * KWayland::Client::Seat::hasKeyboard(). Autolaunching the session directly is
- * therefore a crash loop that ends with weston giving up. session.sh below is
- * the fix: it waits for a seat, then execs the session. A client disconnecting
- * takes the seat away again, which ends the session and (Restart=always) puts
- * the box back to waiting for the next connection.
+ * The session starts when the first client connects. The rdp backend builds
+ * its wl_seat from the connecting client's keyboard and mouse, and kwin
+ * segfaults on the seat it did not get (KWayland::Client::Seat::hasKeyboard),
+ * so an autolaunched session is a crash loop. session.sh waits for a seat,
+ * then execs the session; a disconnect ends it, and Restart=always puts the
+ * box back to waiting.
  *
- * IT LISTENS ON LOCALHOST. The rdp backend authenticates nobody by default:
- * whoever completes the handshake gets the desktop. So the listener is bound to
- * 127.0.0.1 and the way in is an SSH tunnel --
+ * It listens on 127.0.0.1: the rdp backend authenticates nobody, so the way in
+ * is an SSH tunnel (`ssh -L 3389:127.0.0.1:3389 <host>`), which is also the
+ * encryption that matters, the TLS being a self-signed certificate made here.
+ * RDP_ADDRESS in the seeded /etc/weston-rdp/weston-rdp.conf widens it, and
+ * should come with something that checks a password.
  *
- *     ssh -L 3389:127.0.0.1:3389 <host>    then point the client at localhost
- *
- * -- which is also the encryption that matters, the TLS below being a
- * self-signed certificate this module generates. Widening it is one word in
- * /etc/weston-rdp/weston-rdp.conf (RDP_ADDRESS), an EnvironmentFile the unit
- * reads and this module seeds once, and it should be paired with something that
- * actually checks a password.
- *
- * The unit is systemd-only. It needs no logind session: RuntimeDirectory= makes
- * /run/weston-rdp for it, which is all XDG_RUNTIME_DIR has to be for a
+ * The units are systemd-only and need no logind session: RuntimeDirectory=
+ * makes /run/weston-rdp, which is all XDG_RUNTIME_DIR has to be for a
  * compositor that owns no seat.
  *
  * C89.
@@ -70,7 +57,7 @@ static const char *const ENV_FILE =
  * `wayland-info` is the ask: it lists the compositor's globals, and wl_seat
  * appearing in them IS "a client has connected". Split into chunks because
  * C90 only promises 509 bytes per string literal and this script is three
- * times that; osrm_weston_rdp joins them. */
+ * times that; seed_session joins them. */
 static const char *const SESSION_SH[] = {
     "#!/bin/sh\n"
     "# Written by os-rice (modules/weston-rdp.c) if it was not here.\n"
@@ -115,51 +102,40 @@ static const char *const SESSION_SH[] = {
     "exec plasma_session\n"
 };
 
-/* seed_ini -- weston.ini for the RDP compositor. Deliberately NO [autolaunch]:
- * letting weston spawn and watch the session looks tidy and takes the whole
- * compositor down with a SIGSEGV once Plasma is up under it. The session is a
- * unit of its own (RDP_SUNIT) that connects to weston like any other client.
- */
+/* seed_ini -- seed weston.ini for the RDP compositor, warning when there is
+ * no Plasma session to show. Deliberately NO [autolaunch]: weston spawning
+ * and watching the session takes the whole compositor down with a SIGSEGV
+ * once Plasma is up under it, so the session is a unit of its own
+ * (RDP_SUNIT) that connects to weston like any other client. */
 static int seed_ini(void) {
-    Str ini;
-    int ok;
-
-    str_init(&ini);
-    str_addz(&ini,
-             "# Written by os-rice (modules/weston-rdp.c) if it was not here.\n"
-             "# Ports and geometry live in " RDP_ENV
-             ", not here: weston takes\n"
-             "# those on the command line only.\n"
-             "[core]\n"
-             "backend=rdp-backend.so\n"
-             "shell=kiosk-shell.so\n"
-             "idle-time=0\n"
-             "require-input=false\n"
-             "\n"
-             "[rdp]\n"
-             "tls-cert=" RDP_CRT "\n"
-             "tls-key=" RDP_KEY "\n"
-             "\n");
     if (!file_exists("/usr/bin/plasma_session"))
         osr_warn("no plasma_session here - weston will come up empty; "
                  "run `osr module run plasma`, then rerun this module");
-    ok = osr_seed_file_root(RDP_INI, str_text(&ini));
-    str_free(&ini);
-    return ok;
+    return osr_seed_file_root(
+        RDP_INI,
+        "# Written by os-rice (modules/weston-rdp.c) if it was not here.\n"
+        "# Ports and geometry live in " RDP_ENV ", not here: weston takes\n"
+        "# those on the command line only.\n"
+        "[core]\n"
+        "backend=rdp-backend.so\n"
+        "shell=kiosk-shell.so\n"
+        "idle-time=0\n"
+        "require-input=false\n"
+        "\n"
+        "[rdp]\n"
+        "tls-cert=" RDP_CRT "\n"
+        "tls-key=" RDP_KEY "\n"
+        "\n");
 }
 
 /* make_cert -- a self-signed certificate for the rdp backend, which refuses to
- * start without one. Generated once, on the box, and never regenerated: the
- * client pins what it was shown the first time. */
+ * start without one, readable by the session user. Generated once and never
+ * regenerated: the client pins what it was shown the first time. */
 static int make_cert(void) {
-    char *argv[16];
-    int ok = 1;
-    Str subj;
+    char *argv[15];
+    int ok;
 
     if (file_exists(RDP_KEY) && file_exists(RDP_CRT)) return 1;
-
-    str_init(&subj);
-    str_addz(&subj, "/CN=weston-rdp");
 
     argv[0] = (char *)"openssl";
     argv[1] = (char *)"req";
@@ -174,10 +150,9 @@ static int make_cert(void) {
     argv[10] = (char *)"-days";
     argv[11] = (char *)"3650";
     argv[12] = (char *)"-subj";
-    argv[13] = subj.p;
+    argv[13] = (char *)"/CN=weston-rdp";
     argv[14] = NULL;
     ok = osr_run_step_root("Generating the RDP TLS certificate", argv);
-    str_free(&subj);
 
     /* weston reads the key as the session user, not as root. */
     argv[0] = (char *)"chown";
@@ -194,11 +169,19 @@ static int make_cert(void) {
     return ok;
 }
 
-/* write_unit -- the service, which this module OWNS and rewrites (the tunables
- * it would otherwise hardcode are in the seeded EnvironmentFile instead). */
+/* daemon_reload -- `systemctl daemon-reload` as root, quietly, so a unit
+ * just written is the one systemd starts. */
+static void daemon_reload(void) {
+    char *argv[] = { (char *)"systemctl", (char *)"daemon-reload", NULL };
+    (void)osr_run_root_quiet(argv);
+}
+
+/* write_unit -- write the compositor's unit, which this module owns and
+ * rewrites every run (the tunables live in the seeded EnvironmentFile), and
+ * reload systemd. Returns 1 when the unit was written. */
 static int write_unit(void) {
+    /* Over 40 lines: one unit file, with the reason for each odd line. */
     Str unit;
-    char *argv[4];
     int ok;
 
     str_init(&unit);
@@ -219,25 +202,18 @@ static int write_unit(void) {
              "RuntimeDirectoryMode=0700\n"
              "Environment=XDG_RUNTIME_DIR=/run/weston-rdp\n"
              "Environment=XDG_SESSION_TYPE=wayland\n"
-             /* No GPU here and none wanted: llvmpipe through surfaceless EGL.
-         * The alternative is weston's pixman renderer, which it picks by
-         * itself when EGL is missing and which segfaults compositing a
-         * Plasma session (pixman_image_composite32, in the rdp repaint).
-         * The same vars keep the session's own GL -- including kwin's
-         * Xwayland, which aborts in gallium without them -- on llvmpipe. */
+             /* llvmpipe through surfaceless EGL: without EGL weston picks its
+              * pixman renderer, which segfaults compositing Plasma
+              * (pixman_image_composite32 in the rdp repaint), and kwin's
+              * Xwayland aborts in gallium without the same vars. */
              "Environment=LIBGL_ALWAYS_SOFTWARE=1\n"
              "Environment=GALLIUM_DRIVER=llvmpipe\n"
              "Environment=EGL_PLATFORM=surfaceless\n"
              "EnvironmentFile=" RDP_ENV "\n"
-             /* Xwayland inside the session opens its socket in /tmp/.X11-unix,
-         * and on a box that has never run an X server that directory is
-         * not there -- /tmp is a tmpfs and nothing recreated it. Without
-         * it kwin's Xwayland dies, kdeinit5 aborts on an unset $DISPLAY,
-         * and the session hangs on its splash forever. systemd already
-         * ships the rule for it, in x11.conf -- but as a `D!` line, which
-         * systemd-tmpfiles applies only under --boot, so asking for the
-         * rule here would silently do nothing. One mkdir, and the mode is
-         * the 1777 that file asks for. */
+             /* Xwayland needs /tmp/.X11-unix, absent on a box that never ran
+              * X; without it the session hangs on its splash. systemd's
+              * x11.conf rule for it is a `D!` line, applied only under
+              * --boot, so the unit makes it, with that rule's mode. */
              "ExecStartPre=+/usr/bin/mkdir -p -m 1777 /tmp/.X11-unix\n"
              "ExecStart=");
     str_addz(&unit,
@@ -254,25 +230,18 @@ static int write_unit(void) {
              "WantedBy=multi-user.target\n");
     ok = osr_write_root(RDP_UNIT, str_text(&unit));
     str_free(&unit);
-
-    argv[0] = (char *)"systemctl";
-    argv[1] = (char *)"daemon-reload";
-    argv[2] = NULL;
-    (void)osr_run_root_quiet(argv);
+    daemon_reload();
     return ok;
 }
 
-/* write_session_unit -- the Plasma session, kept in a unit of its own so that
- * weston does not have to supervise it (see seed_ini). BindsTo ties it to the
- * compositor: no weston, no session, and a restarted weston restarts this too.
- * dbus-run-session is not decoration -- a Plasma session with no session bus
- * comes up, fails to reach kded and ksmserver, and leaves a grey screen.
- * Restart=always is the whole disconnect story: the client leaving takes the
- * seat away, the session ends, and this puts it back to waiting for the next
- * connection without touching the listener. */
+/* write_session_unit -- write the Plasma session's own unit (see seed_ini)
+ * and reload systemd. Returns 1 when the unit was written. BindsTo ties it to
+ * the compositor, so a restarted weston restarts it too. dbus-run-session is
+ * needed: with no session bus Plasma cannot reach kded and ksmserver and
+ * shows a grey screen. Restart=always returns it to waiting after a client
+ * disconnects, without touching the listener. */
 static int write_session_unit(void) {
     Str unit;
-    char *argv[4];
     int ok;
 
     str_init(&unit);
@@ -302,12 +271,23 @@ static int write_session_unit(void) {
                                 "WantedBy=weston-rdp.service\n");
     ok = osr_write_root(RDP_SUNIT, str_text(&unit));
     str_free(&unit);
-
-    argv[0] = (char *)"systemctl";
-    argv[1] = (char *)"daemon-reload";
-    argv[2] = NULL;
-    (void)osr_run_root_quiet(argv);
+    daemon_reload();
     return ok;
+}
+
+/* seed_session -- seed session.sh from its chunks and make it executable. */
+static void seed_session(void) {
+    char *argv[] = { (char *)"chmod", (char *)"0755", (char *)RDP_SESSION,
+                     NULL };
+    Str session;
+    size_t i;
+
+    str_init(&session);
+    for (i = 0; i < sizeof SESSION_SH / sizeof SESSION_SH[0]; i++)
+        str_addz(&session, SESSION_SH[i]);
+    if (osr_seed_file_root(RDP_SESSION, str_text(&session)))
+        (void)osr_run_root_quiet(argv);
+    str_free(&session);
 }
 
 int osrm_weston_rdp(void) {
@@ -315,33 +295,18 @@ int osrm_weston_rdp(void) {
      * compositor has a seat yet, which is the whole start condition. */
     static const char *const pkgs[] = { "weston", "openssl", "dbus",
                                         "wayland-utils", NULL };
-    char *argv[4];
-    Str session;
-    size_t i;
     int ok;
 
     ok = osr_pkg_install_step("Installing the Weston RDP compositor", pkgs);
 
     (void)osr_mkdir_p_root(RDP_DIR);
-
     ok = make_cert() && ok;
     (void)osr_seed_file_root(RDP_ENV, ENV_FILE);
-    str_init(&session);
-    for (i = 0; i < sizeof SESSION_SH / sizeof SESSION_SH[0]; i++)
-        str_addz(&session, SESSION_SH[i]);
-    if (osr_seed_file_root(RDP_SESSION, str_text(&session))) {
-        argv[0] = (char *)"chmod";
-        argv[1] = (char *)"0755";
-        argv[2] = (char *)RDP_SESSION;
-        argv[3] = NULL;
-        (void)osr_run_root_quiet(argv);
-    }
-    str_free(&session);
+    seed_session();
     (void)seed_ini();
 
-    /* Everything above is a file on disk and is true under any init; only the
-     * thing that STARTS it is systemd's. Elsewhere the files are still right
-     * and the box needs its own unit/service script. */
+    /* The files above hold under any init; only starting weston at boot is
+     * systemd's. */
     if (strcmp(osr_mod_init(), "systemd") != 0) {
         osr_warnf("init is %s, not systemd - " RDP_DIR
                   " is set up, but starting "

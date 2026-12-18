@@ -169,7 +169,7 @@ Nothing extra to do - the manifest is the same. Two things worth knowing:
 | `discord`, `gradia` | Flatpak | Flatpak |
 | `elogind` | installed (runit has no logind) | **not** installed - systemd provides it, and apt would remove `systemd-sysv` to make room |
 
-See [[os-rice/i3-void-packages|i3-void-packages]] for the Void component → package writeup, and
-the third-pass block in `lib/pkgmap/apt.map` for the apt one - every row there
+See `lib/pkgmap/xbps.map` for the Void packages, and
+the third-pass block in `lib/pkgmap/apt.map` for the apt ones - every row there
 was checked against the real binary index for bullseye, bookworm, trixie, jammy
 and noble.

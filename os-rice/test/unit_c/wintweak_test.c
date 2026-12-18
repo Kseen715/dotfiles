@@ -92,6 +92,9 @@ static void test_split_key(void) {
         !osr_wintweak_split_key("HKCU:Software\\Microsoft\\Windows", &hive,
                                 subkey, 8));
     osr_t_eq_str("split: ...leaving the output empty", subkey, "");
+
+    osr_t_true("split: a NULL output buffer is refused, not written to",
+               !osr_wintweak_split_key("HKCU:Software", &hive, NULL, 16));
 }
 
 static void test_names(void) {

@@ -1,27 +1,22 @@
 /* lib/rar_shim.c -- see lib/rar_shim.h.
  *
- * libarchive's two RAR readers are the only RAR decoders worth carrying, and
- * they are welded to libarchive's read stack. Rather than vendor that stack
- * -- the filter chain, the entry object built on iconv, the write-to-disk
- * half, none of which os-rice wants -- this file is the stack, cut down to
- * what the two readers actually call. It was measured, not guessed: build
- * thirdparty/rar.h on its own and `nm -u` lists exactly the names below.
- *
- * Three pieces:
+ * libarchive's two RAR readers are welded to libarchive's read stack. Rather
+ * than vendor that stack (the filter chain, the iconv-based entry object, the
+ * write-to-disk half), this file is the stack, cut down to what the readers
+ * call: build thirdparty/rar.h on its own and `nm -u` lists exactly the names
+ * defined below. Three pieces:
  *
  *   1. A buffered reader over a FILE * behind __archive_read_ahead /
- *      _consume / _seek, with the same contract libarchive's has: ahead()
- *      returns a pointer to at least `min` contiguous bytes or NULL, and the
- *      pointer stays valid until the next call.
- *   2. struct archive_entry, ours. Upstream's is built on archive_mstring
- *      and pulls in libarchive's whole locale layer; the readers only ever
- *      set fields, and lib/archive.c only ever reads a handful back.
- *   3. The string-conversion object the RAR3 reader needs to say which
- *      encoding a member name arrived in. Three singletons -- UTF-8,
- *      UTF-16BE, and the locale default -- and one real conversion,
- *      UTF-16BE to UTF-8, because that is the form RAR3 packs names in.
+ *      _consume / _seek, with libarchive's contract: ahead() returns a
+ *      pointer to at least `min` contiguous bytes or NULL, valid until the
+ *      next call.
+ *   2. struct archive_entry, ours. Upstream's pulls in libarchive's whole
+ *      locale layer; the readers only set fields, and lib/archive.c reads a
+ *      handful back.
+ *   3. The string-conversion object the RAR3 reader tags member names with,
+ *      and the one real conversion, UTF-16BE to UTF-8.
  *
- * C89, like the rest of this tree.
+ * C89 + POSIX, and C89 + Win32.
  */
 #include "rar_shim.h"
 
@@ -32,14 +27,15 @@
 
 #include "../thirdparty/rar.h"
 
+#define RAR_BUF_MIN (64 * 1024)
+
 /* ------------------------------------------------------------------ *
  * struct archive_entry
  * ------------------------------------------------------------------ */
 
-/* Upstream keeps every name in three encodings at once and converts lazily.
- * Here every name is UTF-8 by the time it is stored -- the RAR3 reader hands
- * over UTF-16BE and the conversion below folds it, RAR5 stores UTF-8 -- so
- * one string per field is the whole of it. */
+/* Every name is UTF-8 by the time it is stored (RAR3's UTF-16BE is converted
+ * below, RAR5 stores UTF-8), so one string per field is enough where upstream
+ * keeps three encodings. */
 struct archive_entry {
     char *pathname;
     char *symlink;
@@ -56,11 +52,13 @@ struct archive_entry {
     char metadata_encrypted;
 };
 
+/* set_str -- replace *slot with a malloc'd copy of len bytes of s, or with
+ * NULL when s is NULL. Out of memory keeps the old value. */
 static void set_str(char **slot, const char *s, size_t len) {
     char *n = NULL;
     if (s != NULL) {
         n = (char *)malloc(len + 1);
-        if (n == NULL) return; /* out of memory: keep the old value */
+        if (n == NULL) return;
         memcpy(n, s, len);
         n[len] = '\0';
     }
@@ -68,14 +66,17 @@ static void set_str(char **slot, const char *s, size_t len) {
     *slot = n;
 }
 
+/* set_cstr -- set_str over a NUL-terminated s. */
 static void set_cstr(char **slot, const char *s) {
     set_str(slot, s, s == NULL ? 0 : strlen(s));
 }
 
+/* archive_entry_new -- a zeroed entry, NULL when out of memory. */
 struct archive_entry *archive_entry_new(void) {
     return (struct archive_entry *)calloc(1, sizeof(struct archive_entry));
 }
 
+/* archive_entry_clear -- free e's strings and zero it; returns e. */
 struct archive_entry *archive_entry_clear(struct archive_entry *e) {
     if (e == NULL) return NULL;
     free(e->pathname);
@@ -87,79 +88,111 @@ struct archive_entry *archive_entry_clear(struct archive_entry *e) {
     return e;
 }
 
+/* archive_entry_free -- clear and free e; NULL is a no-op. */
 void archive_entry_free(struct archive_entry *e) {
     if (e == NULL) return;
     archive_entry_clear(e);
     free(e);
 }
 
+/* archive_entry_set_size -- the member's size in bytes. */
 void archive_entry_set_size(struct archive_entry *e, la_int64_t v) {
     e->size = v;
 }
+
+/* archive_entry_set_uid -- the member's owner id. */
 void archive_entry_set_uid(struct archive_entry *e, la_int64_t v) {
     e->uid = v;
 }
+
+/* archive_entry_set_gid -- the member's group id. */
 void archive_entry_set_gid(struct archive_entry *e, la_int64_t v) {
     e->gid = v;
 }
+
+/* archive_entry_set_uname -- a copy of the owner's name. */
 void archive_entry_set_uname(struct archive_entry *e, const char *s) {
     set_cstr(&e->uname, s);
 }
+
+/* archive_entry_set_gname -- a copy of the group's name. */
 void archive_entry_set_gname(struct archive_entry *e, const char *s) {
     set_cstr(&e->gname, s);
 }
+
+/* archive_entry_set_symlink_type -- whether a symlink names a file or a
+ * directory (a Windows distinction). */
 void archive_entry_set_symlink_type(struct archive_entry *e, int t) {
     e->symlink_type = t;
 }
+
+/* archive_entry_set_is_data_encrypted -- the member's contents are
+ * encrypted. */
 void archive_entry_set_is_data_encrypted(struct archive_entry *e, char c) {
     e->data_encrypted = c;
 }
+
+/* archive_entry_set_is_metadata_encrypted -- the member's header is
+ * encrypted. */
 void archive_entry_set_is_metadata_encrypted(struct archive_entry *e, char c) {
     e->metadata_encrypted = c;
 }
 
+/* archive_entry_set_mode -- the permission and type bits together. */
 void archive_entry_set_mode(struct archive_entry *e, __LA_MODE_T m) {
     e->mode = m;
 }
 
-/* set_filetype replaces only the type bits, as upstream's does. */
+/* archive_entry_set_filetype -- replace only the type bits, as upstream's
+ * does. */
 void archive_entry_set_filetype(struct archive_entry *e, unsigned int t) {
     e->mode = (mode_t)((e->mode & ~AE_IFMT) | (t & AE_IFMT));
 }
 
+/* archive_entry_set_mtime -- the modification time, seconds and nanos. */
 void archive_entry_set_mtime(struct archive_entry *e, __LA_TIME_T t, long ns) {
     e->mtime = (time_t)t;
     e->mtime_ns = ns;
 }
+
+/* archive_entry_set_atime -- the access time, seconds and nanos. */
 void archive_entry_set_atime(struct archive_entry *e, __LA_TIME_T t, long ns) {
     e->atime = (time_t)t;
     e->atime_ns = ns;
 }
+
+/* archive_entry_set_ctime -- the change time, seconds and nanos. */
 void archive_entry_set_ctime(struct archive_entry *e, __LA_TIME_T t, long ns) {
     e->ctime = (time_t)t;
     e->ctime_ns = ns;
 }
 
+/* archive_entry_pathname_utf8 -- the stored name, owned by e. */
 const char *archive_entry_pathname_utf8(struct archive_entry *e) {
     return e->pathname;
 }
 
+/* archive_entry_update_pathname_utf8 -- a copy of s as the name; 1. */
 int archive_entry_update_pathname_utf8(struct archive_entry *e, const char *s) {
     set_cstr(&e->pathname, s);
     return 1;
 }
+
+/* archive_entry_update_symlink_utf8 -- a copy of s as the link target; 1. */
 int archive_entry_update_symlink_utf8(struct archive_entry *e, const char *s) {
     set_cstr(&e->symlink, s);
     return 1;
 }
+
+/* archive_entry_update_hardlink_utf8 -- a copy of s as the hard link's
+ * target; 1. */
 int archive_entry_update_hardlink_utf8(struct archive_entry *e, const char *s) {
     set_cstr(&e->hardlink, s);
     return 1;
 }
 
-/* BSD file flags. RAR carries none that matter to an extract, and honouring
- * them would mean chflags/FILE_ATTRIBUTE juggling this tree does not do.
- * Returning NULL is upstream's "parsed it all" answer. */
+/* archive_entry_copy_fflags_text -- BSD file flags, ignored: RAR carries none
+ * an extract needs. NULL is upstream's "parsed it all". */
 const char *archive_entry_copy_fflags_text(struct archive_entry *e,
                                            const char *s) {
     (void)e;
@@ -171,13 +204,9 @@ const char *archive_entry_copy_fflags_text(struct archive_entry *e,
  * string conversion
  * ------------------------------------------------------------------ */
 
-/* The RAR3 reader hands member names over with a conversion object saying
- * what encoding they are in. Only one of the three needs real work: RAR3
- * packs unicode names as UTF-16BE, and everything downstream of here is
- * UTF-8. The other two are byte copies -- a UTF-8 name is already right, and
- * a name with no unicode field at all is whatever bytes the archiver wrote,
- * which is the same thing every other reader in lib/archive.c does with a
- * name it cannot attribute an encoding to. */
+/* Only UTF-16BE (RAR3's unicode names) needs real work. A UTF-8 name, and a
+ * name with no encoding at all, is copied as bytes, which is what every other
+ * reader in lib/archive.c does with a name of unknown encoding. */
 struct archive_string_conv {
     const char *name;
     int utf16be;
@@ -186,6 +215,8 @@ struct archive_string_conv {
 static struct archive_string_conv sconv_utf8 = { "UTF-8", 0 };
 static struct archive_string_conv sconv_utf16be = { "UTF-16BE", 1 };
 
+/* archive_string_conversion_from_charset -- the UTF-16BE converter for that
+ * charset, the UTF-8 byte copy for any other. Never NULL. */
 struct archive_string_conv *
 archive_string_conversion_from_charset(struct archive *a, const char *charset,
                                        int best_effort) {
@@ -196,23 +227,25 @@ archive_string_conversion_from_charset(struct archive *a, const char *charset,
     return &sconv_utf8;
 }
 
-/* Upstream returns NULL here on every platform but Windows, meaning "no
- * conversion needed"; the readers then pass NULL along and the name is
- * copied as bytes. Same answer everywhere is the honest one for a tree with
- * no locale layer. */
+/* archive_string_default_conversion_for_read -- NULL, "no conversion": names
+ * are copied as bytes. Upstream says the same everywhere but Windows, and
+ * this tree has no locale layer to say otherwise. */
 struct archive_string_conv *
 archive_string_default_conversion_for_read(struct archive *a) {
     (void)a;
     return NULL;
 }
 
+/* archive_string_conversion_charset_name -- sc's charset, for an error
+ * message; "current locale" for NULL. */
 const char *
 archive_string_conversion_charset_name(struct archive_string_conv *sc) {
     return sc == NULL ? "current locale" : sc->name;
 }
 
-/* UTF-16BE to UTF-8. Returns 0, or -1 on a malformed sequence -- which the
- * caller reports as a name it could not convert, not as a fatal error. */
+/* utf16be_to_utf8 -- append len bytes of UTF-16BE at p to as, as UTF-8.
+ * 0, or -1 on a malformed surrogate, which the caller reports as a name it
+ * could not convert rather than as a fatal error. */
 static int utf16be_to_utf8(struct archive_string *as, const unsigned char *p,
                            size_t len) {
     size_t i;
@@ -247,6 +280,8 @@ static int utf16be_to_utf8(struct archive_string *as, const unsigned char *p,
     return 0;
 }
 
+/* copy_l -- store len bytes of src in *slot, converted to UTF-8 when sc is
+ * the UTF-16BE converter. 0, or -1 when it did not convert (*slot kept). */
 static int copy_l(char **slot, const void *src, size_t len,
                   struct archive_string_conv *sc) {
     if (sc != NULL && sc->utf16be) {
@@ -262,11 +297,14 @@ static int copy_l(char **slot, const void *src, size_t len,
     return 0;
 }
 
+/* _archive_entry_copy_pathname_l -- the name, in sc's encoding, stored as
+ * UTF-8; -1 when it does not convert. */
 int _archive_entry_copy_pathname_l(struct archive_entry *e, const char *s,
                                    size_t len, struct archive_string_conv *sc) {
     return copy_l(&e->pathname, s, len, sc);
 }
 
+/* _archive_entry_copy_symlink_l -- the link target, as the name above. */
 int _archive_entry_copy_symlink_l(struct archive_entry *e, const char *s,
                                   size_t len, struct archive_string_conv *sc) {
     return copy_l(&e->symlink, s, len, sc);
@@ -276,6 +314,8 @@ int _archive_entry_copy_symlink_l(struct archive_entry *e, const char *s,
  * struct archive_string
  * ------------------------------------------------------------------ */
 
+/* archive_string_ensure -- grow as to hold want bytes, doubling from 32;
+ * NULL when out of memory. */
 struct archive_string *archive_string_ensure(struct archive_string *as,
                                              size_t want) {
     char *p;
@@ -290,6 +330,8 @@ struct archive_string *archive_string_ensure(struct archive_string *as,
     return as;
 }
 
+/* archive_array_append -- append len bytes of p and a NUL; NULL when out of
+ * memory. */
 struct archive_string *archive_array_append(struct archive_string *as,
                                             const char *p, size_t len) {
     if (archive_string_ensure(as, as->length + len + 1) == NULL) return NULL;
@@ -299,26 +341,31 @@ struct archive_string *archive_array_append(struct archive_string *as,
     return as;
 }
 
+/* archive_strappend_char -- append one byte. */
 struct archive_string *archive_strappend_char(struct archive_string *as,
                                               char c) {
     return archive_array_append(as, &c, 1);
 }
 
+/* archive_strncat -- append at most len bytes of p, stopping at a NUL as
+ * upstream's does; a NULL p appends nothing. */
 struct archive_string *archive_strncat(struct archive_string *as, const void *p,
                                        size_t len) {
     const char *s = (const char *)p;
     size_t n = 0;
     if (s == NULL) return as;
-    while (n < len && s[n] != '\0') n++; /* upstream stops at a NUL too */
+    while (n < len && s[n] != '\0') n++;
     return archive_array_append(as, s, n);
 }
 
+/* archive_strcat -- append the string p; a NULL p appends nothing. */
 struct archive_string *archive_strcat(struct archive_string *as,
                                       const void *p) {
     if (p == NULL) return as;
     return archive_array_append(as, (const char *)p, strlen((const char *)p));
 }
 
+/* archive_string_free -- free as's buffer and leave it empty. */
 void archive_string_free(struct archive_string *as) {
     free(as->s);
     as->s = NULL;
@@ -326,9 +373,9 @@ void archive_string_free(struct archive_string *as) {
     as->buffer_length = 0;
 }
 
-/* Upstream's own note on its version applies here too: this implements only
- * the sliver of printf its callers use. RAR5 uses exactly one directive,
- * ";%zu" for the version suffix on a versioned member name. */
+/* archive_string_vsprintf -- append fmt, knowing only %u, %d and %s (size
+ * modifiers skipped): the sliver of printf the readers use, which is RAR5's
+ * ";%zu" version suffix on a versioned member name. */
 void archive_string_vsprintf(struct archive_string *as, const char *fmt,
                              va_list ap) {
     char buf[64];
@@ -338,7 +385,7 @@ void archive_string_vsprintf(struct archive_string *as, const char *fmt,
             continue;
         }
         fmt++;
-        while (*fmt == 'z' || *fmt == 'l') fmt++; /* size modifiers */
+        while (*fmt == 'z' || *fmt == 'l') fmt++;
         switch (*fmt) {
         case 'u':
             sprintf(buf, "%lu", (unsigned long)va_arg(ap, size_t));
@@ -359,6 +406,7 @@ void archive_string_vsprintf(struct archive_string *as, const char *fmt,
     }
 }
 
+/* archive_string_sprintf -- archive_string_vsprintf, arguments inline. */
 void archive_string_sprintf(struct archive_string *as, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -370,16 +418,13 @@ void archive_string_sprintf(struct archive_string *as, const char *fmt, ...) {
  * the read stack
  * ------------------------------------------------------------------ */
 
-#define RAR_BUF_MIN (64 * 1024)
-
-/* One archive being read. struct archive_read is upstream's -- carried
- * verbatim in thirdparty/rar.h -- so the readers reach into the fields they
- * expect, and a libarchive release that adds one does not silently corrupt
- * anything here. What is ours is the buffer under it. */
+/* One archive being read: upstream's struct archive_read (verbatim in
+ * thirdparty/rar.h, so the readers find the fields they expect) and our
+ * buffer under it. `a` stays first: self() and archive_set_error cast to it.
+ */
 struct OsrRar {
     struct archive_read a;
-    struct archive_read_filter
-        filter; /* the readers read a->filter->position */
+    struct archive_read_filter filter; /* readers read a->filter->position */
     struct archive_entry *entry;
 
     FILE *f;
@@ -394,11 +439,14 @@ struct OsrRar {
     char err[512];
 };
 
+/* self -- the OsrRar around a. */
 static struct OsrRar *self(struct archive_read *a) {
-    /* struct archive_read is the first member, so the cast is the offset. */
     return (struct OsrRar *)a;
 }
 
+/* archive_set_error -- format the reader's message into the OsrRar's err and
+ * point the archive's error at it. The readers' formats are fixed text and a
+ * charset name, well inside err's 512 bytes. */
 void archive_set_error(struct archive *a, int number, const char *fmt, ...) {
     struct OsrRar *r = (struct OsrRar *)a; /* struct archive is first in both */
     va_list ap;
@@ -409,15 +457,18 @@ void archive_set_error(struct archive *a, int number, const char *fmt, ...) {
     a->error = r->err;
 }
 
+/* __archive_check_magic -- always ARCHIVE_OK: this file is the one caller and
+ * drives the readers in the one valid order. */
 int __archive_check_magic(struct archive *a, unsigned int magic,
                           unsigned int state, const char *func) {
     (void)a;
     (void)magic;
     (void)state;
     (void)func;
-    return ARCHIVE_OK; /* one caller, one call order, checked by the compiler */
+    return ARCHIVE_OK;
 }
 
+/* __archive_reset_read_data -- forget the data block being handed out. */
 void __archive_reset_read_data(struct archive *a) {
     a->read_data_block = NULL;
     a->read_data_offset = 0;
@@ -425,6 +476,8 @@ void __archive_reset_read_data(struct archive *a) {
     a->read_data_remaining = 0;
 }
 
+/* __archive_read_register_format -- a reader's callbacks into the first free
+ * format slot; ARCHIVE_FATAL when none is left. */
 int __archive_read_register_format(
     struct archive_read *a, void *format_data, const char *name,
     int (*bid)(struct archive_read *, int),
@@ -455,14 +508,10 @@ int __archive_read_register_format(
     return ARCHIVE_FATAL;
 }
 
-/* Fill the buffer until it holds at least `want` bytes, or the file ends.
- *
- * Compaction happens here and nowhere else. That is the whole point of the
- * `start` cursor: libarchive's readers hold the pointer a read-ahead handed
- * back across calls to __archive_read_consume -- the RAR3 bit reader keeps
- * `br->next_in` pointing into it while it consumes what it already read --
- * so consuming must not move the bytes. Only a read-ahead may, and a
- * read-ahead is exactly when the caller asks for a fresh pointer. */
+/* fill_to -- read until the buffer holds want bytes or the file ends; 0, or
+ * -1 when out of memory. Only here do the buffered bytes move: the readers
+ * keep a read-ahead's pointer across consumes (RAR3's br->next_in), and a
+ * read-ahead is when they ask for a fresh one. */
 static int fill_to(struct OsrRar *r, size_t want) {
     while (r->avail < want && !r->eof) {
         size_t got;
@@ -489,13 +538,15 @@ static int fill_to(struct OsrRar *r, size_t want) {
     return 0;
 }
 
+/* __archive_read_ahead -- at least min contiguous bytes, valid until the next
+ * read-ahead, with *avail set to the bytes buffered. NULL at the end of the
+ * file (*avail 0) or when out of memory (*avail ARCHIVE_FATAL). */
 const void *__archive_read_ahead(struct archive_read *a, size_t min,
                                  ssize_t *avail) {
     struct OsrRar *r = self(a);
-    /* `min` comes from lengths the archive declares about itself, so a
-     * corrupt header can ask for 2^63 bytes. Anything past the end of the
-     * file is end of file, not an allocation -- which is what keeps fill_to's
-     * doubling from overflowing as well. */
+    /* min comes from lengths a possibly corrupt header declares: asking past
+     * the end of the file is end of file, not a 2^63-byte allocation, which
+     * also keeps fill_to's doubling from overflowing. */
     if ((int64_t)min > r->fsize - r->pos) {
         if (avail != NULL) *avail = 0;
         return NULL;
@@ -505,8 +556,7 @@ const void *__archive_read_ahead(struct archive_read *a, size_t min,
         return NULL;
     }
     if (r->avail < min || (min == 0 && r->avail == 0)) {
-        /* Short of `min` means end of file, which is not an error here: the
-         * readers use a failed read-ahead to detect the end of a header. */
+        /* Not an error: the readers detect the end of a header this way. */
         if (avail != NULL) *avail = 0;
         return NULL;
     }
@@ -514,6 +564,8 @@ const void *__archive_read_ahead(struct archive_read *a, size_t min,
     return r->buf + r->start;
 }
 
+/* __archive_read_consume -- skip request bytes, seeking past what is
+ * buffered; returns how many were skipped. */
 int64_t __archive_read_consume(struct archive_read *a, int64_t request) {
     struct OsrRar *r = self(a);
     int64_t done = 0;
@@ -524,9 +576,8 @@ int64_t __archive_read_consume(struct archive_read *a, int64_t request) {
             r->start += (size_t)n;
             r->avail -= (size_t)n;
         } else {
-            /* Past the buffer: seek rather than read the skipped bytes.
-             * fseek takes a long, which is 32 bits on the Windows tier this
-             * exists for, so a big skip goes in several steps. */
+            /* fseek takes a long, 32 bits on Windows: a big skip goes in
+             * steps. */
             if (n > 0x7fffffffL) n = 0x7fffffffL;
             if (fseek(r->f, (long)n, SEEK_CUR) != 0) break;
             r->eof = 0;
@@ -538,6 +589,9 @@ int64_t __archive_read_consume(struct archive_read *a, int64_t request) {
     return done;
 }
 
+/* __archive_read_seek -- move to offset from whence; the new position, or
+ * ARCHIVE_FATAL before 0 or past 2 GiB: fseek's long is 32 bits on Windows,
+ * and unlike a consume a seek cannot go in steps. */
 int64_t __archive_read_seek(struct archive_read *a, int64_t offset,
                             int whence) {
     struct OsrRar *r = self(a);
@@ -551,9 +605,7 @@ int64_t __archive_read_seek(struct archive_read *a, int64_t offset,
         break;
     }
     }
-    /* Same 32-bit fseek limit as above, and here there is no way to step. */
     if (target < 0 || target > 0x7fffffffL) return ARCHIVE_FATAL;
-    /* Inside what is already buffered, move the window rather than re-read. */
     if (target >= r->pos && target <= r->pos + (int64_t)r->avail) {
         size_t skip = (size_t)(target - r->pos);
         r->start += skip;
@@ -573,10 +625,30 @@ int64_t __archive_read_seek(struct archive_read *a, int64_t offset,
  * what lib/archive.c calls
  * ------------------------------------------------------------------ */
 
-OsrRar *osr_rar_open(const char *path) {
-    struct OsrRar *r = (struct OsrRar *)calloc(1, sizeof(struct OsrRar));
+/* pick_format -- let every registered reader bid on the stream from its
+ * start and return the highest bidder, as libarchive's own detection does;
+ * NULL when none bids. */
+static struct archive_format_descriptor *pick_format(struct OsrRar *r) {
     struct archive_format_descriptor *winner = NULL;
     int best = 0, i;
+
+    for (i = 0; i < (int)(sizeof(r->a.formats) / sizeof(r->a.formats[0]));
+         i++) {
+        int bid;
+        if (!r->a.formats[i].bid) continue;
+        r->a.format = &r->a.formats[i]; /* the bidder reads format->data */
+        bid = r->a.format->bid(&r->a, best);
+        __archive_read_seek(&r->a, 0, SEEK_SET);
+        if (bid > best) {
+            best = bid;
+            winner = &r->a.formats[i];
+        }
+    }
+    return winner;
+}
+
+OsrRar *osr_rar_open(const char *path) {
+    struct OsrRar *r = (struct OsrRar *)calloc(1, sizeof(struct OsrRar));
 
     if (r == NULL) return NULL;
     r->f = fopen(path, "rb");
@@ -596,32 +668,15 @@ OsrRar *osr_rar_open(const char *path) {
     r->a.filter = &r->filter;
     r->filter.archive = &r->a;
     r->entry = archive_entry_new();
-    if (r->entry == NULL) {
-        osr_rar_close((OsrRar *)r);
-        return NULL;
-    }
-
-    /* Both readers register themselves, then bid on the stream; the higher
-     * bid wins, which is what libarchive's own format detection does. */
-    if (archive_read_support_format_rar(&r->a.archive) != ARCHIVE_OK
+    if (r->entry == NULL
+        || archive_read_support_format_rar(&r->a.archive) != ARCHIVE_OK
         || archive_read_support_format_rar5(&r->a.archive) != ARCHIVE_OK) {
         osr_rar_close((OsrRar *)r);
         return NULL;
     }
-    for (i = 0; i < (int)(sizeof(r->a.formats) / sizeof(r->a.formats[0]));
-         i++) {
-        int bid;
-        if (!r->a.formats[i].bid) continue;
-        r->a.format = &r->a.formats[i]; /* the bidder reads format->data */
-        bid = r->a.format->bid(&r->a, best);
-        __archive_read_seek(&r->a, 0, SEEK_SET);
-        if (bid > best) {
-            best = bid;
-            winner = &r->a.formats[i];
-        }
-    }
-    r->a.format = winner;
-    if (winner == NULL) {
+
+    r->a.format = pick_format(r);
+    if (r->a.format == NULL) {
         osr_rar_close((OsrRar *)r);
         return NULL;
     }
@@ -631,8 +686,6 @@ OsrRar *osr_rar_open(const char *path) {
 int osr_rar_next(OsrRar *r, OsrRarEntry *e) {
     int ret;
 
-    /* Whatever of the previous member was not read has to be stepped over
-     * before the next header is where the reader expects it. */
     if (r->a.archive.state == ARCHIVE_STATE_DATA && r->a.format->read_data_skip)
         r->a.format->read_data_skip(&r->a);
 

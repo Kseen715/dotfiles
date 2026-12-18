@@ -29,23 +29,16 @@
  * logging. They are reads -- "does this box already have it" -- and the answer
  * is the scenario's to state, not the run's to decide. What is asserted is the
  * mutations: what got installed, built, removed, escalated.
- *
- * Replaces test/unit/pkg_dispatch.sh, cargo_dispatch.sh, aur_dispatch.sh,
- * portage_dispatch.sh, facet_qualifier.sh, xbps_conflict.sh,
- * apt_sources_conflict.sh and pkg_c_parity.sh -- eight files that drove
- * lib/pkg.sh, the shell tier this replaced, by redefining its functions. See
- * test/harness.h for why the expectations are stated here instead.
  */
 #include "../harness.c"
 
 static OsrSandbox sb;
 
-/* --- the map ----------------------------------------------------------
- *
- * write_map -- put a pkgmap in the sandbox and point $OSR_LIB at it. The
+/* --- the map ---------------------------------------------------------- */
+
+/* write_map -- put a pkgmap in the sandbox and point $OSR_LIB at it. The
  * facet scenarios need a map whose rows exist to state a rule; the shipped
- * lib/pkgmap/ is asserted separately, at the end.
- */
+ * lib/pkgmap/ is asserted separately, at the end. */
 static void write_map(const char *mgr, const char *body) {
     HStr rel, lib;
     hs_init(&rel);
@@ -84,11 +77,10 @@ static void at_version(const char *version, const char *name,
     resolves("", version, "", name, expected, label);
 }
 
-/* --- the dispatch -----------------------------------------------------
- *
- * probe -- a stub that answers a question and logs nothing. `code` is what it
- * exits with; `out` is what it prints (empty for none).
- */
+/* --- the dispatch ----------------------------------------------------- */
+
+/* probe -- a stub with this sh body: it answers a question and logs
+ * nothing. */
 static void probe(const char *name, const char *body) {
     osr_sb_stub_body(&sb, name, body);
 }
@@ -147,6 +139,7 @@ static int exists(const char *rel) {
 }
 
 int main(void) {
+    /* Over 40 lines: the scenarios, in order. */
     HStr p;
 
     osr_sb_init(&sb);
@@ -161,12 +154,12 @@ int main(void) {
     osr_sb_env(&sb, "HELD", hs_text(&p));
 
     /* ================================================================
-     * 1. The facet ladder (was facet_qualifier.sh)
+     * 1. The facet ladder
      *
      * A row may be qualified `name@facet`, and the most specific qualifier
      * that matches this box wins: codename, then version, then arch, then the
-     * bare row. This is the mechanism behind `lsd@jammy` (G6) and the
-     * arch-specific rows (G8), and it is a pure function -- so it is asserted
+     * bare row. This is the mechanism behind `lsd@jammy` and the
+     * arch-specific rows, and it is a pure function -- so it is asserted
      * against a map written here, whose rows exist only to state the rule.
      * ================================================================ */
     write_map("apt", "foo = foo-bare\n"
@@ -269,11 +262,11 @@ int main(void) {
         "15-SP5 compares as 15: a component keeps its leading digits only");
 
     /* ================================================================
-     * 2. Native dispatch (was pkg_dispatch.sh)
+     * 2. Native dispatch
      *
      * Every native row in one call, and the two reasons a package drops out
-     * of it before the call is built: it is already installed (SS2), or the
-     * user has held it (G2).
+     * of it before the call is built: it is already installed (§2), or the
+     * user has held it (§2).
      * ================================================================ */
     write_map("apt",
               "build = build-essential\n"
@@ -300,15 +293,15 @@ int main(void) {
     osr_assert_out(&sb, "curl already installed - skipping",
                    "an installed package says why it was skipped");
     osr_assert_err(&sb, "vim is held/pinned - skipping",
-                   "a held package says why it was skipped, on stderr (G2)");
+                   "a held package says why it was skipped, on stderr");
 
-    /* Rerun with nothing left to do: no package manager runs at all (SS2).
+    /* Rerun with nothing left to do: no package manager runs at all (§2).
      * The refresh is inside the install path, so it does not fire either. */
     box_says("installed", "curl\nzsh\nbuild-essential\n");
     install("zsh", "curl", "vim", "build", NULL, NULL);
     osr_assert_log_empty(
         &sb,
-        "a rerun with everything already installed runs no package manager (SS2)");
+        "a rerun with everything already installed runs no package manager");
     box_says("installed", "curl\n");
 
     /* The index is refreshed once per RUN, not once per package: a fresh
@@ -322,6 +315,47 @@ int main(void) {
         "-o Dpkg::Use-Pty=0 zsh git\n"
         "apt-get install -y -q -o Dpkg::Use-Pty=0 zsh git\n",
         "two native rows in one install command, behind one refresh");
+
+    /* A rerun upgrades what the index has a newer version of, keeping the
+     * config files the user changed, and every line names the versions. */
+    probe(
+        "apt-cache",
+        "case \"$2\" in\n"
+        "curl) printf '%s\\n' curl: '  Installed: 8.5-2' '  Candidate: 8.5-3' ;;\n"
+        "zsh) printf '%s\\n' zsh: '  Installed: (none)' '  Candidate: 5.9-6' ;;\n"
+        "esac\n");
+    box_says("installed", "curl\n");
+    box_says("held", "");
+    install("zsh", "curl", NULL, NULL, NULL, NULL);
+    /* Two literals: C89 promises no more than 509 bytes in one. */
+    hs_reset(&p);
+    hs_add(
+        &p,
+        "sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q -o Dpkg::Use-Pty=0\n"
+        "apt-get update -q -o Dpkg::Use-Pty=0\n"
+        "sudo env DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -q -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold curl\n");
+    hs_add(
+        &p,
+        "apt-get install --only-upgrade -y -q -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold curl\n"
+        "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o Dpkg::Use-Pty=0 zsh\n"
+        "apt-get install -y -q -o Dpkg::Use-Pty=0 zsh\n");
+    osr_assert_log_is(&sb, hs_text(&p),
+                      "apt: an installed package with a newer candidate is "
+                      "upgraded alone, keeping changed config files");
+    osr_assert_out(&sb, "upgrading curl 8.5-2 -> 8.5-3",
+                   "an upgrade names both versions");
+    osr_assert_out(&sb, "installing zsh 5.9-6",
+                   "an install names the version it installs");
+
+    box_says("held", "curl\n");
+    box_says("installed", "curl\nzsh\n");
+    install("curl", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log_empty(&sb, "a held package is never upgraded");
+    osr_assert_out(&sb, "curl 8.5-2 installed, 8.5-3 available",
+                   "and its newer version is reported instead");
+    osr_sb_rm(&sb, "bin/apt-cache");
+    box_says("installed", "curl\n");
+    box_says("held", "vim\n");
 
     /* ================================================================
      * 3. The other native managers
@@ -338,6 +372,7 @@ int main(void) {
     probe(
         "pacman",
         "[ \"$1\" = \"-Q\" ] && { grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null; exit $?; }\n"
+        "[ \"$1\" = \"-Si\" ] && exit 1\n"
         "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n");
     install("zsh", "build", NULL, NULL, NULL, NULL);
     osr_assert_log_is(
@@ -348,11 +383,26 @@ int main(void) {
         "pacman -S --needed --noconfirm zsh base-devel\n",
         "pacman: --needed makes the install itself a no-op on a rerun");
 
+    /* One package upgraded alone on a rolling distro is a partial upgrade:
+     * pacman only reports the newer version. */
+    probe(
+        "pacman",
+        "case \"$1\" in\n"
+        "-Q) printf 'zsh 5.9-5\\n' ;;\n"
+        "-Si) printf 'Name            : zsh\\nVersion         : 5.9-6\\n' ;;\n"
+        "*) printf 'pacman %s\\n' \"$*\" >>\"$LOG\" ;;\n"
+        "esac\n");
+    install("zsh", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log_empty(&sb, "pacman: an installed package is not upgraded");
+    osr_assert_out(&sb, "zsh 5.9-5 installed, 5.9-6 available",
+                   "pacman: the newer version is reported instead");
+
     write_map("apk", "build = build-base\n");
     on_manager("apk");
     probe(
         "apk",
         "[ \"$1\" = \"info\" ] && { grep -qx \"$3\" \"$INSTALLED\" 2>/dev/null; exit $?; }\n"
+        "[ \"$1\" = \"list\" ] && exit 1\n"
         "printf 'apk %s\\n' \"$*\" >>\"$LOG\"\n");
     install("zsh", "build", NULL, NULL, NULL, NULL);
     osr_assert_log_is(&sb,
@@ -365,7 +415,8 @@ int main(void) {
     write_map("dnf", "build = gcc\n");
     on_manager("dnf");
     probe("rpm", "grep -qx \"$3\" \"$INSTALLED\" 2>/dev/null\n");
-    loud("dnf");
+    probe("dnf", "[ \"$3\" = repoquery ] && exit 1\n"
+                 "printf 'dnf %s\\n' \"$*\" >>\"$LOG\"\n");
     install("zsh", "build", NULL, NULL, NULL, NULL);
     osr_assert_log_is(&sb,
                       "sudo dnf -q makecache\n"
@@ -374,7 +425,7 @@ int main(void) {
                       "dnf install -y zsh gcc\n",
                       "dnf: makecache then install, batched");
 
-    /* --- portage (was portage_dispatch.sh) ---------------------------- */
+    /* --- portage ------------------------------------------------------ */
     /* --noreplace is what makes emerge idempotent, and --getbinpkg is what
      * keeps a Gentoo rice from compiling the world; both are asserted because
      * either one going missing turns a rerun into an afternoon. */
@@ -421,7 +472,7 @@ int main(void) {
     osr_sb_env(&sb, "TERMUX_VERSION", "");
 
     /* ================================================================
-     * 3b. script: and source: (was pkg_dispatch.sh)
+     * 3b. script: and source:
      *
      * Each provider owns its own idempotency probe, which is the whole point
      * of tagging a row with a method: "is this installed" has a different
@@ -456,8 +507,7 @@ int main(void) {
     osr_sb_write(&sb, "bin/starship", "#!/bin/sh\n", 0755);
     install("starship", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(
-        &sb,
-        "script: nothing is downloaded when the command is already there (SS2)");
+        &sb, "script: nothing is downloaded when the command is already there");
     osr_assert_out(&sb, "starship already present (script) - skipping",
                    "script: the skip names the method it skipped");
     osr_sb_rm(&sb, "bin/starship");
@@ -467,7 +517,7 @@ int main(void) {
      * which for a source row is the difference between a rerun and an hour. */
     osr_sb_write(&sb, "bin/paru", "#!/bin/sh\n", 0755);
     install("paru", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_empty(&sb, "source: a built binary is never rebuilt (SS2)");
+    osr_assert_log_empty(&sb, "source: a built binary is never rebuilt");
     osr_assert_out(&sb, "paru already present (source) - skipping",
                    "source: the skip names the method it skipped");
     osr_sb_rm(&sb, "bin/paru");
@@ -513,7 +563,7 @@ int main(void) {
      * a caller never has to know which real packages a row expands to.
      * `remove` filters absent packages out rather than passing them down:
      * every native remover errors on an unknown package, which would make a
-     * first run fatal for any module that removes a stack it replaces (SS2).
+     * first run fatal for any module that removes a stack it replaces (§2).
      * ================================================================ */
     write_map("apt", "build = build-essential libtool\n");
     apt_box();
@@ -551,10 +601,10 @@ int main(void) {
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "pkg", "remove", "zsh", (const char *)NULL);
     osr_assert_log_empty(
-        &sb, "remove: with nothing installed, no package manager runs (SS2)");
+        &sb, "remove: with nothing installed, no package manager runs");
 
     /* ================================================================
-     * 4. cargo: (was cargo_dispatch.sh)
+     * 4. cargo:
      *
      * A crate is not in any package database, so the probe is the binary in
      * ~/.cargo/bin asked AS THE USER -- root cannot assume it can see that
@@ -628,13 +678,13 @@ int main(void) {
     install("serie", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_is(
         &sb, "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n",
-        "cargo: an installed crate is one probe and nothing else (SS2)");
+        "cargo: an installed crate is one probe and nothing else");
     osr_assert_out(&sb, "serie already present (cargo) - skipping",
                    "cargo: the skip says which crate and why");
     osr_sb_rm(&sb, "home/.cargo/bin/serie");
 
     /* Fatal, not a warning: a cargo: row reached with no toolchain is a
-     * manifest-order bug (SS4) -- `rust` belongs before it -- and the run
+     * manifest-order bug (§4) -- `rust` belongs before it -- and the run
      * cannot install its way out of it. */
     osr_sb_rm(&sb, "home/.cargo/bin/cargo");
     osr_assert_rc(install("serie", NULL, NULL, NULL, NULL, NULL), 1,
@@ -643,7 +693,7 @@ int main(void) {
                    "cargo: the error names the fix, not just the failure");
 
     /* ================================================================
-     * 5. aur: (was aur_dispatch.sh)
+     * 5. aur:
      *
      * The probe is `pacman -Q`, not `command -v`: an AUR package registers in
      * the pacman database like a native one, and its binary is routinely named
@@ -657,6 +707,7 @@ int main(void) {
     probe(
         "pacman",
         "[ \"$1\" = \"-Q\" ] && { grep -qx \"$2\" \"$INSTALLED\" 2>/dev/null; exit $?; }\n"
+        "[ \"$1\" = \"-Si\" ] && exit 1\n"
         "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n");
     loud("paru");
     box_says("installed", "steam\n");
@@ -674,9 +725,8 @@ int main(void) {
         "paru -S --needed --noconfirm visual-studio-code-insiders-bin\n",
         "aur: native rows batch together, each AUR row goes through the helper "
         "as the user, and the one already in the pacman database is skipped");
-    osr_assert_out(
-        &sb, "steam already installed (aur) - skipping",
-        "aur: an installed AUR package says why it was skipped (SS2)");
+    osr_assert_out(&sb, "steam already installed (aur) - skipping",
+                   "aur: an installed AUR package says why it was skipped");
 
     /* The helper is resolved at install time rather than during detection,
      * because paru is often BUILT mid-run by an earlier manifest row. */
@@ -693,10 +743,10 @@ int main(void) {
     install("wleave", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(&sb, "aur: with no helper, nothing is run");
     osr_assert_err(&sb, "install 'paru' before any aur: package",
-                   "aur: a missing helper names the fix (SS4)");
+                   "aur: a missing helper names the fix");
 
     /* ================================================================
-     * 6. xbps conflicts (was xbps_conflict.sh)
+     * 6. xbps conflicts
      *
      * The one place os-rice removes a package the user may have installed,
      * which G2 otherwise forbids -- so it is fenced in tightly.
@@ -779,20 +829,15 @@ int main(void) {
         "xbps: an in-transaction conflict is left for xbps to report");
 
     /* G2: a hold is a stated user decision, and it outranks the install.
-     *
-     * This is the fence around the only removal os-rice performs, and it did
-     * not exist until this test was written from the behaviour rather than
-     * from lib/pkg.sh: neither tier had an xbps branch in native_held, and the
-     * sh test redefined _native_held, so it asserted a fence that was not
-     * there. See lib/pkg.c's native_held. */
+     * This is the fence around the only removal os-rice performs: see
+     * native_held's xbps branch in lib/pkg.c. */
     osr_sb_write(&sb, "dryrun",
                  "CONFLICT: newthing-1_1 with installed pkg pinnedpkg-3_2 "
                  "(matched by pinnedpkg>=0)\n",
                  0644);
     osr_sb_write(&sb, "held.conf", "ignorepkg=pinnedpkg\n", 0644);
     install("newthing", NULL, NULL, NULL, NULL, NULL);
-    osr_refute_log(&sb, "xbps-remove",
-                   "xbps: a held package is never removed (G2)");
+    osr_refute_log(&sb, "xbps-remove", "xbps: a held package is never removed");
     osr_assert_err(
         &sb, "pinnedpkg-3_2 is held",
         "xbps: the held package is named rather than silently skipped");
@@ -815,7 +860,7 @@ int main(void) {
     osr_sb_real(&sb, "grep");
 
     /* ================================================================
-     * 7. The apt bootstrap-list repair (was apt_sources_conflict.sh)
+     * 7. The apt bootstrap-list repair
      *
      * apt 3.0 (Debian 13+) treats one repo described twice with different
      * signed-by values as a FATAL parse error -- not for our list, for the

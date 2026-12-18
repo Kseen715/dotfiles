@@ -12,8 +12,7 @@
  * asserted instead: the list is the real one and not a stub, it contains the
  * verbs it must, it is sorted, every name in it is a module, and the
  * whole-tree scan overshoots the per-rice list rather than under-painting.
- *
- * Was test/unit/apply_c_parity.sh. See DESIGN 13.
+ * See DESIGN §13.
  */
 #include "../harness.c"
 
@@ -89,6 +88,7 @@ static char *grab(const char *a, const char *b, const char *c) {
 }
 
 int main(void) {
+    /* Over 40 lines: one block per property, then the apply end to end. */
     char *verbs;
     char *all;
     char *again;
@@ -283,7 +283,7 @@ int main(void) {
      *   switch, and the drift would only show up much later.
      *
      *   IT IS IDEMPOTENT. Applying the same theme twice changes nothing on
-     *   disk (SS2).
+     *   disk (§2).
      *
      * Driven through `osr apply theme` directly and NEVER through
      * `install.sh --theme-only`: the runner resolves $OSR_HOME from passwd, so
@@ -312,7 +312,7 @@ int main(void) {
 
         /* A small rice, so the apply narrows to a handful of layers. The theme
          * applied over it is deliberately a DIFFERENT name from the rice: the
-         * two are separate axes (SS6), and conflating them is the bug this
+         * two are separate axes (§6), and conflating them is the bug this
          * arrangement would catch. */
         osr_sb_rm(&sb, "home");
         osr_sb_mkdir(&sb, "home/.config/osr");
@@ -451,7 +451,7 @@ int main(void) {
             hs_path(&toml, hs_text(&sb.root), "home/.config/starship.toml");
             again2 = h_slurp(hs_text(&toml));
             osr_assert_eq(before, again2,
-                          "apply: re-applying the same theme is a no-op (SS2)");
+                          "apply: re-applying the same theme is a no-op (§2)");
             free(again2);
             hs_free(&toml);
         }

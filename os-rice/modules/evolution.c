@@ -1,8 +1,8 @@
 /* modules/evolution.c -- Evolution mail/calendar/contacts, made to look like a
- * 2020s client instead of a 2009 one.
+ * current client.
  *
  * Evolution's appearance comes from three places, and only one of them is a
- * config file, which is why this module is longer than "install a package":
+ * config file:
  *
  *   1. GSettings      layout, density, whether HTML mail is allowed to paint
  *                     its own white background over your dark theme
@@ -17,9 +17,8 @@
  * only if the installed schema actually has it (`gsettings list-keys`). A key
  * this version does not know is a skipped line, not a failed module (§9).
  *
- * evolution-ews is the Exchange/Office365 backend -- the single most common
- * reason an account cannot be added at all, and it is a separate package
- * everywhere.
+ * evolution-ews is the Exchange/Office365 backend: without it such an account
+ * cannot be added at all, and it is a separate package everywhere.
  *
  * The two support packages are what the GSettings half runs on:
  *   dconf   the GSettings *backend*. Without it GSettings falls back to the
@@ -35,23 +34,18 @@
 
 #include <stddef.h>
 
-/* trim_line -- leading blanks off, a trailing comment off, trailing blanks off.
- * Comment handling has to survive hex colors: in `citation-color '#d98cae'`
- * the # is a value, not a comment. So: trim, then drop only a comment that is
- * PRECEDED by whitespace (the same rule lib/pkg.c's pkgmap_one uses), then
- * skip whole-line comments by their first character. */
+/* trim_line -- the len bytes at start into out, without leading blanks, a
+ * trailing comment and trailing blanks. Only a # after whitespace starts a
+ * comment, so a hex color (`citation-color '#d98cae'`) survives; a whole-line
+ * comment is left for the caller to skip by its first character. */
 static void trim_line(Str *out, const char *start, size_t len) {
-    size_t i = 0, end;
+    size_t i = 0, j, end = len;
 
     while (i < len && is_space(start[i])) i++;
-    end = len;
-    {
-        size_t j;
-        for (j = i; j + 1 < len; j++) {
-            if (is_space(start[j]) && start[j + 1] == '#') {
-                end = j;
-                break;
-            }
+    for (j = i; j + 1 < len; j++) {
+        if (is_space(start[j]) && start[j + 1] == '#') {
+            end = j;
+            break;
         }
     }
     while (end > i && is_space(start[end - 1])) end--;
@@ -66,13 +60,15 @@ static const char *after_word(const char *line, const char *word) {
     return line;
 }
 
+/* first_word -- s up to its first space, appended to out. */
 static void first_word(Str *out, const char *s) {
     size_t i = 0;
     while (s[i] != '\0' && s[i] != ' ') i++;
     str_add(out, s, i);
 }
 
-/* has_key -- `as_user gsettings list-keys <schema> | grep -qx <key>`. */
+/* has_key -- does the installed schema have key? `gsettings list-keys`, as
+ * OSR_USER, matched by whole line. */
 static int has_key(const char *schema, const char *key) {
     Str out;
     char *argv[4];
@@ -95,70 +91,72 @@ static int has_key(const char *schema, const char *key) {
     return found;
 }
 
-/* gsettings_apply -- apply `<schema> <key> <value>` lines as OSR_USER, skipping
- * keys the installed version does not have. Comments and blanks ignored. */
+/* apply_setting -- one trimmed `<schema> <key> <value>` line, set as
+ * OSR_USER when the installed schema has the key; counted into set or skip.
+ * A line missing a field is ignored. */
+static void apply_setting(const char *line, long *set, long *skip) {
+    Str schema, key;
+    const char *rest, *val;
+    char *argv[6];
+
+    str_initv(&schema, &key, (Str *)NULL);
+    first_word(&schema, line);
+    rest = after_word(line, str_text(&schema));
+    first_word(&key, rest);
+    val = after_word(rest, str_text(&key));
+
+    if (schema.len == 0 || key.len == 0 || *val == '\0') {
+        str_freev(&schema, &key, (Str *)NULL);
+        return;
+    }
+    if (has_key(str_text(&schema), str_text(&key))) {
+        argv[0] = (char *)osr_gsettings();
+        argv[1] = (char *)"set";
+        argv[2] = schema.p;
+        argv[3] = key.p;
+        argv[4] = (char *)val;
+        argv[5] = NULL;
+        if (osr_run_user_quiet(argv) == 0)
+            (*set)++;
+        else
+            osr_warnf("gsettings set %s %s '%s' failed", str_text(&schema),
+                      str_text(&key), val);
+    } else {
+        (*skip)++;
+    }
+    str_freev(&schema, &key, (Str *)NULL);
+}
+
+/* gsettings_apply -- apply the `<schema> <key> <value>` lines of file as
+ * OSR_USER, skipping keys the installed version does not have (a key that
+ * comes and goes between releases is a skipped line, not a failure). Comments
+ * and blanks are ignored; a missing file does nothing. */
 static void gsettings_apply(const char *file) {
     char *buf;
     size_t len;
     size_t pos = 0;
     Line raw;
-    Str base;
+    Str base, line;
     long set = 0, skip = 0;
 
     buf = slurp(file, &len);
     if (buf == NULL) return;
 
-    str_init(&base);
+    str_initv(&base, &line, (Str *)NULL);
     base_of(&base, file);
     if (!osr_have_cmd(osr_gsettings())) {
         osr_warnf("gsettings not available - skipping %s", str_text(&base));
-        str_free(&base);
-        free(buf);
-        return;
+    } else {
+        while (next_line(buf, len, &pos, &raw)) {
+            str_reset(&line);
+            trim_line(&line, raw.start, raw.len);
+            if (line.len > 0 && str_text(&line)[0] != '#')
+                apply_setting(str_text(&line), &set, &skip);
+        }
+        osr_infof("%s: %ld key(s) applied, %ld not present in this version",
+                  str_text(&base), set, skip);
     }
-
-    while (next_line(buf, len, &pos, &raw)) {
-        Str line, schema, key;
-        const char *rest, *val;
-        char *argv[6];
-
-        str_init(&line);
-        trim_line(&line, raw.start, raw.len);
-        if (line.len == 0 || str_text(&line)[0] == '#') {
-            str_free(&line);
-            continue;
-        }
-
-        str_initv(&schema, &key, (Str *)NULL);
-        first_word(&schema, str_text(&line));
-        rest = after_word(str_text(&line), str_text(&schema));
-        first_word(&key, rest);
-        val = after_word(rest, str_text(&key));
-
-        if (schema.len == 0 || key.len == 0 || *val == '\0') {
-            str_freev(&line, &schema, &key, (Str *)NULL);
-            continue;
-        }
-        if (has_key(str_text(&schema), str_text(&key))) {
-            argv[0] = (char *)osr_gsettings();
-            argv[1] = (char *)"set";
-            argv[2] = schema.p;
-            argv[3] = key.p;
-            argv[4] = (char *)val;
-            argv[5] = NULL;
-            if (osr_run_user_quiet(argv) == 0)
-                set++;
-            else
-                osr_warnf("gsettings set %s %s '%s' failed", str_text(&schema),
-                          str_text(&key), val);
-        } else {
-            skip++;
-        }
-        str_freev(&line, &schema, &key, (Str *)NULL);
-    }
-    osr_infof("%s: %ld key(s) applied, %ld not present in this version",
-              str_text(&base), set, skip);
-    str_free(&base);
+    str_freev(&base, &line, (Str *)NULL);
     free(buf);
 }
 
@@ -179,6 +177,76 @@ static void prefix_exec(Str *out, const char *text, size_t len) {
     }
 }
 
+/* install_launcher -- a copy of the first packaged Evolution .desktop with
+ * every Exec= under GTK_THEME=osr-evolution, in apps (which XDG ranks above
+ * /usr). Warns when no launcher exists. 0 when the copy could not be
+ * written. */
+static int install_launcher(const char *apps) {
+    /* Both names the packages ship. */
+    static const char *const launchers[] = {
+        "/usr/share/applications/org.gnome.Evolution.desktop",
+        "/usr/share/applications/evolution.desktop", NULL
+    };
+    Str base, body, dst;
+    const char *found = NULL;
+    char *entry = NULL;
+    size_t i, elen = 0;
+    int ok = 1;
+
+    for (i = 0; launchers[i] != NULL && entry == NULL; i++) {
+        found = launchers[i];
+        if (file_exists(found)) entry = slurp(found, &elen);
+    }
+
+    if (entry == NULL) {
+        /* The theme is installed either way, but nothing selects it. */
+        osr_warn("no Evolution .desktop in /usr/share/applications - theme "
+                 "installed but not selected (rerun this module after "
+                 "installing evolution)");
+    } else {
+        str_initv(&base, &body, &dst, (Str *)NULL);
+        base_of(&base, found);
+        osr_infof("installing themed launcher: %s", str_text(&base));
+        prefix_exec(&body, entry, elen);
+        free(entry);
+        str_addzz(&dst, apps, "/", str_text(&base), (const char *)NULL);
+        ok = osr_write_user(str_text(&dst), str_text(&body));
+        str_freev(&base, &body, &dst, (Str *)NULL);
+    }
+    return ok;
+}
+
+/* install_private_theme -- the rice's Evolution gtk.css as a private GTK theme,
+ * selected by a launcher override. 1 when the theme has no gtk.css. */
+static int install_private_theme(void) {
+    Str theme_dir, dst, apps;
+    char *argv[3];
+    int ok = 1;
+
+    /* GTK3 has no per-application CSS selector, so anything in
+     * ~/.config/gtk-3.0/gtk.css would restyle every GTK app. The theme
+     * imports Adwaita-dark from GTK's resource bundle and overrides on top. */
+    str_initv(&theme_dir, &dst, &apps, (Str *)NULL);
+    str_addzz(&theme_dir, osr_mod_home(),
+              "/.local/share/themes/osr-evolution/gtk-3.0", (const char *)NULL);
+    str_addzz(&dst, str_text(&theme_dir), "/gtk.css", (const char *)NULL);
+    if (osr_mkdir_p(str_text(&theme_dir))
+        && osr_install_theme_layer("evolution", "gtk.css", str_text(&dst))) {
+        str_addzz(&apps, osr_mod_home(), "/.local/share/applications",
+                  (const char *)NULL);
+        ok = osr_mkdir_p(str_text(&apps));
+        ok = install_launcher(str_text(&apps)) && ok;
+        if (osr_have_cmd("update-desktop-database")) {
+            argv[0] = (char *)"update-desktop-database";
+            argv[1] = apps.p;
+            argv[2] = NULL;
+            (void)osr_run_user_quiet(argv);
+        }
+    }
+    str_freev(&theme_dir, &dst, &apps, (Str *)NULL);
+    return ok;
+}
+
 int osrm_evolution(void) {
     static const char *const pkgs[] = { "evolution",
                                         "evolution-data-server",
@@ -187,94 +255,29 @@ int osrm_evolution(void) {
                                         "glib2",
                                         "gsettings-desktop-schemas",
                                         NULL };
-    /* Both names the packages ship. */
-    static const char *const launchers[] = {
-        "/usr/share/applications/org.gnome.Evolution.desktop",
-        "/usr/share/applications/evolution.desktop", NULL
-    };
-    Str path, theme_dir, dst;
-    size_t i;
+    Str path;
+    char *argv[5];
     int ok;
 
     ok = osr_pkg_install_step("Installing Evolution", pkgs);
 
-    /* --- 1. GSettings ---------------------------------------------------- */
+    /* Behaviour is dotfiles-owned, appearance rice-owned (§6). */
     str_init(&path);
     str_addzz(&path, osr_mod_dotfiles(), "/evolution/gsettings.conf",
               (const char *)NULL);
-    gsettings_apply(str_text(&path)); /* behaviour, dotfiles-owned */
+    gsettings_apply(str_text(&path));
     if (*osr_mod_theme_dir() != '\0') {
         str_setz(&path, osr_mod_theme_dir(), "/config/evolution/gsettings.conf",
                  (const char *)NULL);
-        gsettings_apply(str_text(&path)); /* appearance, rice-owned (§6) */
+        gsettings_apply(str_text(&path));
     }
+    str_free(&path);
 
-    /* --- 2. the scoped GTK theme ------------------------------------------
-     * A private theme rather than an addition to ~/.config/gtk-3.0/gtk.css:
-     * GTK3 has no per-application CSS selector, so anything written there would
-     * restyle every GTK app on the machine. The theme imports Adwaita-dark from
-     * GTK's own resource bundle and only overrides on top of it. */
-    str_initv(&theme_dir, &dst, (Str *)NULL);
-    str_addzz(&theme_dir, osr_mod_home(),
-              "/.local/share/themes/osr-evolution/gtk-3.0", (const char *)NULL);
-    str_addzz(&dst, str_text(&theme_dir), "/gtk.css", (const char *)NULL);
-    if (osr_mkdir_p(str_text(&theme_dir))
-        && osr_install_theme_layer("evolution", "gtk.css", str_text(&dst))) {
-        /* .desktop override that selects it. A user-level copy in
-         * ~/.local/share/applications wins over the packaged one without
-         * touching /usr, and `update-desktop-database` is what makes the menu
-         * notice. */
-        Str apps;
-        int done = 0;
+    ok = install_private_theme() && ok;
 
-        str_init(&apps);
-        str_addzz(&apps, osr_mod_home(), "/.local/share/applications",
-                  (const char *)NULL);
-        ok = osr_mkdir_p(str_text(&apps)) && ok;
-
-        for (i = 0; launchers[i] != NULL && !done; i++) {
-            Str base, body;
-            char *entry;
-            size_t elen;
-
-            if (!file_exists(launchers[i])) continue;
-            entry = slurp(launchers[i], &elen);
-            if (entry == NULL) continue;
-
-            str_initv(&base, &body, (Str *)NULL);
-            base_of(&base, launchers[i]);
-            osr_infof("installing themed launcher: %s", str_text(&base));
-            prefix_exec(&body, entry, elen);
-            free(entry);
-
-            str_setz(&dst, str_text(&apps), "/", str_text(&base),
-                     (const char *)NULL);
-            ok = osr_write_user(str_text(&dst), str_text(&body)) && ok;
-            done = 1;
-            str_freev(&base, &body, (Str *)NULL);
-        }
-        /* The theme is installed either way, but without the launcher nothing
-         * selects it -- say so instead of leaving a theme dir nobody reads. */
-        if (!done)
-            osr_warn("no Evolution .desktop in /usr/share/applications - theme "
-                     "installed but not selected (rerun this module after "
-                     "installing evolution)");
-        if (osr_have_cmd("update-desktop-database")) {
-            char *argv[3];
-            argv[0] = (char *)"update-desktop-database";
-            argv[1] = apps.p;
-            argv[2] = NULL;
-            (void)osr_run_user_quiet(argv);
-        }
-        str_free(&apps);
-    }
-
-    /* --- 3. mail defaults --------------------------------------------------
-     * Evolution registers itself as a mailto: handler only once it has run.
-     * Claim it now so a link in the browser opens the client the rice actually
-     * installed. */
+    /* Evolution registers itself as the mailto: handler only once it has
+     * run; claimed now, a browser link opens the client the rice installed. */
     if (osr_have_cmd("xdg-mime")) {
-        char *argv[5];
         argv[0] = (char *)"xdg-mime";
         argv[1] = (char *)"default";
         argv[2] = (char *)"org.gnome.Evolution.desktop";
@@ -282,7 +285,5 @@ int osrm_evolution(void) {
         argv[4] = NULL;
         (void)osr_run_user_quiet(argv);
     }
-
-    str_freev(&path, &theme_dir, &dst, (Str *)NULL);
     return ok;
 }

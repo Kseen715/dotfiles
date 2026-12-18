@@ -1,41 +1,29 @@
 /* lib/build.c -- the `source:` providers: one builder per package a manager
  * cannot serve on some target, plus the toolkit they are written against.
  *
- * A builder is named by a pkgmap row -- `lsd@jammy = source:provide_lsd_deb`,
- * `wezterm@arm64 = source:provide_wezterm` -- and lib/pkg.c looks that name up
- * in the registry at the bottom of this file. Why a function and not a URL: a
- * URL can only ever say "download this", while a builder can resolve a
- * version, pick an asset per architecture, install its own build dependencies
- * back through the same map, clone with submodules, run a compiler, retry a
- * different way, and place several binaries at the end. The map row stays
- * logic-free either way; the logic lives here, in one named place per package.
+ * A builder is named by a pkgmap row (`lsd@jammy = source:provide_lsd_deb`),
+ * which lib/pkg.c looks up in the registry at the bottom of this file. A
+ * function rather than a URL: a builder resolves a version, picks an asset
+ * per architecture, installs its own build dependencies through the same map
+ * and compiles, while the map row stays logic-free.
  *
- * Idempotency belongs to the CALLER, not the builder: lib/pkg.c probes whether
- * the program is already there and never enters a builder that has no work to
- * do. An unknown builder name is a map error, reported as such, never a silent
- * skip.
+ * Idempotency belongs to the caller: lib/pkg.c probes whether the program is
+ * there and enters a builder only when there is work to do, unless the
+ * registry marks it as one that compares versions itself (`upgrades`).
  *
- * THREE PARTS, in this order:
+ * Three parts, in this order:
+ *   1. the artifact helpers: which release asset to take and what kind of
+ *      file it is. Pure string work, shared by both systems and tested on any
+ *      host (test/unit_c/artifact_test.c).
+ *   2. the POSIX builders. Each resolves its own version and architecture;
+ *      installing is left to the system's own commands (install, make
+ *      install, apt-get).
+ *   3. the Windows builders and their toolkit, which write under
+ *      %LOCALAPPDATA%\osr.
  *
- *   1. the artifact helpers -- which release asset to take, what kind of file
- *      it is, how to read a builder's spec. Pure string work with no I/O in
- *      it, shared by both systems, and unit-tested on whichever host happens
- *      to run the suite (test/unit_c/winbin_test.c).
- *   2. the POSIX builders, plus both archive primitives. Each resolves its
- *      own version (osr_github_latest) and architecture, so the pkgmap row
- *      and the rice list stay logic-free. mktemp and find are done in
- *      process; installing is left to the system's own commands (install,
- *      make install, apt-get).
- *   3. the Windows builders and the toolkit under them -- fetch a release
- *      asset, unpack it, find the executable, put a directory on PATH, hand a
- *      file to a vendor installer. Everything they write goes under
- *      %LOCALAPPDATA%\osr, so a builder needs no elevation unless it chooses
- *      to run a system-wide installer and says so in the registry.
- *
- * A builder returns 1 for success. A POSIX builder that fails calls osr_die:
- * a half-installed program is not something to limp on from. The Windows
- * builders warn and return 0 instead, because their caller already has a
- * "report it and carry on" contract -- see lib/pkg.c.
+ * A POSIX builder that fails calls osr_die: a half-installed program is not
+ * something to limp on from. A Windows builder warns and returns 0, because
+ * its caller in lib/pkg.c reports and carries on.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -58,10 +46,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "elevate.h"
-#include "fetch.h"
 #else
 #include <dirent.h>
 #include <fcntl.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
@@ -69,13 +57,26 @@
 #include <unistd.h>
 #endif
 
+/* LOCAL_APPS_DIR -- where a builder's own .desktop entries go: XDG's default
+ * data dirs include it, and no package manager writes there. */
+#define LOCAL_APPS_DIR "/usr/local/share/applications"
+
+/* Builder -- one registry row. upgrades: the builder compares the installed
+ * version with the newest release itself, so a caller enters it even when the
+ * command is on PATH. needs_admin: its recipe ends in a system-wide
+ * installer (Windows). */
+typedef struct {
+    const char *name;
+    int (*fn)(void);
+    int upgrades;
+    int needs_admin;
+} Builder;
+
 /* ===========================================================================
  * 1. the artifact helpers
  *
- * No I/O, so the rules that decide WHICH file gets downloaded and WHAT it is
- * can be asserted without a network -- and on any host, which is why they sit
- * above the split rather than inside the Windows body that is their only
- * caller today.
+ * No I/O, so the rules that decide which file gets downloaded and what it is
+ * can be asserted without a network, on any host.
  * ======================================================================== */
 
 int osr_glob_match(const char *pattern, const char *text) {
@@ -106,27 +107,6 @@ int osr_glob_match(const char *pattern, const char *text) {
     return *p == '\0';
 }
 
-/* basename_of -- the part of a URL after the last '/'. */
-static const char *basename_of(const char *url) {
-    const char *slash = strrchr(url, '/');
-    return (slash != NULL) ? slash + 1 : url;
-}
-
-/* cat_bounded -- append src to dst, or refuse and leave dst untouched when
- * it would not fit. Every path and command below is assembled with this
- * rather than sprintf: the inputs are filesystem paths whose lengths are
- * only known at runtime, and a silently truncated path is a command that
- * acts on the wrong file. Returns 1 when the append happened.
- */
-static int cat_bounded(char *dst, unsigned long dst_sz, const char *src) {
-    unsigned long dst_len = (unsigned long)strlen(dst);
-    unsigned long src_len = (unsigned long)strlen(src);
-
-    if (dst_len + src_len >= dst_sz) return 0;
-    memcpy(dst + dst_len, src, src_len + 1);
-    return 1;
-}
-
 /* ends_with_ci -- case-insensitive suffix test, without depending on a
  * platform's _stricmp in this portable half of the file. */
 static int ends_with_ci(const char *text, const char *suffix) {
@@ -150,10 +130,6 @@ static int ends_with_ci(const char *text, const char *suffix) {
 osr_artifact_kind osr_artifact_kind_of_file(const char *filename) {
     if (ends_with_ci(filename, ".zip")) return OSR_ARTIFACT_ZIP;
     if (ends_with_ci(filename, ".msi")) return OSR_ARTIFACT_MSI;
-    /* A bare .exe is assumed to be the program, not an installer: that is
-     * what vendors publish alongside archives, and a builder that means
-     * otherwise says so with an explicit `setup,` kind (whose silent
-     * switches it must supply anyway). */
     if (ends_with_ci(filename, ".exe")) return OSR_ARTIFACT_EXE;
     return OSR_ARTIFACT_AUTO;
 }
@@ -161,6 +137,7 @@ osr_artifact_kind osr_artifact_kind_of_file(const char *filename) {
 int osr_parse_artifact_spec(const char *spec, osr_artifact_kind *kind,
                             char *args, unsigned long args_sz, char *source,
                             unsigned long source_sz) {
+    /* Over 40 lines: a kind table, then the kind and its switches. */
     static const struct {
         const char *name;
         osr_artifact_kind kind;
@@ -180,9 +157,9 @@ int osr_parse_artifact_spec(const char *spec, osr_artifact_kind *kind,
 
     if (spec == NULL || spec[0] == '\0') return 0;
 
-    /* The kind, if present, is the text before the first ':'. A plain URL
-     * puts "https" there and a gh source puts "gh", neither of which is a
-     * kind -- so an unprefixed spec falls through untouched. */
+    /* A plain URL puts "https" before the first ':' and a gh source puts
+     * "gh", neither of which is a kind, so an unprefixed spec falls through
+     * untouched. */
     colon = strchr(spec, ':');
     if (colon != NULL) {
         head_len = (unsigned long)(colon - spec);
@@ -195,8 +172,7 @@ int osr_parse_artifact_spec(const char *spec, osr_artifact_kind *kind,
 
             *kind = kinds[i].kind;
 
-            /* `setup,/S,/NORESTART:` -- the switches after the kind become
-             * the installer's arguments, one per comma. */
+            /* `setup,/S,/NORESTART:` */
             if (comma != NULL) {
                 unsigned long args_len = head_len - name_len - 1;
                 if (args_len >= args_sz) return 0;
@@ -233,8 +209,6 @@ int osr_pick_release_asset(const char *json, const char *pattern, char *out,
         if (p == NULL) return 0;
         p += sizeof(key) - 1;
 
-        /* ... "browser_download_url" : "https://..." -- tolerate any
-         * spacing between the key, the colon and the value. */
         while (*p == ' ' || *p == '\t' || *p == ':') p++;
         if (*p != '"') continue;
 
@@ -246,9 +220,7 @@ int osr_pick_release_asset(const char *json, const char *pattern, char *out,
         if (len < out_sz) {
             memcpy(out, start, len);
             out[len] = '\0';
-            /* Matching the filename, never the whole URL, so a pattern can
-             * never be satisfied by something in the host or path. */
-            if (osr_glob_match(pattern, basename_of(out))) return 1;
+            if (osr_glob_match(pattern, osr_basename(out))) return 1;
             out[0] = '\0';
         }
 
@@ -264,17 +236,12 @@ int osr_pick_release_asset(const char *json, const char *pattern, char *out,
 
 /* --- small local plumbing --------------------------------------------- */
 
-/* tmp_root -- ${TMPDIR:-/tmp}, with no trailing slash. */
-static const char *tmp_root(void) {
-    const char *t = env_str("TMPDIR", "/tmp");
-    return *t != '\0' ? t : "/tmp";
-}
-
-/* make_tmp_dir -- `mktemp -d`. */
+/* make_tmp_dir -- `mktemp -d`: a new private directory under $TMPDIR, its
+ * path into out; 0 when it cannot be made. The caller removes it. */
 static int make_tmp_dir(Str *out) {
     Str tpl;
     str_init(&tpl);
-    str_addzz(&tpl, tmp_root(), "/tmp.XXXXXX", (const char *)NULL);
+    str_addzz(&tpl, osr_tmpdir(), "/tmp.XXXXXX", (const char *)NULL);
     if (mkdtemp(tpl.p) == NULL) {
         str_free(&tpl);
         return 0;
@@ -294,16 +261,6 @@ static void rm_rf(const char *path) {
     argv[2] = (char *)path;
     argv[3] = NULL;
     (void)osr_run_quiet(argv);
-}
-
-/* rm_rf_user -- the same as OSR_USER, for a checkout that account owns. */
-static void rm_rf_user(const char *path) {
-    char *argv[4];
-    argv[0] = (char *)"rm";
-    argv[1] = (char *)"-rf";
-    argv[2] = (char *)path;
-    argv[3] = NULL;
-    (void)osr_run_user(argv);
 }
 
 /* find_walk -- `find <dir> -type f ... | head -n 1`, in process. name
@@ -360,12 +317,9 @@ static int find_path(Str *out, const char *dir, const char *suffix) {
     return find_walk(out, dir, NULL, suffix, 64);
 }
 
-/* first_subdir -- `find <dir> -mindepth 1 -maxdepth 1 -type d | head -n 1`: the
- * single versioned directory a vendor tarball unpacks into. Sorted, via
- * osr_list_dir, because readdir order is the filesystem's and a tarball that
- * unpacks into two directories would otherwise pick a different one per
- * machine -- a build that succeeds here and fails there for no visible
- * reason. */
+/* first_subdir -- `find <dir> -mindepth 1 -maxdepth 1 -type d | head -n 1`:
+ * the single versioned directory a vendor tarball unpacks into. Sorted, so
+ * an archive with two directories picks the same one on every machine. */
 static int first_subdir(Str *out, const char *dir) {
     Str names;
     size_t pos = 0;
@@ -392,13 +346,14 @@ static int first_subdir(Str *out, const char *dir) {
     return found;
 }
 
-/* make_tmp_file -- `mktemp`, for the builders that stage ONE file. */
+/* make_tmp_file -- `mktemp`: a new empty file under $TMPDIR, its path into
+ * out; 0 when it cannot be made. The caller unlinks it. */
 static int make_tmp_file(Str *out) {
     Str tpl;
     int fd;
 
     str_init(&tpl);
-    str_addzz(&tpl, tmp_root(), "/tmp.XXXXXX", (const char *)NULL);
+    str_addzz(&tpl, osr_tmpdir(), "/tmp.XXXXXX", (const char *)NULL);
     fd = mkstemp(tpl.p);
     if (fd < 0) {
         str_free(&tpl);
@@ -411,14 +366,14 @@ static int make_tmp_file(Str *out) {
     return 1;
 }
 
-/* refresh_desktop_db -- `command -v update-desktop-database && as_root
- * update-desktop-database /usr/share/applications >/dev/null 2>&1 || :` -- the
- * best-effort tail of every builder that writes a .desktop entry. */
-static void refresh_desktop_db(void) {
+/* refresh_desktop_db -- `update-desktop-database <dir>` as root when the tool
+ * exists: the best-effort tail of every builder that writes a .desktop
+ * entry. */
+static void refresh_desktop_db(const char *dir) {
     char *argv[3];
     if (!osr_have_cmd("update-desktop-database")) return;
     argv[0] = (char *)"update-desktop-database";
-    argv[1] = (char *)"/usr/share/applications";
+    argv[1] = (char *)dir;
     argv[2] = NULL;
     (void)osr_run_root_quiet(argv);
 }
@@ -435,14 +390,8 @@ static int has_text(const char *hay, size_t len, const char *needle) {
     return 0;
 }
 
-/* unpack / unpack_root -- every archive this file opens goes through
- * lib/archive.c, which prefers the system tar or unzip when the box has one
- * and falls back to the vendored decoders when it does not, so a build box
- * without tar can still unpack.
- *
- * unpack_root is for the destinations under /opt and /usr that need
- * privilege to write; it hands the whole extraction to the privileged half
- * rather than unpacking somewhere writable and copying. */
+/* unpack -- extract archive into dir through lib/archive.c (the system tar
+ * or unzip, else the vendored decoders); 1 on success. */
 static int unpack(const char *archive, const char *dir) {
     OsrExtract o;
     osr_extract_init(&o);
@@ -451,6 +400,9 @@ static int unpack(const char *archive, const char *dir) {
     return osr_extract(&o);
 }
 
+/* unpack_root -- unpack as root, dropping strip leading path components, for
+ * a destination under /opt or /usr: the extraction itself is privileged
+ * rather than unpacked somewhere writable and copied. */
 static int unpack_root(const char *archive, const char *dir, int strip) {
     OsrExtract o;
     osr_extract_init(&o);
@@ -461,13 +413,10 @@ static int unpack_root(const char *archive, const char *dir, int strip) {
     return osr_extract(&o);
 }
 
-/* pkgconfig_env -- the `PKG_CONFIG_PATH=<value>` assignment for `env`.
- *
- * A pkg-config from Homebrew/conda/nix shadows the system one on PATH and
- * searches ONLY its own prefix, so a source build fails on system libs that ARE
- * installed (wayland-client for wezterm, gtk4 for ghostty). Appending the
- * standard dirs costs nothing when the system pkg-config is in use: they are
- * already its defaults, and dirs that do not exist are ignored. */
+/* pkgconfig_env -- the `PKG_CONFIG_PATH=<value>` assignment for `env`, with
+ * the system pkgconfig dirs appended. A pkg-config from Homebrew, conda or
+ * nix shadows the system one and searches only its own prefix, so a source
+ * build would miss system libs that are installed (wayland-client, gtk4). */
 static void pkgconfig_env(Str *out) {
     const char *had = env_str("PKG_CONFIG_PATH", "");
     struct utsname u;
@@ -518,8 +467,9 @@ static void jobs_flag(Str *out) {
  * caller: a build runs as OSR_USER, its install as root (§8). */
 typedef enum { AS_SELF, AS_ROOT, AS_USER } As;
 
-/* run_in_dir -- `( cd <dir> && [as_root|as_user] <argv> )`: the fork only
- * keeps the chdir out of this process. */
+/* run_in_dir -- `( cd <dir> && [as_root|as_user] <argv> )`, its exit status
+ * (127 when it cannot start). The fork only keeps the chdir out of this
+ * process. */
 static int run_in_dir(const char *dir, As as, char *const argv[]) {
     pid_t pid;
     int rc;
@@ -538,59 +488,106 @@ static int run_in_dir(const char *dir, As as, char *const argv[]) {
     return rc < 0 ? 127 : rc;
 }
 
-/* pkg -- `pkg_install <names...>` for a builder's own prerequisites (§1a). */
+/* pkg -- osr_pkg_install for a builder's own prerequisites (§1a), its result
+ * ignored: the build that follows fails on what is missing. */
 static void pkg(const char *const names[]) { (void)osr_pkg_install(names); }
 
-/* --- version probes, for the builders whose idempotency is a VERSION ----
- * Two builders (fzf, chafa) are not satisfied by `command -v <name>`: an older
- * build of either is present, answers the probe, and still cannot do the one
- * thing it was installed for. Both check it the same way, so it is one set of
- * helpers here. */
+/* read_stamp -- the version a builder stamped into path, "" when there is
+ * no stamp. */
+static void read_stamp(Str *out, const char *path) {
+    size_t len;
+    char *text = slurp(path, &len);
 
-/* version_2 -- the first MAJOR.MINOR of a --version line. Only the FIRST run
- * of digits in the line counts, and only when a dot and more digits follow
- * it: "fzf 3 (0.74)" carries no version. */
-static int version_2(Str *out, const char *line) {
+    str_reset(out);
+    if (text == NULL) return;
+    str_add(out, text, len);
+    str_trim_trailing(out, '\n');
+    free(text);
+}
+
+/* link_bin -- `ln -sf <target> /usr/local/bin/<name>` as root. */
+static void link_bin(const char *target, const char *name) {
+    Str dst;
+    char *argv[5];
+
+    str_init(&dst);
+    str_setz(&dst, "/usr/local/bin/", name, (const char *)NULL);
+    argv[0] = (char *)"ln";
+    argv[1] = (char *)"-sf";
+    argv[2] = (char *)target;
+    argv[3] = dst.p;
+    argv[4] = NULL;
+    (void)osr_run_root(argv);
+    str_free(&dst);
+}
+
+/* --- version probes ------------------------------------------------------
+ * A builder that installs an upstream release compares the version on the box
+ * with the newest release, so a rerun upgrades instead of skipping. */
+
+/* version_full -- the first dotted version of a --version line ("2.63.0" in
+ * "gh version 2.63.0 (2024-11-27)"). Only the FIRST run of digits counts, and
+ * only when a dot and more digits follow it: "fzf 3 (0.74)" has none. */
+static int version_full(Str *out, const char *line) {
     const char *p = line;
-    const char *maj, *min;
+    const char *start;
 
     while (*p != '\0' && (*p < '0' || *p > '9')) p++;
-    if (*p == '\0') return 0;
-    maj = p;
+    start = p;
     while (*p >= '0' && *p <= '9') p++;
-    if (*p != '.') return 0;
-    p++;
-    min = p;
-    while (*p >= '0' && *p <= '9') p++;
-    if (p == min) return 0;
+    if (p == start || *p != '.' || p[1] < '0' || p[1] > '9') return 0;
+    while (*p == '.' && p[1] >= '0' && p[1] <= '9') {
+        p++;
+        while (*p >= '0' && *p <= '9') p++;
+    }
     str_reset(out);
-    str_add(out, maj, (size_t)(p - maj));
+    str_add(out, start, (size_t)(p - start));
     return 1;
 }
 
-/* tool_version_2 -- MAJOR.MINOR of a tool on PATH, 0 when there is no such
- * tool or its first line carries no version. */
-static int tool_version_2(Str *out, const char *tool) {
+/* tool_version -- the version on the first line `<tool> <arg>` prints, 0 when
+ * there is no such tool or the line carries none. */
+static int tool_version(Str *out, const char *tool, const char *arg) {
     Str raw;
     char *argv[3];
     size_t pos = 0;
     Line l;
     int ok = 0;
 
+    str_reset(out);
     if (!osr_have_cmd(tool)) return 0;
     str_init(&raw);
     argv[0] = (char *)tool;
-    argv[1] = (char *)"--version";
+    argv[1] = (char *)arg;
     argv[2] = NULL;
     (void)osr_run_capture(argv, &raw);
     if (next_line(str_text(&raw), raw.len, &pos, &l)) {
         Str first;
         str_init(&first);
         str_add(&first, l.start, l.len);
-        ok = version_2(out, str_text(&first));
+        ok = version_full(out, str_text(&first));
         str_free(&first);
     }
     str_free(&raw);
+    return ok;
+}
+
+/* tool_version_2 -- MAJOR.MINOR of a tool on PATH, 0 when there is no such
+ * tool or its first line carries no version. */
+static int tool_version_2(Str *out, const char *tool) {
+    Str full;
+    const char *dot;
+    int ok;
+
+    str_init(&full);
+    ok = tool_version(&full, tool, "--version");
+    if (ok) {
+        dot = strchr(strchr(str_text(&full), '.') + 1, '.');
+        str_reset(out);
+        str_add(out, str_text(&full),
+                dot != NULL ? (size_t)(dot - str_text(&full)) : full.len);
+    }
+    str_free(&full);
     return ok;
 }
 
@@ -603,6 +600,60 @@ static int version_ge(const char *have, const char *want) {
 
     if (hmaj != wmaj) return hmaj > wmaj;
     return hmin >= wmin;
+}
+
+/* tag_newer -- `sort -V | tail -n 1` over two vN.N.N tags: is a the later
+ * release? Dotted numeric compare, leading v ignored. */
+static int tag_newer(const char *a, const char *b) {
+    const char *p = a, *q = b;
+
+    if (*p == 'v') p++;
+    if (*q == 'v') q++;
+    for (;;) {
+        long x = atol(p), y = atol(q);
+        if (x != y) return x > y;
+        p = strchr(p, '.');
+        q = strchr(q, '.');
+        if (p == NULL) return 0; /* equal, or a is shorter */
+        if (q == NULL) return 1;
+        p++;
+        q++;
+    }
+}
+
+/* version_plan -- say what replacing have ("" when nothing is installed) with
+ * want means: 0 after "<name> <want> is already installed", 1 after
+ * "installing <name> <want>" or "upgrading <name> <have> -> <want>". */
+static int version_plan(const char *name, const char *have, const char *want) {
+    if (strcmp(have, want) == 0) {
+        osr_infof("%s %s is already installed - skipping the download", name,
+                  want);
+        return 0;
+    }
+    if (*have == '\0') {
+        osr_infof("installing %s %s", name, want);
+    } else if (tag_newer(want, have)) {
+        osr_infof("upgrading %s %s -> %s", name, have, want);
+    } else {
+        /* A distro or a dev build ahead of the release: never downgrade. */
+        osr_infof("%s %s is newer than the release %s - keeping it", name, have,
+                  want);
+        return 0;
+    }
+    return 1;
+}
+
+/* release_plan -- version_plan for the version `<tool> <arg>` reports. */
+static int release_plan(const char *name, const char *tool, const char *arg,
+                        const char *want) {
+    Str have;
+    int todo;
+
+    str_init(&have);
+    (void)tool_version(&have, tool, arg);
+    todo = version_plan(name, str_text(&have), want);
+    str_free(&have);
+    return todo;
 }
 
 /* --- the shared primitives ------------------------------------------- */
@@ -645,11 +696,10 @@ int osr_install_tarball_bin(const char *url, const char *bin) {
 }
 
 /* install_zip_bins -- the .zip counterpart of osr_install_tarball_bin, for
- * an upstream that ships no tarball (yazi), and for several binaries out of
- * the one archive. Unlike the tarball primitive it WARNS AND RETURNS 0 rather
- * than stopping the run, because its only caller has a fallback route and a
- * hard exit here would take that away. */
+ * several binaries out of one archive (NULL-terminated bins). Warns and
+ * returns 0 on failure rather than dying: its caller has a fallback route. */
 static int install_zip_bins(const char *url, const char *const bins[]) {
+    /* Over 40 lines: download, unpack, then install each binary. */
     Str tmp, zip_path, found, dest;
     char *argv[7];
     size_t i;
@@ -692,9 +742,9 @@ static int install_zip_bins(const char *url, const char *const bins[]) {
     return ok;
 }
 
-/* install_local_deb -- the tail both .deb builders share: download it next to
- * the other temporaries, hand the file to apt-get (which pulls its deps), then
- * drop it whether or not the install worked. */
+/* install_local_deb -- download url as $TMPDIR/<deb>, hand it to apt-get
+ * (which pulls its deps) and remove it; what names the program in errors.
+ * Dies on failure. */
 static int install_local_deb(const char *url, const char *deb,
                              const char *what) {
     Str tmp;
@@ -702,7 +752,7 @@ static int install_local_deb(const char *url, const char *deb,
     int rc;
 
     str_init(&tmp);
-    str_addzz(&tmp, tmp_root(), "/", deb, (const char *)NULL);
+    str_addzz(&tmp, osr_tmpdir(), "/", deb, (const char *)NULL);
     if (!osr_fetch_download(url, tmp.p, 0))
         osr_die("failed to download %s", url);
 
@@ -727,14 +777,14 @@ static void tag_of(Str *out, const char *repo) {
         osr_die("failed to resolve the latest release of %s", repo);
 }
 
-/* arch -- $OSR_ARCH / $OSR_ARCH_DEB, which osr_detect exported. */
+/* arch -- $OSR_ARCH, the uname arch osr_detect exported ("x86_64"). */
 static const char *arch(void) { return env_str("OSR_ARCH", ""); }
+/* arch_deb -- $OSR_ARCH_DEB, the same in dpkg's spelling ("amd64"). */
 static const char *arch_deb(void) { return env_str("OSR_ARCH_DEB", ""); }
 
-/* tag_bare -- the release tag without its leading `v`: the version as the
- * asset NAMES it (gh_2.63.0_..., fzf-0.74.3-...), where the tag itself is
- * v2.63.0. Both spellings appear in one URL often enough that writing the
- * conditional out by hand each time was its own source of typos. */
+/* tag_bare -- the release tag without its leading `v`: the version as an
+ * asset names it (fzf-0.74.3-...) where the tag is v0.74.3. Points into
+ * tag. */
 static const char *tag_bare(const Str *tag) {
     const char *t = str_text(tag);
     return t + (t[0] == 'v' ? 1 : 0);
@@ -761,22 +811,39 @@ static const char *arch_map(const char *const pairs[], const char *what) {
     return NULL;
 }
 
+/* release_check -- the newest release tag of repo into tag, then
+ * release_plan against `<tool> --version`. 1 when there is a release to
+ * install; 0 when the installed one is current, or when the lookup failed and
+ * a copy is in place (kept, with a warning). Dies with neither. */
+static int release_check(Str *tag, const char *repo, const char *name,
+                         const char *tool) {
+    Str have;
+    int known;
+
+    str_reset(tag);
+    if (osr_github_latest_quiet(tag, repo))
+        return release_plan(name, tool, "--version", tag_bare(tag));
+    str_init(&have);
+    known = tool_version(&have, tool, "--version");
+    if (known)
+        osr_warnf("could not look up the latest %s release - keeping %s %s",
+                  repo, name, str_text(&have));
+    str_free(&have);
+    if (!known) osr_die("failed to resolve the latest release of %s", repo);
+    return 0;
+}
+
 /* --- the builders ---------------------------------------------------- */
 
-/* provide_yazi_bin -- Yazi from its official prebuilt release archive, falling
- * back to `cargo install` (the crates route upstream documents) where there is
- * no asset for this target or the download does not come through. Upstream
- * ships one .zip holding BOTH binaries -- `yazi` (the TUI) and `ya` (the
- * package/plugin CLI modules/yazi.c's package.toml layer needs) -- so either
- * route installs the pair.
- *
- * The fallback lives inside the one builder rather than spanning two pkgmap
- * rows: the row still resolves to exactly one method, and cargo only runs when
- * the binary route is genuinely unavailable here. */
+/* provide_yazi_bin -- Yazi from its prebuilt release .zip, which holds both
+ * `yazi` (the TUI) and `ya` (the package CLI modules/yazi.c needs), falling
+ * back to `cargo install` where there is no asset for this arch or the
+ * download fails. The fallback lives in the builder so the pkgmap row still
+ * resolves to one method. */
 static int provide_yazi_bin(void) {
+    static const char *const bins[] = { "yazi", "ya", NULL };
     const char *a = arch();
     const char *target = NULL;
-    const char *bins[3];
     Str tag, url;
     int ok = 0;
 
@@ -785,25 +852,20 @@ static int provide_yazi_bin(void) {
     else if (strcmp(a, "aarch64") == 0)
         target = "aarch64-unknown-linux-gnu";
 
-    bins[0] = "yazi";
-    bins[1] = "ya";
-    bins[2] = NULL;
     if (target == NULL) {
         osr_warnf("no yazi release binary for arch %s - falling back to cargo",
                   a);
     } else {
         str_initv(&tag, &url, (Str *)NULL);
-        /* Quiet: an unreachable API is a reason to take the cargo route, not to
-         * end the run. */
+        /* Quiet: an unreachable API means the cargo route, not the end. */
         if (osr_github_latest_quiet(&tag, "sxyazi/yazi")) { /* v26.5.6 */
             Str asset;
-            osr_infof("installing yazi %s from the upstream release binary",
-                      str_text(&tag));
             str_init(&asset);
             str_setz(&asset, "yazi-", target, ".zip", (const char *)NULL);
             gh_asset(&url, "sxyazi/yazi", &tag, str_text(&asset));
             str_free(&asset);
-            ok = install_zip_bins(str_text(&url), bins);
+            ok = !release_plan("yazi", "yazi", "--version", tag_bare(&tag))
+                 || install_zip_bins(str_text(&url), bins);
         }
         str_freev(&tag, &url, (Str *)NULL);
         if (ok) return 1;
@@ -811,74 +873,42 @@ static int provide_yazi_bin(void) {
             "yazi release binary unavailable (%s) - falling back to cargo",
             target);
     }
-    /* Needs the toolchain: list `rust` before `yazi` in the rice when a target
-     * can land here (manifest order is the dependency graph, §4). osr_pkg_cargo
-     * carries its own §2 probe and the "install 'rust' first" message. */
+    /* Needs `rust` before `yazi` in the rice where a target can land here
+     * (§4). osr_pkg_cargo carries its own §2 probe and message. */
     (void)osr_pkg_cargo("yazi", "yazi-fm"); /* the TUI */
     return osr_pkg_cargo("ya", "yazi-cli"); /* the `ya` plugin/package CLI */
 }
 
-/* --- chafa -------------------------------------------------------------------
- * CHAFA_MIN is the chafa yazi actually needs, and the reason this builder
- * exists. Yazi drives the adapter as `chafa -f symbols --relative off --probe
- * off ...`, and --probe landed in chafa 1.16.0. An older chafa exits on the
- * unrecognized option, so the preview pane just stays blank -- no error in the
- * UI, nothing in the log. Version, not presence, is the thing to test. */
-#define CHAFA_MIN OSR_CHAFA_MIN
+/* --- chafa ---------------------------------------------------------------- */
 
-/* osr_chafa_ok -- is the chafa on PATH new enough for yazi? */
 int osr_chafa_ok(void) {
     Str have;
     int ok;
     str_init(&have);
     ok = tool_version_2(&have, "chafa")
-         && version_ge(str_text(&have), CHAFA_MIN);
+         && version_ge(str_text(&have), OSR_CHAFA_MIN);
     str_free(&have);
     return ok;
 }
 
 /* provide_chafa -- build chafa from the upstream release tarball, for the
- * targets whose archive is older than CHAFA_MIN (the table in apt.map).
- * Upstream ships a SOURCE tarball only -- no prebuilt Linux binary anywhere --
- * so those releases have to compile, unlike every other builder here. It is a
- * small C project: glib + freetype are the only mandatory deps, PNG/GIF decode
- * is built in, and jpeg/webp/tiff come from the optional loaders in
- * chafa-build-deps so the formats a file manager actually previews all render.
- *
- * Idempotency goes BEYOND the caller's `command -v chafa` probe (§2): presence
- * is not sufficiency here. That also makes it safe to call directly, which
- * modules/yazi.c does to repair a box that already had an old distro chafa --
- * that one satisfies the probe and would otherwise never be replaced.
- * /usr/local/bin precedes /usr/bin, so the built chafa wins even where the old
- * package stays installed. */
+ * targets whose chafa is older than OSR_CHAFA_MIN (yazi runs `chafa --probe
+ * off`, and an older chafa exits on the option, leaving the preview blank).
+ * Upstream ships source only. Compiles only when the chafa on PATH is not the
+ * newest release; /usr/local/bin precedes /usr/bin, so it wins over an old
+ * package. */
 static int provide_chafa(void) {
+    /* Over 40 lines: fetch, configure, make and install, each failing alone. */
     static const char *const deps[] = { "build", "chafa-build-deps", NULL };
-    Str have, ver, tmp, tar_path, src, pc, jobs;
+    Str tag, tmp, tar_path, src, pc, jobs;
     char *argv[6];
 
-    str_init(&have);
-    if (tool_version_2(&have, "chafa")
-        && version_ge(str_text(&have), CHAFA_MIN)) {
-        /* A second `chafa --version` run, for the message. */
-        (void)tool_version_2(&have, "chafa");
-        osr_infof("chafa %s is already >= %s - skipping the source build",
-                  str_text(&have), CHAFA_MIN);
-        str_free(&have);
+    str_init(&tag);
+    if (!release_check(&tag, "hpjansson/chafa", "chafa", "chafa")) {
+        str_free(&tag);
         return 1;
     }
-    str_free(&have);
     pkg(deps);
-
-    str_init(&ver);
-    tag_of(&ver, "hpjansson/chafa");
-    if (str_text(&ver)[0] == 'v') { /* tags carry no v */
-        Str bare;
-        str_init(&bare);
-        str_addz(&bare, str_text(&ver) + 1);
-        str_reset(&ver);
-        str_addz(&ver, str_text(&bare));
-        str_free(&bare);
-    }
 
     str_initv(&tmp, &tar_path, &src, &pc, &jobs, (Str *)NULL);
     if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
@@ -886,25 +916,24 @@ static int provide_chafa(void) {
     {
         Str url, asset;
         str_initv(&url, &asset, (Str *)NULL);
-        str_setz(&asset, "chafa-", str_text(&ver), ".tar.xz",
+        str_setz(&asset, "chafa-", tag_bare(&tag), ".tar.xz",
                  (const char *)NULL);
-        gh_asset(&url, "hpjansson/chafa", &ver, str_text(&asset));
+        gh_asset(&url, "hpjansson/chafa", &tag, str_text(&asset));
         str_free(&asset);
         if (!osr_fetch_download(str_text(&url), tar_path.p, 0)) {
             rm_rf(str_text(&tmp));
-            osr_die("failed to download chafa %s", str_text(&ver));
+            osr_die("failed to download chafa %s", tag_bare(&tag));
         }
         str_free(&url);
     }
     if (!unpack(tar_path.p, tmp.p)) {
         rm_rf(str_text(&tmp));
-        osr_die("failed to extract chafa %s", str_text(&ver));
+        osr_die("failed to extract chafa %s", tag_bare(&tag));
     }
-    str_addzz(&src, str_text(&tmp), "/chafa-", str_text(&ver),
+    str_addzz(&src, str_text(&tmp), "/chafa-", tag_bare(&tag),
               (const char *)NULL);
 
-    /* The dist tarball is pre-autotooled -- ./configure is already generated,
-     * so no autogen.sh run and no autoconf/automake/libtool in the dep list. */
+    /* The dist tarball ships a generated ./configure: no autotools needed. */
     pkgconfig_env(&pc);
     jobs_flag(&jobs);
     argv[0] = (char *)"env";
@@ -939,35 +968,30 @@ static int provide_chafa(void) {
     (void)osr_run_root_quiet(argv);
     rm_rf(str_text(&tmp));
 
-    str_freev(&ver, &tmp, &tar_path, &src, &pc, &jobs, (Str *)NULL);
+    str_freev(&tag, &tmp, &tar_path, &src, &pc, &jobs, (Str *)NULL);
     return 1;
 }
 
-/* provide_ueberzugpp -- build Uberzug++ from the upstream release tarball, for
- * the targets that package it nowhere: Arch, Gentoo, openSUSE and NixOS carry
- * it, Debian/Ubuntu/Fedora/Void/Alpine carry nothing. It is what yazi actually
- * uses on a graphical session, so on those distros there is no packaged route
- * to a working image preview at all.
- *
- * Upstream installs BOTH names: the binary `ueberzug` plus a symlink
- * `ueberzugpp`. That symlink is the one that matters, because yazi spawns
- * exactly `ueberzugpp layer -so <driver>` -- hence the check at the end.
- *
- * -DENABLE_OPENCV=OFF picks libvips for image loading instead, which is the far
- * lighter dep tree. X11 and Wayland outputs are both compiled in so one recipe
- * covers every session; the gate in modules/yazi.c decides whether to build at
- * all, not which. */
+/* provide_ueberzugpp -- build Uberzug++, yazi's image preview on a graphical
+ * session, from the upstream release tarball for the distros that package it
+ * nowhere (Debian, Ubuntu, Fedora, Void, Alpine). Upstream installs the
+ * binary `ueberzug` plus a `ueberzugpp` symlink, and yazi spawns exactly
+ * `ueberzugpp`, hence the check at the end. -DENABLE_OPENCV=OFF loads images
+ * through the far lighter libvips; X11 and Wayland outputs are both built. */
 static int provide_ueberzugpp(void) {
+    /* Over 40 lines: fetch, configure, build, install, each failing alone. */
     static const char *const deps[] = { "build", "cmake",
                                         "ueberzugpp-build-deps", NULL };
-    Str tag, ver, tmp, tar_path, src, bld, pc, jobs, cml;
-    char *argv[10];
+    Str tag, tmp, tar_path, src, bld, pc, jobs, cml;
+    char *argv[13];
 
-    pkg(deps);
     str_init(&tag);
-    tag_of(&tag, "jstkdng/ueberzugpp"); /* v2.9.10 */
-    str_init(&ver);
-    str_addz(&ver, str_text(&tag) + (str_text(&tag)[0] == 'v' ? 1 : 0));
+    if (!release_check(&tag, "jstkdng/ueberzugpp", "ueberzugpp",
+                       "ueberzugpp")) {
+        str_free(&tag);
+        return 1;
+    }
+    pkg(deps);
 
     str_initv(&tmp, &tar_path, &src, &bld, &pc, &jobs, &cml, (Str *)NULL);
     if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
@@ -989,7 +1013,7 @@ static int provide_ueberzugpp(void) {
         rm_rf(str_text(&tmp));
         osr_die("failed to extract ueberzugpp %s", str_text(&tag));
     }
-    str_addzz(&src, str_text(&tmp), "/ueberzugpp-", str_text(&ver),
+    str_addzz(&src, str_text(&tmp), "/ueberzugpp-", tag_bare(&tag),
               (const char *)NULL);
     str_addzz(&cml, str_text(&src), "/CMakeLists.txt", (const char *)NULL);
     if (!file_exists(str_text(&cml))) {
@@ -1007,21 +1031,15 @@ static int provide_ueberzugpp(void) {
     argv[4] = src.p;
     argv[5] = (char *)"-B";
     argv[6] = bld.p;
-    argv[7] = NULL;
-    {
-        char *full[13];
-        size_t n = 0;
-        for (n = 0; argv[n] != NULL; n++) full[n] = argv[n];
-        full[n++] = (char *)"-DCMAKE_BUILD_TYPE=Release";
-        full[n++] = (char *)"-DCMAKE_INSTALL_PREFIX=/usr/local";
-        full[n++] = (char *)"-DENABLE_OPENCV=OFF";
-        full[n++] = (char *)"-DENABLE_X11=ON";
-        full[n++] = (char *)"-DENABLE_WAYLAND=ON";
-        full[n] = NULL;
-        if (osr_run(full) != 0) {
-            rm_rf(str_text(&tmp));
-            osr_die("ueberzugpp cmake configure failed");
-        }
+    argv[7] = (char *)"-DCMAKE_BUILD_TYPE=Release";
+    argv[8] = (char *)"-DCMAKE_INSTALL_PREFIX=/usr/local";
+    argv[9] = (char *)"-DENABLE_OPENCV=OFF";
+    argv[10] = (char *)"-DENABLE_X11=ON";
+    argv[11] = (char *)"-DENABLE_WAYLAND=ON";
+    argv[12] = NULL;
+    if (osr_run(argv) != 0) {
+        rm_rf(str_text(&tmp));
+        osr_die("ueberzugpp cmake configure failed");
     }
     build_jobs(&jobs);
     {
@@ -1055,30 +1073,26 @@ static int provide_ueberzugpp(void) {
     (void)osr_run_root_quiet(argv);
     rm_rf(str_text(&tmp));
 
-    str_freev(&tag, &ver, &tmp, &tar_path, &src, &bld, &pc, &jobs, &cml,
-              (Str *)NULL);
+    str_freev(&tag, &tmp, &tar_path, &src, &bld, &pc, &jobs, &cml, (Str *)NULL);
     if (!osr_have_cmd("ueberzugpp"))
         osr_die(
             "ueberzugpp installed but not on PATH - yazi spawns it by that exact name");
     return 1;
 }
 
-/* provide_paru -- bootstrap the paru AUR helper from the AUR. The chicken/egg
- * package: the one AUR package that cannot come FROM an AUR helper. Clone its
- * PKGBUILD and makepkg it as OSR_USER (makepkg refuses root); every later
- * `aur:` row then dispatches through paru. Arch-only. Idempotency is the
- * caller's `command -v paru` probe, so a rerun with paru present is a no-op. */
+/* provide_paru -- bootstrap the paru AUR helper, the one AUR package that
+ * cannot come from an AUR helper: clone its PKGBUILD and makepkg it as
+ * OSR_USER (makepkg refuses root). Arch only. */
 static int provide_paru(void) {
-    static const char *const deps[] = { "build", "git",
-                                        NULL }; /* base-devel + git */
+    static const char *const deps[] = { "build", "git", NULL };
     Str repo;
     char *argv[7];
 
     pkg(deps);
     str_init(&repo);
-    str_addzz(&repo, tmp_root(), "/osr-paru-build", (const char *)NULL);
+    str_addzz(&repo, osr_tmpdir(), "/osr-paru-build", (const char *)NULL);
 
-    rm_rf_user(repo.p);
+    (void)osr_rm_rf_user(repo.p);
     argv[0] = (char *)"git";
     argv[1] = (char *)"clone";
     argv[2] = (char *)"--depth";
@@ -1094,32 +1108,28 @@ static int provide_paru(void) {
     argv[3] = (char *)"--noconfirm";
     argv[4] = NULL;
     if (run_in_dir(str_text(&repo), AS_USER, argv) != 0) {
-        rm_rf_user(repo.p);
+        (void)osr_rm_rf_user(repo.p);
         osr_die("paru build failed");
     }
-    rm_rf_user(repo.p);
+    (void)osr_rm_rf_user(repo.p);
     str_free(&repo);
     return 1;
 }
 
-/* --- zig ---------------------------------------------------------------------
- * Zig installs as a whole TREE (it needs its lib/ beside the binary), so this
- * is the one builder that does not end in `install <bin> /usr/local/bin`: the
- * tarball is unpacked into /usr/local/zig-<version> and a symlink points at it.
- * The exact tarball URL is resolved out of index.json rather than composed,
- * because the asset naming changed mid-flight: zig-<arch>-linux on 0.15+,
- * zig-linux-<arch> on <= 0.14. */
+/* --- zig -------------------------------------------------------------------
+ * Zig needs its lib/ beside the binary, so the tarball is unpacked whole into
+ * /usr/local/zig-<version> and symlinked. The URL is read out of index.json
+ * rather than composed: the asset naming changed between releases
+ * (zig-<arch>-linux on 0.15+, zig-linux-<arch> before). */
 
-/* zig_candidates -- the tarball URLs for arch m in index.json, matching
+/* zig_candidates -- the tarball URLs for arch m in index.json, one per line
+ * in index order (newest release first), matching
  *   grep -oE 'https://ziglang\.org/download/[0-9][0-9.]+/[^"]+\.tar\.xz'
  *   | grep -E "zig-(<m>-linux|linux-<m>)-"
- * Every match, one per line, in index order -- which is what the `head -n 1`
- * downstream depends on, since the index lists the newest release first.
- *
- * Two details of that match: `[^"]+` may cross neither a quote nor a LINE
- * BOUNDARY, and the match is leftmost-LONGEST, so within one such run it is
- * the LAST `.tar.xz` that ends the match, not the first. */
+ * `[^"]+` crosses neither a quote nor a newline, and the match is leftmost-
+ * longest: the last `.tar.xz` in such a run ends it. */
 static void zig_candidates(Str *out, const char *json, const char *m) {
+    /* Over 40 lines: the grep pipeline above, spelled out by hand. */
     static const char base[] = "https://ziglang.org/download/";
     const size_t blen = sizeof(base) - 1;
     const char *p = json;
@@ -1164,9 +1174,8 @@ static void zig_candidates(Str *out, const char *json, const char *m) {
     str_freev(&new_style, &old_style, (Str *)NULL);
 }
 
-/* zig_url_version -- the version out of the URL's LAST `/download/<version>/`
- * segment. Returns 0 when nothing matches, which for a URL that came out of
- * zig_candidates cannot happen; the caller then uses the whole URL. */
+/* zig_url_version -- the version out of the URL's last `/download/<version>/`
+ * segment; 0 when there is none. */
 static int zig_url_version(Str *out, const char *url) {
     static const char seg[] = "/download/";
     const char *p = url, *hit = NULL, *start, *q;
@@ -1186,10 +1195,11 @@ static int zig_url_version(Str *out, const char *url) {
 }
 
 int osr_build_zig(const char *want) {
+    /* Over 40 lines: resolve, pick, then download and unpack as root. */
+    static const char *const xz[] = { "xz", NULL };
     const char *a = arch();
     const char *m;
     Str json, cands, url, ver, dir, exe;
-    char *argv[7];
     size_t pos = 0;
     Line line;
     int picked = 0;
@@ -1205,12 +1215,7 @@ int osr_build_zig(const char *want) {
         return 0;
     }
 
-    { /* the tarball is .tar.xz, §1a */
-        const char *xz[2];
-        xz[0] = "xz";
-        xz[1] = NULL;
-        (void)osr_pkg_install(xz);
-    }
+    pkg(xz); /* the tarball is .tar.xz, §1a */
 
     str_initv(&json, &cands, &url, (Str *)NULL);
     (void)osr_fetch_buffer(&json, "https://ziglang.org/download/index.json");
@@ -1243,6 +1248,7 @@ int osr_build_zig(const char *want) {
     str_init(&exe);
     str_addzz(&exe, str_text(&dir), "/zig", (const char *)NULL);
 
+    (void)release_plan("zig", "zig", "version", str_text(&ver));
     if (access(str_text(&exe), X_OK) != 0) {
         Str tmp, tar_path;
 
@@ -1262,43 +1268,31 @@ int osr_build_zig(const char *want) {
         rm_rf(str_text(&tmp));
         str_freev(&tmp, &tar_path, (Str *)NULL);
     }
-    argv[0] = (char *)"ln";
-    argv[1] = (char *)"-sf";
-    argv[2] = exe.p;
-    argv[3] = (char *)"/usr/local/bin/zig";
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
+    link_bin(exe.p, "zig");
 
     str_freev(&url, &ver, &dir, &exe, (Str *)NULL);
     return 1;
 }
 
-/* provide_zig -- the pkgmap row's entry point: no argument, so the version is
- * whatever $ZIG_VERSION pins, or the newest stable. A caller that needs an
- * EXACT one (ghostty reads the version its source tree pins) calls
- * osr_build_zig directly instead. */
+/* provide_zig -- osr_build_zig for the pkgmap row: $ZIG_VERSION, or the
+ * newest stable. */
 static int provide_zig(void) {
     return osr_build_zig(env_str("ZIG_VERSION", ""));
 }
 
 /* --- ghostty --------------------------------------------------------------
- * The install prefers a prebuilt community binary over a source build wherever
- * one exists (https://ghostty.org/docs/install/binary). Native packages pass
- * through pkgmap; these two cover the rest, and the Zig source build
- * (provide_ghostty) is the last-resort fallback. */
+ * A prebuilt community binary where one exists
+ * (https://ghostty.org/docs/install/binary), else the Zig source build. */
 
 /* provide_ghostty_copr -- Fedora community binary via COPR
  * (scottames/ghostty). */
 static int provide_ghostty_copr(void) {
+    static const char *const deps[] = { "dnf-plugins-core",
+                                        NULL }; /* dnf copr */
     char *argv[6];
     int rc;
 
-    {
-        const char *deps[2];
-        deps[0] = "dnf-plugins-core";
-        deps[1] = NULL; /* provides `dnf copr` */
-        (void)osr_pkg_install(deps);
-    }
+    pkg(deps);
     argv[0] = (char *)"dnf";
     argv[1] = (char *)"copr";
     argv[2] = (char *)"enable";
@@ -1316,26 +1310,21 @@ static int provide_ghostty_copr(void) {
     return 1;
 }
 
-/* provide_ghostty_deb -- Debian/Ubuntu community .deb through the
- * ghostty-ubuntu installer (mkasberg/ghostty-ubuntu), which self-detects
- * release and arch and dpkg-installs. Needs bash, and needs to run as root --
- * so this is the `<fetch> | as_root bash` shape, not the as_user one the
- * script: provider uses. */
+/* provide_ghostty_deb -- the Debian/Ubuntu community .deb through the
+ * mkasberg/ghostty-ubuntu installer, which detects release and arch itself.
+ * It needs bash and root, so this is `<fetch> | as_root bash`, not the
+ * as_user pipe the script: provider uses. */
 static int provide_ghostty_deb(void) {
     static const char url[] =
         "https://raw.githubusercontent.com/mkasberg/ghostty-ubuntu/HEAD/install.sh";
+    static const char *const deps[] = { "bash", NULL };
     const char *backend;
     char *argv[2];
     int fds[2];
     pid_t dl;
     int rc;
 
-    if (!osr_have_cmd("bash")) {
-        const char *deps[2];
-        deps[0] = "bash";
-        deps[1] = NULL;
-        (void)osr_pkg_install(deps);
-    }
+    if (!osr_have_cmd("bash")) pkg(deps);
     backend = osr_fetch_ensure();
     if (*backend == '\0')
         osr_die("no downloader found (need curl, wget, or busybox)");
@@ -1351,39 +1340,32 @@ static int provide_ghostty_deb(void) {
     rc = osr_run_root_in(argv, fds[0]);
     close(fds[0]);
     (void)osr_wait(dl);
-    /* The status is bash's, the pipeline's right-hand side, not the
-     * download's. */
     if (rc != 0) osr_die("ghostty-ubuntu install failed (exit %d)", rc);
     return 1;
 }
 
-/* provide_ghostty -- build the Ghostty terminal from source with Zig; the
- * fallback for targets with no native package and no community binary (older
- * Debian/Ubuntu, Alpine/musl). It reads the exact Zig version Ghostty pins from
- * its own source tree and installs THAT one (G1: a source: builder with a
- * bootstrapped toolchain prerequisite under it). Heavy -- a full Zig compile --
- * so a real-desktop concern, §9, not part of the container matrix. */
+/* provide_ghostty -- build Ghostty from source with the exact Zig version
+ * its source tree pins; the fallback for targets with no native package and
+ * no community binary (older Debian/Ubuntu, Alpine). A full Zig compile, so a
+ * real-desktop concern (§9), not part of the container matrix. */
 static int provide_ghostty(void) {
-    /* GTK/build deps as logical names; pkgmap splits them per distro. */
+    /* Over 40 lines: fetch, read the pinned Zig, install it, then build. */
     static const char *const deps[] = { "build",          "gtk4-dev",
                                         "libadwaita-dev", "gettext",
                                         "pkg-config",     NULL };
-    Str ver, tmp, tar_path, src, zigver, pc;
-    char *argv[7];
+    Str tag, tmp, tar_path, src, zigver, pc;
+    const char *ver;
+    char *argv[8];
     char *pinned;
     size_t len;
 
-    pkg(deps);
-    str_init(&ver);
-    tag_of(&ver, "ghostty-org/ghostty");
-    if (str_text(&ver)[0] == 'v') {
-        Str bare;
-        str_init(&bare);
-        str_addz(&bare, str_text(&ver) + 1);
-        str_reset(&ver);
-        str_addz(&ver, str_text(&bare));
-        str_free(&bare);
+    str_init(&tag);
+    if (!release_check(&tag, "ghostty-org/ghostty", "ghostty", "ghostty")) {
+        str_free(&tag);
+        return 1;
     }
+    pkg(deps);
+    ver = tag_bare(&tag);
 
     str_initv(&tmp, &tar_path, &src, &zigver, &pc, (Str *)NULL);
     if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
@@ -1392,11 +1374,10 @@ static int provide_ghostty(void) {
         Str url;
         str_init(&url);
         str_addz(&url, "https://release.files.ghostty.org/");
-        str_addzz(&url, str_text(&ver), "/ghostty-", str_text(&ver), ".tar.gz",
-                  (const char *)NULL);
+        str_addzz(&url, ver, "/ghostty-", ver, ".tar.gz", (const char *)NULL);
         if (!osr_fetch_download(str_text(&url), tar_path.p, 0)) {
             rm_rf(str_text(&tmp));
-            osr_die("failed to download ghostty %s", str_text(&ver));
+            osr_die("failed to download ghostty %s", ver);
         }
         str_free(&url);
     }
@@ -1404,12 +1385,10 @@ static int provide_ghostty(void) {
         rm_rf(str_text(&tmp));
         osr_die("failed to extract ghostty");
     }
-    str_addzz(&src, str_text(&tmp), "/ghostty-", str_text(&ver),
-              (const char *)NULL);
+    str_addzz(&src, str_text(&tmp), "/ghostty-", ver, (const char *)NULL);
 
-    /* `cat .zig-version | tr -d '[:space:]'`: the file is one line, and an
-     * absent one leaves the version empty, which osr_build_zig reads as
-     * "newest stable". */
+    /* `tr -d '[:space:]' <.zig-version`; absent, osr_build_zig takes the
+     * newest stable. */
     {
         Str vpath;
         str_init(&vpath);
@@ -1436,33 +1415,24 @@ static int provide_ghostty(void) {
     argv[3] = (char *)"build";
     argv[4] = (char *)"-p";
     argv[5] = (char *)"/usr";
-    argv[6] = NULL;
-    {
-        char *full[9];
-        size_t n;
-        for (n = 0; argv[n] != NULL; n++) full[n] = argv[n];
-        full[n++] = (char *)"-Doptimize=ReleaseFast";
-        full[n] = NULL;
-        if (run_in_dir(str_text(&src), AS_ROOT, full) != 0) {
-            rm_rf(str_text(&tmp));
-            osr_die("ghostty build failed");
-        }
+    argv[6] = (char *)"-Doptimize=ReleaseFast";
+    argv[7] = NULL;
+    if (run_in_dir(str_text(&src), AS_ROOT, argv) != 0) {
+        rm_rf(str_text(&tmp));
+        osr_die("ghostty build failed");
     }
     rm_rf(str_text(&tmp));
-    str_freev(&ver, &tmp, &tar_path, &src, &zigver, &pc, (Str *)NULL);
+    str_freev(&tag, &tmp, &tar_path, &src, &zigver, &pc, (Str *)NULL);
     return 1;
 }
 
-/* provide_wezterm -- build WezTerm from source, the route upstream documents.
- * No AppImage/flatpak: the source build is the ONLY install method here, so
- * every distro gets the same binary from the same recipe. Heavy (a full Rust
- * workspace compile) -- a real-desktop concern, §9.
- *
- * Needs a toolchain: list `rust` BEFORE `wezterm` in the rice (manifest order
- * is the dependency graph, §4). Upstream's own build deps come from the repo's
- * ./get-deps, which detects the distro and installs them -- one script instead
- * of a per-distro dep list duplicated into every pkgmap. */
+/* provide_wezterm -- build WezTerm from source, the route upstream documents
+ * and the one recipe for every distro: no AppImage or flatpak. A full Rust
+ * compile, so a real-desktop concern (§9). Needs `rust` before `wezterm` in
+ * the rice (§4); the build deps come from the repo's own ./get-deps, which
+ * knows every distro. */
 static int provide_wezterm(void) {
+    /* Over 40 lines: clone, get-deps, build and install, each failing alone. */
     static const char *const deps[] = { "build", "git", NULL };
     static const char *const bins[] = { "wezterm", "wezterm-gui",
                                         "wezterm-mux-server", NULL };
@@ -1473,19 +1443,13 @@ static int provide_wezterm(void) {
     pkg(deps);
     str_init(&cargo);
     str_addzz(&cargo, osr_mod_home(), "/.cargo/bin/cargo", (const char *)NULL);
-    argv[0] = (char *)"test";
-    argv[1] = (char *)"-x";
-    argv[2] = cargo.p;
-    argv[3] = NULL;
-    if (osr_run_user(argv) != 0)
-        osr_die(
-            "cargo not found - install 'rust' before wezterm (manifest order, section 4)");
+    if (!file_is_exec(cargo.p))
+        osr_die("cargo not found - install 'rust' before wezterm");
 
-    /* A failed build KEEPS the checkout, so a retry reuses it: no second
-     * 15-minute compile from scratch after a transient registry/network blip.
-     * Only a successful install cleans it up. */
+    /* A failed build keeps the checkout, so a retry resumes instead of
+     * compiling from scratch; only a successful install removes it. */
     str_init(&src);
-    str_addzz(&src, tmp_root(), "/osr-wezterm-src", (const char *)NULL);
+    str_addzz(&src, osr_tmpdir(), "/osr-wezterm-src", (const char *)NULL);
     str_init(&cargo_tmpl);
     str_addzz(&cargo_tmpl, str_text(&src), "/Cargo.toml", (const char *)NULL);
     if (file_exists(str_text(&cargo_tmpl))) {
@@ -1493,9 +1457,9 @@ static int provide_wezterm(void) {
             "reusing the existing wezterm checkout (%s) - rebuild is incremental",
             str_text(&src));
     } else {
-        rm_rf_user(src.p);
-        /* --branch=main is what upstream documents for a source build; the
-         * submodules (freetype/harfbuzz/... vendored deps) are not optional. */
+        (void)osr_rm_rf_user(src.p);
+        /* --branch=main as upstream documents; the submodules are vendored
+         * deps, not optional. */
         argv[0] = (char *)"git";
         argv[1] = (char *)"clone";
         argv[2] = (char *)"--depth=1";
@@ -1515,13 +1479,10 @@ static int provide_wezterm(void) {
     if (run_in_dir(str_text(&src), AS_USER, argv) != 0)
         osr_die("wezterm submodule checkout failed");
 
-    /* get-deps needs root to install, but ends with a `rustc --version` check
-     * -- and the toolchain is OSR_USER's, not root's (§8 user-for-user). sudo
-     * resets PATH, so root does not see ~/.cargo/bin; and the cargo/rustc SHIMS
-     * resolve the actual toolchain through RUSTUP_HOME, which for root is
-     * /root/.rustup (empty -> "could not choose a version of rustc to run").
-     * Point all three at OSR_USER's toolchain, or get-deps exits 1 on a box
-     * where the deps installed fine. */
+    /* get-deps runs as root but ends with `rustc --version`, and the toolchain
+     * is OSR_USER's (§8): sudo resets PATH, and the rustup shims would read
+     * root's empty RUSTUP_HOME ("could not choose a version of rustc to
+     * run"). So all three point at OSR_USER's toolchain. */
     str_initv(&path_env, &rustup, &cargo_home, (Str *)NULL);
     str_addzz(&path_env, "PATH=", osr_mod_home(),
               "/.cargo/bin:", env_str("PATH", ""), (const char *)NULL);
@@ -1538,9 +1499,6 @@ static int provide_wezterm(void) {
     if (run_in_dir(str_text(&src), AS_ROOT, argv) != 0)
         osr_die("wezterm get-deps failed");
 
-    /* PKG_CONFIG_PATH: see pkgconfig_env -- a shadowing pkg-config (brew et
-     * al) otherwise fails the wayland-sys build script on a box that HAS the
-     * libs. */
     str_init(&pc);
     pkgconfig_env(&pc);
     argv[0] = (char *)"env";
@@ -1567,7 +1525,7 @@ static int provide_wezterm(void) {
         if (osr_run_root(argv) != 0) osr_die("failed to install %s", bins[i]);
     }
 
-    /* Desktop entry + icon so a DE launcher finds it. Cosmetic: warn only. */
+    /* Cosmetic: a missing desktop entry or icon only warns. */
     str_setz(&from, str_text(&src), "/assets/wezterm.desktop",
              (const char *)NULL);
     if (file_exists(str_text(&from))) {
@@ -1575,8 +1533,7 @@ static int provide_wezterm(void) {
         argv[1] = (char *)"-Dm";
         argv[2] = (char *)"0644";
         argv[3] = from.p;
-        argv[4] = (char *)"/usr/local/share/applications/"
-                          "org.wezfurlong.wezterm.desktop";
+        argv[4] = (char *)LOCAL_APPS_DIR "/org.wezfurlong.wezterm.desktop";
         argv[5] = NULL;
         if (osr_run_root(argv) != 0)
             osr_warn("failed to install the wezterm desktop entry");
@@ -1588,31 +1545,15 @@ static int provide_wezterm(void) {
         if (osr_run_root(argv) != 0)
             osr_warn("failed to install the wezterm icon");
     }
-    rm_rf_user(src.p);
+    (void)osr_rm_rf_user(src.p);
 
     str_freev(&cargo, &src, &cargo_tmpl, &pc, &path_env, &rustup, &cargo_home,
               &from, &to, (Str *)NULL);
     return 1;
 }
 
-/* provide_gh_tarball -- GitHub CLI from its release tarball (one static
- * binary), for apt releases with no native `gh` (Debian bullseye). */
-static int provide_gh_tarball(void) {
-    Str tag, asset, url;
-    int ok;
-
-    str_initv(&tag, &asset, &url, (Str *)NULL);
-    tag_of(&tag, "cli/cli"); /* v2.63.0 */
-    str_setz(&asset, "gh_", tag_bare(&tag), "_linux_", arch_deb(), ".tar.gz",
-             (const char *)NULL); /* gh_2.63.0_linux_amd64 */
-    gh_asset(&url, "cli/cli", &tag, str_text(&asset));
-    ok = osr_install_tarball_bin(str_text(&url), "gh");
-    str_freev(&tag, &asset, &url, (Str *)NULL);
-    return ok;
-}
-
-/* provide_btop_tarball -- btop from its static release tarball (bullseye).
- * The asset arch is uname-style. */
+/* provide_btop_tarball -- btop from its static musl release tarball, for the
+ * releases that package none (bullseye). */
 static int provide_btop_tarball(void) {
     static const char *const names[] = { "x86_64", "x86_64", "aarch64",
                                          "aarch64", NULL };
@@ -1621,7 +1562,10 @@ static int provide_btop_tarball(void) {
     int ok;
 
     str_initv(&tag, &asset, &url, (Str *)NULL);
-    tag_of(&tag, "aristocratos/btop"); /* v1.4.0 */
+    if (!release_check(&tag, "aristocratos/btop", "btop", "btop")) {
+        str_freev(&tag, &asset, &url, (Str *)NULL);
+        return 1;
+    }
     str_setz(&asset, "btop-", a, "-unknown-linux-musl.tar.gz",
              (const char *)NULL);
     gh_asset(&url, "aristocratos/btop", &tag, str_text(&asset));
@@ -1630,10 +1574,6 @@ static int provide_btop_tarball(void) {
     return ok;
 }
 
-/* osr_lsd_ok -- does the lsd on PATH actually run? tool_version_2 captures
- * stdout only and a loader failure writes to stderr, so a broken lsd reaches
- * here as an empty capture and answers 0 -- the same answer an absent lsd
- * gives, which is what the caller wants for both. */
 int osr_lsd_ok(void) {
     Str have;
     int ok;
@@ -1643,7 +1583,8 @@ int osr_lsd_ok(void) {
     return ok;
 }
 
-/* provide_lsd_tarball -- the lsd binary from the release .tar.gz (old dpkg). */
+/* provide_lsd_tarball -- lsd from its release .tar.gz, for a dpkg too old
+ * for its .deb. */
 static int provide_lsd_tarball(void) {
     static const char *const names[] = { "x86_64", "x86_64-unknown-linux-gnu",
                                          "aarch64", "aarch64-unknown-linux-gnu",
@@ -1653,7 +1594,10 @@ static int provide_lsd_tarball(void) {
     int ok;
 
     str_initv(&tag, &asset, &url, (Str *)NULL);
-    tag_of(&tag, "lsd-rs/lsd"); /* v1.2.0 */
+    if (!release_check(&tag, "lsd-rs/lsd", "lsd", "lsd")) {
+        str_freev(&tag, &asset, &url, (Str *)NULL);
+        return 1;
+    }
     str_setz(&asset, "lsd-", str_text(&tag), "-", a, ".tar.gz",
              (const char *)NULL);
     gh_asset(&url, "lsd-rs/lsd", &tag, str_text(&asset));
@@ -1662,50 +1606,46 @@ static int provide_lsd_tarball(void) {
     return ok;
 }
 
-/* --- fzf --------------------------------------------------------------------
- * The up-arrow history picker in zsh/rc.d/10-omz.zsh draws itself with
- * --gutter, which landed in fzf 0.66.0. An older fzf does not ignore the flag,
- * it prints `unknown option: --gutter` and exits, so the key answers with an
- * error line instead of a history window. Version, not presence, is the thing
- * to test. */
-#define FZF_MIN OSR_FZF_MIN
+/* --- fzf ------------------------------------------------------------------ */
 
-/* osr_fzf_ok -- is the fzf on PATH new enough for the up-arrow history
- * picker? */
 int osr_fzf_ok(void) {
     Str have;
     int ok;
     str_init(&have);
-    ok = tool_version_2(&have, "fzf") && version_ge(str_text(&have), FZF_MIN);
+    ok = tool_version_2(&have, "fzf")
+         && version_ge(str_text(&have), OSR_FZF_MIN);
     str_free(&have);
     return ok;
 }
 
-/* provide_fzf -- fzf from its upstream release tarball, for the releases whose
- * archive is older than FZF_MIN (the tables in apt.map/dnf.map). One static Go
- * binary per target, so unlike the glibc tarballs above this is also the right
- * route on musl. /usr/local/bin precedes /usr/bin, so the downloaded fzf wins
- * even where the old package stays installed. */
+int osr_clang_format_ok(void) {
+    Str have;
+    int ok;
+    str_init(&have);
+    ok = tool_version_2(&have, "clang-format")
+         && version_ge(str_text(&have), OSR_CLANG_FORMAT_MIN);
+    str_free(&have);
+    return ok;
+}
+
+/* provide_fzf -- fzf from its upstream release tarball, for the releases
+ * whose fzf is older than OSR_FZF_MIN (zsh's up-arrow picker draws with
+ * --gutter, and an older fzf exits on it). A static Go binary, so it also
+ * suits musl; /usr/local/bin precedes /usr/bin, so it wins over an old
+ * package. */
 static int provide_fzf(void) {
     /* fzf's asset arch is Go's (amd64/arm64/armv7), not uname's. */
     static const char *const names[] = { "x86_64", "amd64", "aarch64", "arm64",
                                          "armv7l", "armv7", NULL };
-    Str have, tag, asset, url;
-    const char *a;
+    Str tag, asset, url;
+    const char *a = arch_map(names, "fzf");
     int ok;
 
-    str_init(&have);
-    if (tool_version_2(&have, "fzf") && version_ge(str_text(&have), FZF_MIN)) {
-        osr_infof("fzf %s is already >= %s - skipping the release binary",
-                  str_text(&have), FZF_MIN);
-        str_free(&have);
+    str_initv(&tag, &asset, &url, (Str *)NULL);
+    if (!release_check(&tag, "junegunn/fzf", "fzf", "fzf")) {
+        str_freev(&tag, &asset, &url, (Str *)NULL);
         return 1;
     }
-    str_free(&have);
-
-    a = arch_map(names, "fzf");
-    str_initv(&tag, &asset, &url, (Str *)NULL);
-    tag_of(&tag, "junegunn/fzf"); /* v0.74.3 */
     str_setz(&asset, "fzf-", tag_bare(&tag), "-linux_", a, ".tar.gz",
              (const char *)NULL); /* fzf-0.74.3-linux_amd64 */
     gh_asset(&url, "junegunn/fzf", &tag, str_text(&asset));
@@ -1714,8 +1654,8 @@ static int provide_fzf(void) {
     return ok;
 }
 
-/* fastfetch_arch -- fastfetch's asset arch naming is mixed (amd64 for x86,
- * aarch64 for arm), and unknown arches fall back to the dpkg name. */
+/* fastfetch_arch -- this arch as fastfetch's assets spell it (amd64, but
+ * aarch64 and armv7l), NULL for one it does not name. */
 static const char *fastfetch_arch(void) {
     const char *a = arch();
     if (strcmp(a, "x86_64") == 0) return "amd64";
@@ -1724,17 +1664,21 @@ static const char *fastfetch_arch(void) {
     return NULL;
 }
 
-/* provide_fastfetch_tarball -- the fastfetch binary from the release .tar.gz
- * (old dpkg). */
+/* provide_fastfetch_tarball -- fastfetch from its release .tar.gz, for a
+ * dpkg too old for its .deb. No armv7l tarball. */
 static int provide_fastfetch_tarball(void) {
     Str tag, asset, url;
     const char *a = fastfetch_arch();
     int ok;
 
-    str_initv(&tag, &asset, &url, (Str *)NULL);
-    tag_of(&tag, "fastfetch-cli/fastfetch"); /* 2.66.0 */
     if (a == NULL || strcmp(a, "armv7l") == 0)
         osr_die("no fastfetch tarball for arch %s", arch());
+    str_initv(&tag, &asset, &url, (Str *)NULL);
+    if (!release_check(&tag, "fastfetch-cli/fastfetch", "fastfetch",
+                       "fastfetch")) {
+        str_freev(&tag, &asset, &url, (Str *)NULL);
+        return 1;
+    }
     str_setz(&asset, "fastfetch-linux-", a, ".tar.gz", (const char *)NULL);
     gh_asset(&url, "fastfetch-cli/fastfetch", &tag, str_text(&asset));
     ok = osr_install_tarball_bin(str_text(&url), "fastfetch");
@@ -1742,8 +1686,9 @@ static int provide_fastfetch_tarball(void) {
     return ok;
 }
 
-/* provide_fastfetch_deb -- fastfetch from its official prebuilt .deb, the
- * "easiest method" on the Debian/Ubuntu releases that do not package it. */
+/* provide_fastfetch_deb -- fastfetch from its official .deb, on the
+ * Debian/Ubuntu releases that do not package it; an arch fastfetch does not
+ * name takes dpkg's spelling. */
 static int provide_fastfetch_deb(void) {
     Str tag, deb, url;
     const char *a = fastfetch_arch();
@@ -1751,7 +1696,11 @@ static int provide_fastfetch_deb(void) {
 
     if (a == NULL) a = arch_deb();
     str_initv(&tag, &deb, &url, (Str *)NULL);
-    tag_of(&tag, "fastfetch-cli/fastfetch"); /* 2.66.0, no v */
+    if (!release_check(&tag, "fastfetch-cli/fastfetch", "fastfetch",
+                       "fastfetch")) {
+        str_freev(&tag, &deb, &url, (Str *)NULL);
+        return 1;
+    }
     str_addzz(&deb, "fastfetch-linux-", a, ".deb", (const char *)NULL);
     gh_asset(&url, "fastfetch-cli/fastfetch", &tag, str_text(&deb));
     ok = install_local_deb(str_text(&url), str_text(&deb), "fastfetch");
@@ -1766,7 +1715,10 @@ static int provide_lsd_deb(void) {
     int ok;
 
     str_initv(&tag, &deb, &url, (Str *)NULL);
-    tag_of(&tag, "lsd-rs/lsd"); /* v1.2.0 */
+    if (!release_check(&tag, "lsd-rs/lsd", "lsd", "lsd")) {
+        str_freev(&tag, &deb, &url, (Str *)NULL);
+        return 1;
+    }
     str_setz(&deb, "lsd_", tag_bare(&tag), "_", arch_deb(), ".deb",
              (const char *)NULL); /* lsd_1.2.0_amd64.deb */
     gh_asset(&url, "lsd-rs/lsd", &tag, str_text(&deb));
@@ -1775,18 +1727,12 @@ static int provide_lsd_deb(void) {
     return ok;
 }
 
-/* --- the vendor-tarball and script builders -----------------------------
- * What these have in common is that nothing is compiled: a tree or a script is
- * fetched from a vendor and put in place. What differs is WHO ends up owning
- * it, and that is never incidental -- see provide_telegram. */
+/* --- vendor repositories, scripts and copies ----------------------------- */
 
-/* provide_proteus -- build the theme/wallpaper picker from this repo's Rust
- * crate (../proteus). Proteus is part of the dotfiles: it reads this repo's
- * theme directory and has no meaning apart from it, so a source build is the
- * only route on every target -- same class as wezterm (any.map).
- *
- * Needs a toolchain: list `rust` before `proteus` in the rice (manifest order
- * is the dependency graph, §4). */
+/* provide_proteus -- build the theme and wallpaper picker from this repo's
+ * Rust crate (../proteus, beside config/) into $OSR_HOME/.local/bin. It
+ * reads this repo's themes, so source is the only route. Needs `rust`
+ * before `proteus` in the rice (§4). */
 static int provide_proteus(void) {
     Str cargo, src, manifest, root;
     char *argv[9];
@@ -1794,16 +1740,10 @@ static int provide_proteus(void) {
 
     str_init(&cargo);
     str_addzz(&cargo, osr_mod_home(), "/.cargo/bin/cargo", (const char *)NULL);
-    argv[0] = (char *)"test";
-    argv[1] = (char *)"-x";
-    argv[2] = cargo.p;
-    argv[3] = NULL;
-    if (osr_run_user(argv) != 0)
-        osr_die("cargo not found for proteus - install 'rust' before proteus "
-                "(manifest order, section 4)");
+    if (!file_is_exec(cargo.p))
+        osr_die("cargo not found for proteus - install 'rust' before proteus");
 
     str_init(&src);
-    /* The crate sits at the repo root, beside config/, not inside it. */
     str_addzz(&src, osr_mod_dotfiles(), "/../proteus", (const char *)NULL);
     str_init(&manifest);
     str_addzz(&manifest, str_text(&src), "/Cargo.toml", (const char *)NULL);
@@ -1811,9 +1751,7 @@ static int provide_proteus(void) {
         osr_die("proteus sources not found at %s", str_text(&src));
 
     osr_infof("building proteus from %s", str_text(&src));
-    /* --locked: the Cargo.lock this repo was tested against. --root sets the
-     * install prefix; the binary lands in $OSR_HOME/.local/bin, which is on
-     * PATH for the shell layers. */
+    /* --locked: the Cargo.lock this repo was tested against. */
     str_init(&root);
     str_addzz(&root, osr_mod_home(), "/.local", (const char *)NULL);
     argv[0] = cargo.p;
@@ -1832,123 +1770,219 @@ static int provide_proteus(void) {
     return 1;
 }
 
-/* provide_yandex_browser -- Yandex Browser on Debian/Ubuntu from the vendor's
- * own apt repo, the route the vendor documents. A repo and not the one-off
- * .deb: the .deb writes the same source list in its postinst anyway, so adding
- * it up front is the same end state with apt-managed updates from the first
- * run.
+/* apt_get -- `DEBIAN_FRONTEND=noninteractive apt-get <verb> -y -q [pkg]` as
+ * root; its exit status. */
+static int apt_get(const char *verb, const char *pkg) {
+    char *argv[8];
+    size_t n = 0;
+
+    argv[n++] = (char *)"env";
+    argv[n++] = (char *)"DEBIAN_FRONTEND=noninteractive";
+    argv[n++] = (char *)"apt-get";
+    argv[n++] = (char *)verb;
+    argv[n++] = (char *)"-y";
+    argv[n++] = (char *)"-q";
+    if (pkg != NULL) argv[n++] = (char *)pkg;
+    argv[n] = NULL;
+    return osr_run_root(argv);
+}
+
+/* apt_vendor_repo -- add a vendor's apt repository and refresh the index: its
+ * key from key_url as /etc/apt/keyrings/<name>.asc (.gpg for a binary key:
+ * told apart by content, as vendors serve armored keys as .gpg too),
+ * and /etc/apt/sources.list.d/<name>.list holding `deb [<opts>signed-by=<key>]
+ * <source>` unless a list already describes uri. opts is "" or ends in a
+ * space. $OSR_APT_DIR stands in for /etc/apt. Dies when the key cannot be
+ * fetched.
  *
- * The key is installed armored and referenced by signed-by=, which needs no gpg
- * on the box (apt reads armored keys by extension) and scopes the key to this
- * one repo instead of trusting it archive-wide the way the deprecated apt-key
- * would. amd64-only: the repo declares i386 but ships an empty index for it. */
-static int provide_yandex_browser(void) {
-    static const char key_path[] = "/etc/apt/keyrings/yandex-browser.asc";
-    Str tmp, list;
-    char *argv[9];
-    int rc;
+ * signed-by= scopes the key to this one repo, and apt reads an armored key by
+ * its extension, so no gpg is needed. A second list for a repo, with a second
+ * signed-by, is fatal to apt 3.0, hence the uri check. */
+static void apt_vendor_repo(const char *name, const char *key_url,
+                            const char *uri, const char *opts,
+                            const char *source) {
+    const char *etc = env_str("OSR_APT_DIR", "/etc/apt");
+    Str tmp, key, list, line;
+    char *argv[6];
+    char *body;
+    size_t len = 0;
+    int armored;
 
-    if (strcmp(arch(), "x86_64") != 0)
-        osr_die("Yandex publishes no Linux %s browser build (amd64 only)",
-                arch());
-
-    str_init(&tmp);
+    str_initv(&tmp, &key, &list, &line, (Str *)NULL);
+    str_setz(&list, etc, "/sources.list.d/", name, ".list", (const char *)NULL);
     if (!make_tmp_file(&tmp)) osr_die("failed to create a temporary file");
-    osr_info("adding the Yandex Browser apt repository");
-    if (!osr_fetch_download(
-            "https://repo.yandex.ru/yandex-browser/YANDEX-BROWSER-KEY.GPG",
-            tmp.p, 0)) {
+    osr_infof("adding the %s apt repository", name);
+    if (!osr_fetch_download(key_url, tmp.p, 0)) {
         (void)unlink(str_text(&tmp));
-        osr_die("failed to download the Yandex Browser signing key");
+        osr_die("failed to download the %s signing key", name);
     }
+    body = slurp(tmp.p, &len);
+    armored = body != NULL && len >= 10 && memcmp(body, "-----BEGIN", 10) == 0;
+    free(body);
+    str_setz(&key, etc, "/keyrings/", name, armored ? ".asc" : ".gpg",
+             (const char *)NULL);
     argv[0] = (char *)"install";
     argv[1] = (char *)"-Dm";
     argv[2] = (char *)"0644";
     argv[3] = tmp.p;
-    argv[4] = (char *)key_path;
+    argv[4] = key.p;
     argv[5] = NULL;
     (void)osr_run_root(argv);
     (void)unlink(str_text(&tmp));
 
-    /* Only if nothing already describes the repo. The vendor's own .deb writes
-     * an equivalent list in its postinst, so on a box that has had the browser
-     * before, writing ours makes a SECOND list for the same repo with a second
-     * signed-by -- which apt 3.0 refuses outright. */
-    if (!osr_apt_repo_configured(
-            "repo.yandex.ru/yandex-browser",
-            "/etc/apt/sources.list.d/yandex-browser.list")) {
-        str_init(&list);
-        str_addzz(&list, "deb [arch=amd64 signed-by=", key_path,
-                  (const char *)NULL);
-        str_addz(&list,
-                 "] https://repo.yandex.ru/yandex-browser/deb stable main\n");
-        (void)osr_write_root("/etc/apt/sources.list.d/yandex-browser.list",
-                             str_text(&list));
-        str_free(&list);
+    if (!osr_apt_repo_configured(uri, list.p)) {
+        str_setz(&line, "deb [", opts, "signed-by=", key.p, "] ", source, "\n",
+                 (const char *)NULL);
+        (void)osr_write_root(list.p, str_text(&line));
     }
+    if (apt_get("update", NULL) != 0)
+        osr_warnf("apt-get update failed after adding the %s repository - "
+                  "trying the install anyway",
+                  name);
+    str_freev(&tmp, &key, &list, &line, (Str *)NULL);
+}
 
-    argv[0] = (char *)"env";
-    argv[1] = (char *)"DEBIAN_FRONTEND=noninteractive";
-    argv[2] = (char *)"apt-get";
-    argv[3] = (char *)"update";
-    argv[4] = (char *)"-q";
-    argv[5] = NULL;
-    if (osr_run_root(argv) != 0)
-        osr_warn("apt-get update failed after adding the Yandex Browser repo - "
-                 "trying the install anyway");
-    argv[0] = (char *)"env";
-    argv[1] = (char *)"DEBIAN_FRONTEND=noninteractive";
-    argv[2] = (char *)"apt-get";
-    argv[3] = (char *)"install";
-    argv[4] = (char *)"-y";
-    argv[5] = (char *)"yandex-browser-stable";
-    argv[6] = NULL;
-    rc = osr_run_root(argv);
-    if (rc != 0)
-        osr_die("failed to install yandex-browser-stable (exit %d)", rc);
+/* apt_install_from -- `apt-get install` one package from a repo just added,
+ * dying on failure. */
+static void apt_install_from(const char *pkg) {
+    int rc = apt_get("install", pkg);
+    if (rc != 0) osr_die("failed to install %s (exit %d)", pkg, rc);
+}
 
-    /* lib/pkg.c's via_source probes `command -v yandex-browser` (§4), but the
-     * package installs `yandex-browser-stable` -- hence the symlink, which
-     * both satisfies the probe (a rerun is a no-op) and gives the short
-     * command. */
-    argv[0] = (char *)"ln";
-    argv[1] = (char *)"-sf";
-    argv[2] = (char *)"/usr/bin/yandex-browser-stable";
-    argv[3] = (char *)"/usr/local/bin/yandex-browser";
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
+/* provide_yandex_browser -- Yandex Browser on Debian/Ubuntu from the vendor's
+ * own apt repo, the route the vendor documents. A repo and not the one-off
+ * .deb: the .deb writes the same source list in its postinst anyway, so adding
+ * it up front is the same end state with apt-managed updates from the first
+ * run. amd64-only: the repo declares i386 but ships an empty index for it. */
+static int provide_yandex_browser(void) {
+    if (strcmp(arch(), "x86_64") != 0)
+        osr_die("Yandex publishes no Linux %s browser build (amd64 only)",
+                arch());
 
-    /* The postinst just wrote the vendor's OWN list for this repo, with a
-     * different signed-by than ours - which apt 3.0 (Debian 13+) refuses to
-     * parse at all, taking every later apt call on the box down with it. Our
-     * list was only ever the bootstrap; hand the repo over now. */
+    apt_vendor_repo(
+        "yandex-browser",
+        "https://repo.yandex.ru/yandex-browser/YANDEX-BROWSER-KEY.GPG",
+        "repo.yandex.ru/yandex-browser", "arch=amd64 ",
+        "https://repo.yandex.ru/yandex-browser/deb stable main");
+    apt_install_from("yandex-browser-stable");
+
+    /* lib/pkg.c probes `command -v yandex-browser` (§4); the package installs
+     * yandex-browser-stable. */
+    link_bin("/usr/bin/yandex-browser-stable", "yandex-browser");
+
+    /* The postinst wrote the vendor's own list for this repo with another
+     * signed-by, which apt 3.0 (Debian 13+) refuses to parse, breaking every
+     * later apt call: ours was only the bootstrap. */
     osr_apt_prune_bootstrap_lists();
-    argv[0] = (char *)"env";
-    argv[1] = (char *)"DEBIAN_FRONTEND=noninteractive";
-    argv[2] = (char *)"apt-get";
-    argv[3] = (char *)"update";
-    argv[4] = (char *)"-q";
-    argv[5] = NULL;
-    if (osr_run_root(argv) != 0)
+    if (apt_get("update", NULL) != 0)
         osr_warn(
             "apt-get update failed after handing the Yandex repo to the vendor list");
-
-    str_free(&tmp);
     return 1;
 }
 
-/* provide_betterlockscreen -- Void packages it; no Debian/Ubuntu release does,
- * and it is not a nice-to-have here: modules/i3.c's config uses
- * `betterlockscreen -l dimblur` as BOTH the xss-lock target (the suspend/lid
- * inhibitor) and the $mod+Escape binding. Absent, the screen never locks and
- * nothing says why.
- *
- * Upstream is one POSIX shell script plus a wrapper, so the install is a copy,
- * not a build -- which is also why there is no version probe. */
+/* provide_gh_apt -- the GitHub CLI from GitHub's own apt repository, for the
+ * apt releases that package no gh (Debian bullseye). apt then upgrades it. */
+static int provide_gh_apt(void) {
+    apt_vendor_repo(
+        "githubcli",
+        "https://cli.github.com/packages/githubcli-archive-keyring.gpg",
+        "cli.github.com/packages", "",
+        "https://cli.github.com/packages stable main");
+    apt_install_from("gh");
+    return 1;
+}
+
+/* provide_fastfetch_ppa -- fastfetch from its maintainer's Launchpad PPA
+ * (ppa:zhangsongcui3371/fastfetch, named in the upstream README), for the
+ * Ubuntu releases that package none. apt then upgrades it. */
+static int provide_fastfetch_ppa(void) {
+    static const char ppa[] =
+        "https://ppa.launchpadcontent.net/zhangsongcui3371/fastfetch/ubuntu";
+    Str source;
+
+    str_init(&source);
+    str_setz(&source, ppa, " ", env_str("OSR_CODENAME", ""), " main",
+             (const char *)NULL);
+    apt_vendor_repo(
+        "fastfetch",
+        "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search="
+        "0xEB65EE19D802F3EB1A13CFE47E2E5CB4D4865F21",
+        "ppa.launchpadcontent.net/zhangsongcui3371/fastfetch", "",
+        str_text(&source));
+    apt_install_from("fastfetch");
+    str_free(&source);
+    return 1;
+}
+
+/* provide_firefox_mozilla -- Firefox from Mozilla's own apt repository, for
+ * Ubuntu, whose `firefox` package only installs the snap. The pin puts the
+ * repo above the Ubuntu archive, so apt never brings the snap stub back. */
+static int provide_firefox_mozilla(void) {
+    static const char pin[] = "Package: *\n"
+                              "Pin: origin packages.mozilla.org\n"
+                              "Pin-Priority: 1000\n";
+    Str pref;
+
+    apt_vendor_repo("mozilla",
+                    "https://packages.mozilla.org/apt/repo-signing-key.gpg",
+                    "packages.mozilla.org/apt", "",
+                    "https://packages.mozilla.org/apt mozilla main");
+    str_init(&pref);
+    str_setz(&pref, env_str("OSR_APT_DIR", "/etc/apt"), "/preferences.d",
+             (const char *)NULL);
+    (void)osr_mkdir_p_root(pref.p);
+    str_addz(&pref, "/mozilla");
+    (void)osr_write_root(pref.p, pin);
+    str_free(&pref);
+    apt_install_from("firefox");
+    return 1;
+}
+
+/* provide_clang_format -- clang-format OSR_CLANG_FORMAT_MIN from apt.llvm.org,
+ * LLVM's own apt repository, for an apt release whose clang-format is older.
+ * clang-format-<N> is put on PATH as clang-format through /usr/local/bin,
+ * which precedes the distro's /usr/bin. Only warns when apt.llvm.org carries
+ * no llvm-toolchain-<codename>-<N> for this release, or cannot be reached:
+ * the older clang-format still works. */
+static int provide_clang_format(void) {
+    const char *codename = env_str("OSR_CODENAME", "");
+    Str base, suite, probe, source, pkg_name, exe;
+
+    str_initv(&base, &suite, &probe, &source, &pkg_name, &exe, (Str *)NULL);
+    str_setz(&base, "https://apt.llvm.org/", codename, "/", (const char *)NULL);
+    str_setz(&suite, "llvm-toolchain-", codename, "-", OSR_CLANG_FORMAT_MIN,
+             (const char *)NULL);
+    str_setz(&probe, base.p, "dists/", suite.p, "/Release", (const char *)NULL);
+    if (*codename == '\0' || !osr_fetch_buffer(&source, probe.p)) {
+        osr_warnf("found no %s on apt.llvm.org - clang-format %s is not "
+                  "available for this release",
+                  str_text(&suite), OSR_CLANG_FORMAT_MIN);
+    } else {
+        osr_infof("installing clang-format %s from apt.llvm.org",
+                  OSR_CLANG_FORMAT_MIN);
+        str_setz(&source, base.p, " ", suite.p, " main", (const char *)NULL);
+        str_setz(&probe, "apt.llvm.org/", codename, (const char *)NULL);
+        apt_vendor_repo("apt.llvm.org",
+                        "https://apt.llvm.org/llvm-snapshot.gpg.key", probe.p,
+                        "", str_text(&source));
+        str_setz(&pkg_name, "clang-format-", OSR_CLANG_FORMAT_MIN,
+                 (const char *)NULL);
+        apt_install_from(pkg_name.p);
+        str_setz(&exe, "/usr/bin/", pkg_name.p, (const char *)NULL);
+        link_bin(exe.p, "clang-format");
+    }
+    str_freev(&base, &suite, &probe, &source, &pkg_name, &exe, (Str *)NULL);
+    return 1;
+}
+
+/* provide_betterlockscreen -- the lock screen the i3 config calls for both
+ * xss-lock and $mod+Escape, on the distros that do not package it
+ * (Debian/Ubuntu). Upstream is a shell script, so the install is a copy from
+ * the release tarball, plus its systemd unit where systemd runs. */
 static int provide_betterlockscreen(void) {
-    /* The runtime closure. i3lock-color maps to plain i3lock on apt (apt.map);
-     * feh is already in the rice but is listed because a --module run is not a
-     * full rice run. */
+    /* Over 40 lines: fetch, unpack, install the script, then the unit. */
+    /* The runtime closure; feh is in the rice too, but a --module run is not
+     * a full rice run. */
     static const char *const deps[] = { "i3lock-color", "imagemagick",
                                         "xorg-xrandr", "feh", NULL };
     Str tag, tmp, tar_path, url, src, unit;
@@ -1956,7 +1990,11 @@ static int provide_betterlockscreen(void) {
 
     pkg(deps);
     str_init(&tag);
-    tag_of(&tag, "betterlockscreen/betterlockscreen"); /* v4.3.2 */
+    if (!release_check(&tag, "betterlockscreen/betterlockscreen",
+                       "betterlockscreen", "betterlockscreen")) {
+        str_free(&tag);
+        return 1;
+    }
 
     str_initv(&tmp, &tar_path, &url, &src, &unit, (Str *)NULL);
     if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
@@ -1988,8 +2026,7 @@ static int provide_betterlockscreen(void) {
         osr_die("failed to install betterlockscreen");
     }
 
-    /* The systemd user unit that locks on suspend. Installed only where systemd
-     * is the init AND the unit dir exists; on runit/OpenRC the i3 config's
+    /* The unit that locks on suspend; on runit or OpenRC the i3 config's
      * `xss-lock --transfer-sleep-lock` carries the inhibitor instead. */
     if (find_file(&unit, str_text(&tmp), "betterlockscreen@.service")
         && strcmp(osr_mod_init(), "systemd") == 0
@@ -2010,26 +2047,17 @@ static int provide_betterlockscreen(void) {
     return 1;
 }
 
-/* provide_tcc -- TinyCC from the upstream mob branch, for the targets that
- * package it nowhere: Fedora has never carried it, and Alpine only added an
- * aport in 3.22. Debian/Ubuntu/Arch/Void all package it, so those keep the
- * native route and never reach this builder.
- *
- * The branch, not a tag: upstream's last release (0.9.27, 2017) does not build
- * against a current glibc - its configure emits a bounds-checking stub that
- * modern headers reject - and every distro that ships tcc ships a snapshot of
- * `mob` for exactly that reason. There is nothing newer to pin to.
- *
- * `make install` puts tcc in /usr/local/bin and libtcc1.a plus the include
- * shims under /usr/local/lib/tcc, which is where the compiled tcc looks for
- * them; nothing else on the box links libtcc, so no ldconfig run is needed. */
+/* provide_tcc -- TinyCC from the upstream mob branch into /usr/local, for
+ * the targets that package it nowhere (Fedora, Alpine before 3.22). The
+ * branch, not a tag: the last release (0.9.27, 2017) does not build against
+ * a current glibc, and every distro that ships tcc ships a `mob` snapshot.
+ * Nothing else links libtcc, so no ldconfig run. */
 static int provide_tcc(void) {
+    /* Over 40 lines: fetch, configure, make and install, each failing alone. */
     static const char *const deps[] = { "build", "tcc-build-deps", NULL };
     Str tmp, tar_path, src, jobs;
     char *argv[6];
 
-    /* §2: the builder owns its probe. tcc is a compiler, not a service - if the
-     * binary is on PATH the job is done. */
     if (osr_have_cmd("tcc")) {
         osr_info("tcc is already installed - skipping the source build");
         return 1;
@@ -2051,11 +2079,8 @@ static int provide_tcc(void) {
     }
     str_addzz(&src, str_text(&tmp), "/tinycc-mob", (const char *)NULL);
 
-    /* configure picks the libc (glibc/musl) and the CPU off the build host, so
-     * it needs no arguments beyond the prefix - except the bounds checker,
-     * whose bcheck.c reaches for glibc's __ctype_b_loc and does not compile on
-     * musl. It is a debug-only feature (`tcc -b`), so drop it everywhere rather
-     * than branch on the libc. */
+    /* The bounds checker (`tcc -b`, debug only) reaches for glibc's
+     * __ctype_b_loc and does not compile on musl: dropped everywhere. */
     jobs_flag(&jobs);
     argv[0] = (char *)"./configure";
     argv[1] = (char *)"--prefix=/usr/local";
@@ -2088,13 +2113,11 @@ static int provide_tcc(void) {
     return 1;
 }
 
-/* provide_autotiling -- dwindle-style split direction for i3, the thing that
- * makes a stock i3 stop feeling like it needs `split h` typed before every
- * window. Packaged by Void and by Debian trixie; everywhere else it is
- * PyPI-only, and a `pip install` into the system interpreter is exactly what
- * PEP 668 marks externally-managed. So: take the script and lean on the
- * packaged python3-i3ipc for its one import. */
+/* provide_autotiling -- dwindle-style splits for i3, where it is PyPI-only
+ * and PEP 668 forbids a system `pip install`: the release's main.py goes to
+ * /usr/local/bin and imports the packaged python3-i3ipc. */
 static int provide_autotiling(void) {
+    /* Over 40 lines: fetch, unpack, find and install, each failing alone. */
     static const char *const deps[] = { "python3-i3ipc", NULL };
     Str tag, tmp, tar_path, url, src;
     char *argv[6];
@@ -2102,6 +2125,7 @@ static int provide_autotiling(void) {
     pkg(deps);
     str_init(&tag);
     tag_of(&tag, "nwg-piotr/autotiling"); /* v1.9.4 */
+    osr_infof("installing autotiling %s", tag_bare(&tag));
 
     str_initv(&tmp, &tar_path, &url, &src, (Str *)NULL);
     if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
@@ -2121,9 +2145,8 @@ static int provide_autotiling(void) {
         rm_rf(str_text(&tmp));
         osr_die("no autotiling/main.py in %s", str_text(&tag));
     }
-    /* main.py carries its own `#!/usr/bin/env python3` and `if __name__ ==
-     * "__main__"` guard, and imports nothing outside the stdlib and i3ipc, so
-     * the console_script setuptools would generate adds nothing. */
+    /* main.py has its own shebang and __main__ guard: no console_script
+     * wrapper is needed. */
     argv[0] = (char *)"install";
     argv[1] = (char *)"-m";
     argv[2] = (char *)"0755";
@@ -2142,82 +2165,49 @@ static int provide_autotiling(void) {
     return 1;
 }
 
-/* --- staged /opt installs ----------------------------------------------------
- * DataGrip and Telegram are the same shape and differ in exactly one thing:
- * who owns the installed tree, and that is not incidental. DataGrip is
- * root-owned, so its own updater cannot patch it and this builder is the update
- * path. Telegram is USER-owned, because it ships an updater that writes into
- * its own directory and a root-owned tree silently breaks it -- for a
- * security-sensitive app, being able to update itself matters more than the
- * tidiness of a root-owned /opt.
- *
- * Both stage inside the destination's parent rather than $TMPDIR: the archives
- * are ~1 GB and unpack to several, which a tmpfs /tmp will not hold, and it
- * makes the swap a same-filesystem rename instead of a cross-device copy. */
+/* --- staged /opt installs ------------------------------------------------
+ * A vendor tree is staged inside the destination's parent rather than
+ * $TMPDIR: the archives are up to a gigabyte and unpack to several, which a
+ * tmpfs /tmp will not hold, and the swap is then a same-filesystem rename.
+ * Who owns the installed tree is chosen per app: root where this builder is
+ * the update path (DataGrip), the riced user where the app's own updater
+ * writes into its tree (Telegram, Zen). */
 
-/* stage_dir -- `as_root mktemp -d "<parent>/.<what>-XXXXXX"` followed by
- * `as_root chown "$(id -un)" <dir>`: a staging directory on the destination
- * filesystem, handed to the invoking user so the download and unpack run
- * unprivileged like every other builder's. */
+/* stage_dir -- a staging directory `<parent>/.<what>-XXXXXX` made as root and
+ * handed to the invoking user, so the download and unpack run unprivileged;
+ * its path into out, 0 when it cannot be made. */
 static int stage_dir(Str *out, const char *parent, const char *what) {
     Str tpl, who;
     char *argv[5];
+    size_t n = 0;
 
-    str_init(&tpl);
+    str_initv(&tpl, &who, (Str *)NULL);
     str_addzz(&tpl, parent, "/.", what, "-XXXXXX", (const char *)NULL);
     (void)osr_mkdir_p_root(parent);
 
+    /* sudo is spelled here: osr_run_root_capture would fold stderr into the
+     * path. */
+    if (getuid() != 0) argv[n++] = (char *)"sudo";
+    argv[n++] = (char *)"mktemp";
+    argv[n++] = (char *)"-d";
+    argv[n++] = tpl.p;
+    argv[n] = NULL;
     str_reset(out);
-    argv[0] = (char *)"mktemp";
-    argv[1] = (char *)"-d";
-    argv[2] = tpl.p;
-    argv[3] = NULL;
-    {
-        char **v;
-        Str raw;
-        str_init(&raw);
-        /* as_root, and its stdout is the path -- the one place a builder needs
-         * a privileged command's OUTPUT rather than its status. */
-        v = (char **)malloc(5 * sizeof(char *));
-        if (v == NULL) osr_die_oom();
-        if (getuid() != 0) {
-            v[0] = (char *)"sudo";
-            v[1] = argv[0];
-            v[2] = argv[1];
-            v[3] = argv[2];
-            v[4] = NULL;
-        } else {
-            v[0] = argv[0];
-            v[1] = argv[1];
-            v[2] = argv[2];
-            v[3] = NULL;
-        }
-        if (osr_run_capture(v, &raw)) {
-            str_trim_trailing(&raw, '\n');
-            str_addz(out, str_text(&raw));
-        }
-        free(v);
-        str_free(&raw);
-    }
+    if (!osr_run_capture(argv, out)) str_reset(out);
+    str_trim_trailing(out, '\n');
     str_free(&tpl);
-    if (out->len == 0) return 0;
-
-    str_init(&who);
-    {
-        char *id[3];
-        Str raw;
-        str_init(&raw);
-        id[0] = (char *)"id";
-        id[1] = (char *)"-un";
-        id[2] = NULL;
-        if (osr_run_capture(id, &raw)) {
-            str_trim_trailing(&raw, '\n');
-            str_addz(&who, str_text(&raw));
-        }
-        str_free(&raw);
+    if (out->len == 0) {
+        str_free(&who);
+        return 0;
     }
+
+    argv[0] = (char *)"id";
+    argv[1] = (char *)"-un";
+    argv[2] = NULL;
+    if (!osr_run_capture(argv, &who)) str_reset(&who);
+    str_trim_trailing(&who, '\n');
     argv[0] = (char *)"chown";
-    argv[1] = who.p;
+    argv[1] = (char *)str_text(&who);
     argv[2] = out->p;
     argv[3] = NULL;
     (void)osr_run_root(argv);
@@ -2225,7 +2215,7 @@ static int stage_dir(Str *out, const char *parent, const char *what) {
     return 1;
 }
 
-/* rm_rf_root -- `as_root rm -rf <path>`, for a staging dir under /opt whose
+/* rm_rf_root -- `rm -rf <path>` as root, for a staging dir under /opt whose
  * ownership went back to root, or a tree being replaced. */
 static void rm_rf_root(const char *path) {
     char *argv[4];
@@ -2236,42 +2226,111 @@ static void rm_rf_root(const char *path) {
     (void)osr_run_root(argv);
 }
 
+/* opt_install_tree -- download the archive at url (size bytes, 0 when
+ * unknown) beside prefix, unpack it, and move its single top directory into
+ * place as prefix. That directory must hold marker; what names the staging
+ * directory and the app in errors. Dies on failure; the caller sets
+ * ownership. */
+static void opt_install_tree(const char *prefix, const char *url, long size,
+                             const char *marker, const char *what) {
+    Str tmp, archive, src, probe;
+    char parent[OSR_PATH_MAX];
+    char *argv[4];
+    int ok;
+
+    str_initv(&tmp, &archive, &src, &probe, (Str *)NULL);
+    osr_dirname(prefix, parent, sizeof(parent));
+    if (!stage_dir(&tmp, parent, what))
+        osr_die("failed to create a staging directory under %s", parent);
+    base_of(&probe, url);
+    str_setz(&archive, str_text(&tmp), "/", str_text(&probe),
+             (const char *)NULL);
+    if (!osr_fetch_download(url, archive.p, size)) {
+        rm_rf_root(str_text(&tmp));
+        osr_die("failed to download %s", url);
+    }
+    ok = unpack(archive.p, tmp.p);
+    (void)unlink(str_text(&archive));
+    if (ok) ok = first_subdir(&src, str_text(&tmp));
+    if (ok) {
+        str_setz(&probe, str_text(&src), "/", marker, (const char *)NULL);
+        ok = file_exists(str_text(&probe));
+    }
+    if (!ok) {
+        rm_rf_root(str_text(&tmp));
+        osr_die("the %s archive has an unexpected layout (no %s)", what,
+                marker);
+    }
+
+    rm_rf_root(prefix);
+    argv[0] = (char *)"mv";
+    argv[1] = src.p;
+    argv[2] = (char *)prefix;
+    argv[3] = NULL;
+    ok = osr_run_root(argv) == 0;
+    rm_rf_root(str_text(&tmp));
+    if (!ok) osr_die("failed to install %s into %s", what, prefix);
+    str_freev(&tmp, &archive, &src, &probe, (Str *)NULL);
+}
+
 /* --- Thunderbird (Mozilla release tarball) -------------------------------- */
-#define THUNDERBIRD_DESKTOP_DIR "/usr/local/share/applications"
 
 const char *osr_thunderbird_prefix(void) {
     return env_str("OSR_THUNDERBIRD_PREFIX", "/opt/thunderbird");
 }
 
-/* application.ini is present in both new and pre-existing official installs. */
-static int thunderbird_has_version(const char *dir, const Str *version) {
+/* ini_version -- the Version= of a Mozilla tree's application.ini (Firefox,
+ * Thunderbird, Zen), 0 when the tree has none. */
+static int ini_version(Str *out, const char *dir) {
     Str path;
     char *ini;
     size_t len, pos = 0;
     Line line;
-    int match = 0;
+    int found = 0;
 
     str_init(&path);
-    str_setz(&path, dir, "/thunderbird", (const char *)NULL);
-    if (access(str_text(&path), X_OK) == 0) {
-        str_setz(&path, dir, "/application.ini", (const char *)NULL);
-        ini = slurp(str_text(&path), &len);
-        if (ini != NULL) {
-            while (next_line(ini, len, &pos, &line)) {
-                if (line.len == version->len + 8
-                    && memcmp(line.start, "Version=", 8) == 0
-                    && memcmp(line.start + 8, version->p, version->len) == 0) {
-                    match = 1;
-                    break;
-                }
-            }
-            free(ini);
+    str_setz(&path, dir, "/application.ini", (const char *)NULL);
+    ini = slurp(str_text(&path), &len);
+    str_free(&path);
+    if (ini == NULL) return 0;
+    while (!found && next_line(ini, len, &pos, &line)) {
+        if (line.len > 8 && memcmp(line.start, "Version=", 8) == 0) {
+            str_reset(out);
+            str_add(out, line.start + 8, line.len - 8);
+            found = 1;
         }
     }
-    str_free(&path);
-    return match;
+    free(ini);
+    return found;
 }
 
+/* thunderbird_version_at -- the version of the Thunderbird tree in dir, 0 when
+ * there is no runnable one. */
+static int thunderbird_version_at(Str *out, const char *dir) {
+    Str exe;
+    int ok;
+
+    str_init(&exe);
+    str_setz(&exe, dir, "/thunderbird", (const char *)NULL);
+    ok = access(str_text(&exe), X_OK) == 0 && ini_version(out, dir);
+    str_free(&exe);
+    return ok;
+}
+
+/* thunderbird_has_version -- is the tree in dir that exact release? */
+static int thunderbird_has_version(const char *dir, const Str *version) {
+    Str have;
+    int same;
+
+    str_init(&have);
+    same = thunderbird_version_at(&have, dir)
+           && strcmp(str_text(&have), str_text(version)) == 0;
+    str_free(&have);
+    return same;
+}
+
+/* thunderbird_launchers -- /usr/local/bin/thunderbird and a menu entry, both
+ * pointing into the prefix. 0 when either cannot be written. */
 static int thunderbird_launchers(void) {
     const char *prefix = osr_thunderbird_prefix();
     Str binary, entry;
@@ -2293,7 +2352,7 @@ static int thunderbird_launchers(void) {
     argv[0] = (char *)"mkdir";
     argv[1] = (char *)"-p";
     argv[2] = (char *)"/usr/local/bin";
-    argv[3] = (char *)THUNDERBIRD_DESKTOP_DIR;
+    argv[3] = (char *)LOCAL_APPS_DIR;
     argv[4] = NULL;
     ok = osr_run_root(argv) == 0;
     argv[0] = (char *)"ln";
@@ -2301,20 +2360,17 @@ static int thunderbird_launchers(void) {
     argv[2] = binary.p;
     argv[3] = (char *)"/usr/local/bin/thunderbird";
     ok = ok && osr_run_root(argv) == 0
-         && osr_write_root(THUNDERBIRD_DESKTOP_DIR "/thunderbird.desktop",
+         && osr_write_root(LOCAL_APPS_DIR "/thunderbird.desktop",
                            str_text(&entry));
-    if (ok && osr_have_cmd("update-desktop-database")) {
-        argv[0] = (char *)"update-desktop-database";
-        argv[1] = (char *)THUNDERBIRD_DESKTOP_DIR;
-        argv[2] = NULL;
-        (void)osr_run_root_quiet(argv);
-    }
+    if (ok) refresh_desktop_db(LOCAL_APPS_DIR);
     str_freev(&binary, &entry, (Str *)NULL);
     return ok;
 }
 
-/* Publish on the same filesystem. The lock serializes replacements and
- * the backup lets a retry recover a tree interrupted between the renames. */
+/* thunderbird_publish -- swap the staged tree src in as prefix, as root
+ * under a lock on parent; 1 on success. The lock serializes replacements and
+ * the .osr-old backup lets a retry recover a swap interrupted between the
+ * renames. */
 static int thunderbird_publish(const char *parent, const char *src,
                                const char *prefix) {
     static const char publish[] =
@@ -2345,8 +2401,9 @@ static int thunderbird_publish(const char *parent, const char *src,
     return osr_run_root(argv) == 0;
 }
 
-/* During a retrofit, a concurrent upgrade can replace omni.ja while Python
- * builds the patch. Publish only if the archive is still the one it read. */
+/* thunderbird_replace_archive -- move the patched output over archive as
+ * root, only if archive is still the file original describes: a concurrent
+ * upgrade can replace omni.ja while the patch is built. 1 on success. */
 static int thunderbird_replace_archive(const char *parent, const char *output,
                                        const char *archive,
                                        const struct stat *original) {
@@ -2373,8 +2430,10 @@ static int thunderbird_replace_archive(const char *parent, const char *output,
     return osr_run_root(argv) == 0;
 }
 
-/* A release that changes the LDAP code should still receive security updates.
- * The patcher builds a separate archive and leaves no output on a no-op. */
+/* thunderbird_patch_photos -- apply the LDAP photo patch to tree's omni.ja,
+ * built in staging; parent non-NULL means tree is live and the swap is
+ * locked. Only warns on failure: a release whose LDAP code changed still
+ * gets its security update. The patcher writes nothing on a no-op. */
 static void thunderbird_patch_photos(const char *tree, const char *staging,
                                      const char *parent) {
     Str script, archive, output;
@@ -2404,11 +2463,15 @@ static void thunderbird_patch_photos(const char *tree, const char *staging,
     str_freev(&script, &archive, &output, (Str *)NULL);
 }
 
+/* provide_thunderbird_tarball -- install or upgrade Thunderbird from
+ * Mozilla's newest release tarball, compared with the tree's
+ * application.ini, and patch its LDAP photo code. */
 static int provide_thunderbird_tarball(void) {
+    /* Over 40 lines: resolve and check the URL, then patch or install. */
     static const char latest[] =
         "https://download.mozilla.org/?product=thunderbird-latest&os=linux64&lang=en-US";
     const char *prefix = osr_thunderbird_prefix();
-    Str url, file, version, tmp, tar_path, src;
+    Str url, file, version, have, tmp, tar_path, src;
     char parent[OSR_PATH_MAX];
     int ok = 0;
 
@@ -2416,7 +2479,7 @@ static int provide_thunderbird_tarball(void) {
         osr_die(
             "the official Thunderbird release tarball requires Linux x86_64");
 
-    str_initv(&url, &file, &version, &tmp, &tar_path, &src, (Str *)NULL);
+    str_initv(&url, &file, &version, &have, &tmp, &tar_path, &src, (Str *)NULL);
     if (!osr_fetch_final_url(&url, latest))
         osr_die("could not resolve Mozilla's current Thunderbird release");
     base_of(&file, str_text(&url));
@@ -2442,7 +2505,10 @@ static int provide_thunderbird_tarball(void) {
                     parent);
         str_setz(&tar_path, tmp.p, "/", file.p, (const char *)NULL);
         str_setz(&src, tmp.p, "/thunderbird", (const char *)NULL);
-        osr_infof("installing Thunderbird %s", version.p);
+        if (thunderbird_version_at(&have, prefix))
+            osr_infof("upgrading Thunderbird %s -> %s", have.p, version.p);
+        else
+            osr_infof("installing Thunderbird %s", version.p);
         ok = osr_fetch_download(url.p, tar_path.p, 0)
              && unpack(tar_path.p, tmp.p)
              && thunderbird_has_version(src.p, &version);
@@ -2456,31 +2522,29 @@ static int provide_thunderbird_tarball(void) {
                     prefix);
     }
     ok = thunderbird_launchers();
-    str_freev(&url, &file, &version, &tmp, &tar_path, &src, (Str *)NULL);
+    str_freev(&url, &file, &version, &have, &tmp, &tar_path, &src, (Str *)NULL);
     if (!ok) osr_die("failed to install the Thunderbird launchers");
     return 1;
 }
 
 /* --- DataGrip (JetBrains tarball) ----------------------------------------
- * JetBrains ships DataGrip as a Linux tarball only -- no repo, no deb/rpm. It
- * is a self-contained tree with its own JBR, so unpacking it under /opt IS the
- * supported install; Toolbox does the same thing in $HOME.
- *
- * OSR_DATAGRIP_PREFIX is the one tree this builder owns; anything else on the
- * box (Toolbox, snap, flatpak, a distro package, a hand-unpacked
- * /opt/datagrip-*) is reported and left alone -- §5, we own only what we
- * wrote. */
+ * JetBrains ships DataGrip for Linux as a tarball only, a self-contained tree
+ * with its own JBR, so unpacking it under /opt is the supported install.
+ * OSR_DATAGRIP_PREFIX is the one tree this builder owns; any other copy
+ * (Toolbox, snap, flatpak, a distro package, a hand-unpacked tree) is
+ * reported and left alone (§5). */
 #define DATAGRIP_PREFIX "/opt/datagrip"
+#define DATAGRIP_FEED \
+    "https://data.services.jetbrains.com/products/releases?code=DG&latest=true&type=release"
 
-/* datagrip_prefix -- the tree this builder owns, overridable so a test can
- * point the whole install at a sandbox instead of a real /opt. The paths below
- * therefore compose it at runtime rather than pasting the macro into a string
- * literal. */
+/* datagrip_prefix -- $OSR_DATAGRIP_PREFIX, else DATAGRIP_PREFIX: a test
+ * points the install at a sandbox. */
 static const char *datagrip_prefix(void) {
     return env_str("OSR_DATAGRIP_PREFIX", DATAGRIP_PREFIX);
 }
 
-/* dg_path -- <prefix><suffix>, for the handful of paths under the tree. */
+/* dg_path -- <prefix><suffix>, in one shared buffer that the next call
+ * overwrites. */
 static const char *dg_path(const char *suffix) {
     static Str held;
     static int ready = 0;
@@ -2491,18 +2555,13 @@ static const char *dg_path(const char *suffix) {
     str_setz(&held, datagrip_prefix(), suffix, (const char *)NULL);
     return str_text(&held);
 }
-#define DATAGRIP_FEED \
-    "https://data.services.jetbrains.com/products/releases?code=DG&latest=true&type=release"
 
-/* datagrip_latest -- version, url and size of this arch's Linux tarball,
- * resolved from JetBrains' releases feed so no version is hard-coded (G4).
- *
- * The feed is one JSON object per product with a downloads map. The arch key
- * must match EXACTLY ("linux" never matching "linuxARM64"), so it has to be
- * followed by `":{"link":"`. The size is what turns a ~1 GB fetch into a
- * progress readout; it is optional, so a feed that ever drops it just means a
- * silent download. */
+/* datagrip_latest -- version, url and size (0 when the feed omits it) of
+ * this arch's Linux tarball, from JetBrains' releases feed. The arch key is
+ * matched with its `":{"link":"` tail, so "linux" never matches
+ * "linuxARM64". Dies when the feed yields no usable tarball. */
 static void datagrip_latest(Str *ver, Str *url, long *size) {
+    /* Over 40 lines: pick the key, scan the feed, validate the result. */
     const char *key;
     Str feed, pat;
     const char *p;
@@ -2569,8 +2628,9 @@ static int datagrip_version_at(Str *out, const char *dir) {
     return ok;
 }
 
-/* warn_glob -- warn once per directory matching <dir>/<prefix>*, the prefix
- * compared case-insensitively (`[Dd]ata[Gg]rip*`). */
+/* warn_glob -- osr_warnf(fmt, path) once per directory <dir>/<prefix>*
+ * other than skip (NULL: none), the prefix compared case-insensitively
+ * (`[Dd]ata[Gg]rip*`). */
 static void warn_glob(const char *dir, const char *prefix, const char *skip,
                       const char *fmt) {
     DIR *d = opendir(dir);
@@ -2581,18 +2641,8 @@ static void warn_glob(const char *dir, const char *prefix, const char *skip,
     while ((e = readdir(d)) != NULL) {
         Str path;
         struct stat st;
-        size_t i;
-        int hit = 1;
 
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
-            continue;
-        for (i = 0; i < n && hit; i++) {
-            char a = e->d_name[i], b = prefix[i];
-            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
-            if (a != b) hit = 0;
-        }
-        if (!hit) continue;
+        if (strncasecmp(e->d_name, prefix, n) != 0) continue;
         str_init(&path);
         str_addzz(&path, dir, "/", e->d_name, (const char *)NULL);
         if (stat(str_text(&path), &st) == 0 && S_ISDIR(st.st_mode)
@@ -2616,11 +2666,9 @@ static int have_pkg_ui(const char *tool, const char *a1, const char *a2) {
     return osr_run_quiet(argv) == 0;
 }
 
-/* datagrip_report_foreign -- name the DataGrip copies this builder does NOT
- * own. They matter even though nothing here touches them: a Toolbox or snap
- * launcher earlier on PATH is the one that actually opens when the user types
- * `datagrip`, so a silent "upgraded" here would be an upgrade of a tree nobody
- * runs. Reported, never removed (§5, G2). */
+/* datagrip_report_foreign -- warn about each DataGrip copy this builder does
+ * not own: one earlier on PATH is the one that opens, so a silent "upgraded"
+ * here would upgrade a tree nobody runs. Reported, never removed (§5). */
 static void datagrip_report_foreign(void) {
     Str toolbox;
 
@@ -2650,14 +2698,11 @@ static void datagrip_report_foreign(void) {
               "remove it if it is a leftover");
 }
 
-/* datagrip_desktop_entry -- launcher symlink + menu entry for the installed
- * tree. The tarball ships no .desktop (JetBrains leaves that to Toolbox), so
- * write the minimal one; the icon comes out of the tree itself, which is why
- * this runs after the tree is in place. Rerun-safe, so it also repairs a box
- * whose entry was lost while the tree stayed current. */
+/* datagrip_desktop_entry -- the launcher symlink and a menu entry for the
+ * installed tree, which ships no .desktop; the icon comes from the tree.
+ * Rerun-safe, so it also repairs a lost entry. Dies with no launcher. */
 static void datagrip_desktop_entry(void) {
     Str exe, icon, entry;
-    char *argv[5];
 
     str_init(&exe);
     str_addz(&exe, dg_path("/bin/datagrip"));
@@ -2668,14 +2713,7 @@ static void datagrip_desktop_entry(void) {
     if (access(str_text(&exe), X_OK) != 0)
         osr_die("no DataGrip launcher under %s/bin", datagrip_prefix());
 
-    /* /usr/local/bin precedes /usr/bin, and this is also what lib/pkg.c's
-     * via_source probes. */
-    argv[0] = (char *)"ln";
-    argv[1] = (char *)"-sf";
-    argv[2] = exe.p;
-    argv[3] = (char *)"/usr/local/bin/datagrip";
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
+    link_bin(exe.p, "datagrip");
 
     str_init(&icon);
     if (file_exists(dg_path("/bin/datagrip.png")))
@@ -2700,22 +2738,18 @@ static void datagrip_desktop_entry(void) {
                      "StartupNotify=true\nStartupWMClass=jetbrains-datagrip\n");
     (void)osr_write_root("/usr/share/applications/datagrip.desktop",
                          str_text(&entry));
-    refresh_desktop_db();
+    refresh_desktop_db("/usr/share/applications");
 
     str_freev(&exe, &icon, &entry, (Str *)NULL);
 }
 
-/* provide_datagrip -- install or UPGRADE DataGrip from the vendor tarball.
- *
- * Idempotency goes beyond the caller's `command -v datagrip` probe (§2, same
- * shape as provide_chafa): presence is not sufficiency for an IDE that ships a
- * new build every few weeks, so the builder compares the installed tree's
- * product-info.json against the feed and returns early only when they match.
- * That is what makes `osr module datagrip` the update path. */
+/* provide_datagrip -- install or upgrade DataGrip from the vendor tarball,
+ * comparing the tree's product-info.json with the feed (§2). The tree is
+ * root-owned, so the IDE's own updater cannot patch it: this builder is the
+ * update path. */
 static int provide_datagrip(void) {
-    Str ver, url, have, tmp, tar_path, src, parent;
+    Str ver, url, have, base;
     long size = 0;
-    char *argv[6];
 
     str_initv(&ver, &url, (Str *)NULL);
     datagrip_latest(&ver, &url, &size);
@@ -2738,103 +2772,31 @@ static int provide_datagrip(void) {
         osr_infof("installing DataGrip %s", str_text(&ver));
     str_free(&have);
 
-    /* Staged beside the tree it will become, so the `mv` into place is a
-     * rename within one filesystem rather than a copy of a gigabyte -- and so
-     * that a test pointing OSR_DATAGRIP_PREFIX at a sandbox does not have the
-     * staging directory land in the real /opt anyway. provide_telegram derives
-     * its parent the same way. */
-    str_init(&parent);
-    {
-        const char *pfx = datagrip_prefix();
-        const char *slash = strrchr(pfx, '/');
-        if (slash == NULL || slash == pfx)
-            str_addz(&parent, "/");
-        else
-            str_add(&parent, pfx, (size_t)(slash - pfx));
-    }
-    str_init(&tmp);
-    if (!stage_dir(&tmp, str_text(&parent), "datagrip"))
-        osr_die("failed to create a staging directory under %s",
-                str_text(&parent));
-    {
-        Str base;
-        str_init(&base);
-        base_of(&base, str_text(&url));
-        osr_infof("downloading %s (%ld MiB)", str_text(&base), size / 1048576);
-        str_free(&base);
-    }
-    str_init(&tar_path);
-    str_addzz(&tar_path, str_text(&tmp), "/datagrip.tar.gz",
-              (const char *)NULL);
-    if (!osr_fetch_download(str_text(&url), tar_path.p, size)) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to download %s", str_text(&url));
-    }
-    if (!unpack(tar_path.p, tmp.p)) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to extract the DataGrip tarball");
-    }
-    (void)unlink(str_text(&tar_path));
-
-    /* The tarball unpacks into a single versioned dir (DataGrip-2026.2.3/). */
-    str_init(&src);
-    if (!first_subdir(&src, str_text(&tmp))) {
-        rm_rf_root(str_text(&tmp));
-        osr_die(
-            "the DataGrip tarball has an unexpected layout (no product-info.json)");
-    }
-    {
-        Str info;
-        int ok;
-        str_init(&info);
-        str_addzz(&info, str_text(&src), "/product-info.json",
-                  (const char *)NULL);
-        ok = file_exists(str_text(&info));
-        str_free(&info);
-        if (!ok) {
-            rm_rf_root(str_text(&tmp));
-            osr_die(
-                "the DataGrip tarball has an unexpected layout (no product-info.json)");
-        }
-    }
-    rm_rf_root(datagrip_prefix());
-    argv[0] = (char *)"mv";
-    argv[1] = src.p;
-    argv[2] = (char *)datagrip_prefix();
-    argv[3] = NULL;
-    if (osr_run_root(argv) != 0) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to install DataGrip into %s", datagrip_prefix());
-    }
-    rm_rf_root(str_text(&tmp));
-    argv[0] = (char *)"chown";
-    argv[1] = (char *)"-R";
-    argv[2] = (char *)"0:0";
-    argv[3] = (char *)datagrip_prefix();
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
+    str_init(&base);
+    base_of(&base, str_text(&url));
+    osr_infof("downloading %s (%ld MiB)", str_text(&base), size / 1048576);
+    opt_install_tree(datagrip_prefix(), str_text(&url), size,
+                     "product-info.json", "datagrip");
+    (void)osr_chown_r("0:0", datagrip_prefix());
     datagrip_desktop_entry();
-    /* /opt is root-owned, so the IDE's own updater cannot patch this tree:
-     * `osr module datagrip` (this builder) is the update path. */
-    str_freev(&ver, &url, &tmp, &tar_path, &src, &parent, (Str *)NULL);
+    str_freev(&ver, &url, &base, (Str *)NULL);
     return 1;
 }
 
 /* --- Telegram Desktop (vendor tarball) -----------------------------------
- * telegram.org/desktop's Linux button is a redirect to the current
- * tsetup.<version>.tar.xz, which unpacks to a self-contained Telegram/ tree.
- * Distro packages exist, but they lag -- a messenger whose protocol moves is
- * one of the few things worth taking straight from upstream.
- *
- * Leaving the updater enabled also means Telegram writes its OWN .desktop entry
- * and icon into ~/.local/share on first run, so unlike DataGrip there is no
- * menu entry to write here. */
+ * The download link redirects to the current tsetup.<version>.tar.xz, a
+ * self-contained Telegram/ tree. Distro packages lag, and a messenger whose
+ * protocol moves is worth taking from upstream. The tree is the riced user's
+ * so Telegram's own updater works, and Telegram writes its own .desktop entry
+ * on first run. */
 #define TELEGRAM_PREFIX "/opt/telegram-desktop"
 
-/* telegram_latest -- version, url and size of the current release, resolved
- * from the redirect the download link answers with (G4: no version is ever
- * written down here). */
+/* telegram_latest -- version, url and size (0 when unknown) of the current
+ * release, from the redirect the download link answers with. Dies when it
+ * does not resolve to a tsetup tarball. */
 static void telegram_latest(Str *ver, Str *url, long *size) {
+    const char *link =
+        env_str("OSR_TELEGRAM_URL", "https://telegram.org/dl/desktop/linux");
     Str file;
     const char *p;
 
@@ -2842,14 +2804,9 @@ static void telegram_latest(Str *ver, Str *url, long *size) {
         osr_die("Telegram publishes no Linux %s desktop tarball (x86_64 only)",
                 arch());
     str_reset(url);
-    if (!osr_fetch_final_url(url,
-                             env_str("OSR_TELEGRAM_URL",
-                                     "https://telegram.org/dl/desktop/linux"))
-        || !ends_with(str_text(url), ".tar.xz")
+    if (!osr_fetch_final_url(url, link) || !ends_with(str_text(url), ".tar.xz")
         || strstr(str_text(url), "tsetup.") == NULL)
-        osr_die("could not resolve the Telegram tarball from %s",
-                env_str("OSR_TELEGRAM_URL",
-                        "https://telegram.org/dl/desktop/linux"));
+        osr_die("could not resolve the Telegram tarball from %s", link);
 
     str_init(&file);
     base_of(&file, str_text(url)); /* tsetup.5.9.0.tar.xz */
@@ -2862,10 +2819,10 @@ static void telegram_latest(Str *ver, Str *url, long *size) {
     if (*size < 0) *size = 0;
 }
 
-/* telegram_report_foreign -- name the copies of Telegram this builder does not
- * own. Reported, never removed (§5, G2): a snap/flatpak/distro launcher earlier
- * on PATH is the one that opens, and each keeps its own tdata, so the wrong one
- * looks like "my chats are gone". */
+/* telegram_report_foreign -- warn about each Telegram copy this builder does
+ * not own: one earlier on PATH is the one that opens, and each keeps its own
+ * tdata, so the wrong one looks like lost chats. Reported, never removed
+ * (§5). */
 static void telegram_report_foreign(void) {
     if (have_pkg_ui("snap", "list", "telegram-desktop"))
         osr_warn(
@@ -2882,162 +2839,113 @@ static void telegram_report_foreign(void) {
 }
 
 /* provide_telegram -- install or update Telegram Desktop from the vendor
- * tarball.
- *
- * Version-idempotent, like provide_datagrip, but the installed version is a
- * STAMP FILE this builder writes: the binary has no -version flag and the tree
- * carries no manifest. When Telegram has updated itself the stamp goes stale
- * and a rerun reinstalls the same version once -- a wasted 80 MB in the rare
- * case, against re-downloading on every rice run if presence were the test. */
+ * tarball. The installed version is a stamp this builder writes, since the
+ * binary has no --version; after Telegram updates itself the stamp is stale
+ * and a rerun reinstalls once. */
 static int provide_telegram(void) {
     const char *prefix = env_str("OSR_TELEGRAM_PREFIX", TELEGRAM_PREFIX);
-    Str ver, url, tmp, tar_path, src, stamp, binary, parent;
+    Str ver, url, stamp, binary, have;
     long size = 0;
-    char *argv[6];
 
-    str_initv(&ver, &url, (Str *)NULL);
+    str_initv(&ver, &url, &stamp, &binary, &have, (Str *)NULL);
     telegram_latest(&ver, &url, &size);
     telegram_report_foreign();
 
-    str_initv(&stamp, &binary, (Str *)NULL);
     str_addzz(&stamp, prefix, "/.osr-version", (const char *)NULL);
     str_addzz(&binary, prefix, "/Telegram", (const char *)NULL);
-    if (access(str_text(&binary), X_OK) == 0 && file_exists(str_text(&stamp))) {
-        char *text;
-        size_t len;
-        int same = 0;
-        text = slurp(str_text(&stamp), &len);
-        if (text != NULL) {
-            Str got;
-            str_init(&got);
-            str_add(&got, text, len);
-            str_trim_trailing(&got, '\n');
-            same = strcmp(str_text(&got), str_text(&ver)) == 0;
-            str_free(&got);
-            free(text);
-        }
-        if (same) {
-            osr_infof(
-                "Telegram Desktop %s is already installed - skipping the download",
-                str_text(&ver));
-            argv[0] = (char *)"ln";
-            argv[1] = (char *)"-sf";
-            argv[2] = binary.p;
-            argv[3] = (char *)"/usr/local/bin/telegram-desktop";
-            argv[4] = NULL;
-            (void)osr_run_root(argv);
-            str_freev(&ver, &url, &stamp, &binary, (Str *)NULL);
-            return 1;
-        }
+    if (access(str_text(&binary), X_OK) == 0) read_stamp(&have, stamp.p);
+    if (version_plan("Telegram Desktop", str_text(&have), str_text(&ver))) {
+        opt_install_tree(prefix, str_text(&url), size, "Telegram", "telegram");
+        str_addc(&ver, '\n');
+        (void)osr_write_root(stamp.p, str_text(&ver));
+        (void)osr_chown_r(osr_mod_user(), prefix);
     }
+    link_bin(binary.p, "telegram-desktop");
 
-    str_init(&parent);
-    {
-        const char *slash = strrchr(prefix, '/');
-        if (slash == NULL || slash == prefix)
-            str_addz(&parent, "/");
-        else
-            str_add(&parent, prefix, (size_t)(slash - prefix));
-    }
-    str_init(&tmp);
-    if (!stage_dir(&tmp, str_text(&parent), "telegram"))
-        osr_die("failed to create a staging directory under %s",
-                str_text(&parent));
-    osr_infof("installing Telegram Desktop %s", str_text(&ver));
-    str_init(&tar_path);
-    str_addzz(&tar_path, str_text(&tmp), "/telegram.tar.xz",
-              (const char *)NULL);
-    if (!osr_fetch_download(str_text(&url), tar_path.p, size)) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to download %s", str_text(&url));
-    }
-    if (!unpack(tar_path.p, tmp.p)) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to extract the Telegram tarball");
-    }
-    (void)unlink(str_text(&tar_path));
-
-    str_init(&src);
-    if (!first_subdir(&src, str_text(&tmp))) {
-        rm_rf_root(str_text(&tmp));
-        osr_die(
-            "the Telegram tarball has an unexpected layout (no Telegram binary)");
-    }
-    {
-        Str exe, mark;
-        int ok;
-        str_init(&exe);
-        str_addzz(&exe, str_text(&src), "/Telegram", (const char *)NULL);
-        ok = access(str_text(&exe), X_OK) == 0;
-        str_free(&exe);
-        if (!ok) {
-            rm_rf_root(str_text(&tmp));
-            osr_die(
-                "the Telegram tarball has an unexpected layout (no Telegram binary)");
-        }
-        str_init(&mark);
-        str_addzz(&mark, str_text(&src), "/.osr-version", (const char *)NULL);
-        {
-            FILE *f = fopen(str_text(&mark), "w");
-            if (f != NULL) {
-                fprintf(f, "%s\n", str_text(&ver));
-                fclose(f);
-            }
-        }
-        str_free(&mark);
-    }
-    rm_rf_root(prefix);
-    argv[0] = (char *)"mv";
-    argv[1] = src.p;
-    argv[2] = (char *)prefix;
-    argv[3] = NULL;
-    if (osr_run_root(argv) != 0) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to install Telegram into %s", prefix);
-    }
-    rm_rf_root(str_text(&tmp));
-    /* The riced user owns the tree so Telegram's own updater can replace the
-     * binary - that account is the one that runs it (§8). */
-    argv[0] = (char *)"chown";
-    argv[1] = (char *)"-R";
-    argv[2] = (char *)osr_mod_user();
-    argv[3] = (char *)prefix;
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
-    argv[0] = (char *)"ln";
-    argv[1] = (char *)"-sf";
-    argv[2] = binary.p;
-    argv[3] = (char *)"/usr/local/bin/telegram-desktop";
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
-
-    str_freev(&ver, &url, &tmp, &tar_path, &src, &stamp, &binary, &parent,
-              (Str *)NULL);
+    str_freev(&ver, &url, &stamp, &binary, &have, (Str *)NULL);
     return 1;
 }
 
-/* provide_yandex_browser_deb -- Yandex Browser on a target with no package of
- * its own (Void). The vendor publishes deb + rpm and nothing else, and there is
- * no void-packages template, so the only route is unpacking the official .deb:
- * a self-contained Chromium tree under /opt/yandex plus a launcher symlink and
- * .desktop entries, with no maintainer scripts that matter outside dpkg.
- * lib/archive.c reads both the outer `ar` container and the inner compressed
- * data tarball, so no dpkg, binutils or even bsdtar is needed.
- *
- * ./etc is deliberately left behind: everything the deb puts there exists for
- * dpkg's world only -- a daily cron job that runs `apt-get update`, and an
- * autostart entry whose whole job is the "make me your default browser" nag.
- *
- * The one thing dpkg's postinst did that has to be repeated: the SUID sandbox
- * helper gets its setuid bit back. Nothing that unpacks this keeps it --
- * lib/archive.c drops setuid unconditionally, bsdtar drops it when not root --
- * and Chromium refuses to start without either that or unprivileged user
- * namespaces. */
+/* --- Zen Browser (vendor tarball) -----------------------------------------
+ * Zen publishes no apt repo, only a Flathub app, an AppImage and a release
+ * tarball. The tarball carries Mozilla's updater, so the tree is the riced
+ * user's, as Mozilla documents a tarball install. The profile (~/.zen) is
+ * never touched. */
+#define ZEN_PREFIX "/opt/zen"
 
-/* yb_deb_url -- the current yandex-browser-stable .deb URL, resolved from the
- * vendor repo's own Packages index (uncompressed, ~4 KB, one package per
- * stanza) so no version is ever hard-coded here (G4). */
-static void yb_deb_url(Str *out) {
+/* zen_launchers -- `zen-browser` on PATH and the menu entry the tarball does
+ * not ship, both pointing into prefix. */
+static void zen_launchers(const char *prefix) {
+    Str exe, entry;
+
+    str_initv(&exe, &entry, (Str *)NULL);
+    str_setz(&exe, prefix, "/zen", (const char *)NULL);
+    link_bin(exe.p, "zen-browser");
+    str_setz(&entry,
+             "[Desktop Entry]\nName=Zen Browser\nComment=Web browser\n"
+             "Keywords=web;browser;internet;\nExec=",
+             exe.p, " %u\nIcon=", prefix,
+             "/browser/chrome/icons/default/default128.png\n"
+             "Terminal=false\nType=Application\nStartupNotify=true\n"
+             "StartupWMClass=zen\nCategories=Network;WebBrowser;\n"
+             "MimeType=text/html;application/xhtml+xml;"
+             "x-scheme-handler/http;x-scheme-handler/https;\n"
+             "Actions=new-window;new-private-window;\n\n"
+             "[Desktop Action new-window]\nName=New Window\nExec=",
+             exe.p,
+             " --new-window %u\n\n"
+             "[Desktop Action new-private-window]\nName=New Private Window\n"
+             "Exec=",
+             exe.p, " --private-window %u\n", (const char *)NULL);
+    (void)osr_mkdir_p_root(LOCAL_APPS_DIR);
+    if (!osr_write_root(LOCAL_APPS_DIR "/zen.desktop", str_text(&entry)))
+        osr_warn("failed to write the Zen Browser menu entry");
+    refresh_desktop_db(LOCAL_APPS_DIR);
+    str_freev(&exe, &entry, (Str *)NULL);
+}
+
+/* provide_zen_browser -- install or upgrade Zen Browser from the newest
+ * release tarball, compared with the version in the tree's application.ini. A
+ * failed lookup keeps an installed tree. */
+static int provide_zen_browser(void) {
+    static const char *const names[] = { "x86_64", "x86_64", "aarch64",
+                                         "aarch64", NULL };
+    const char *prefix = env_str("OSR_ZEN_PREFIX", ZEN_PREFIX);
+    const char *a = arch_map(names, "Zen Browser");
+    Str tag, have, asset, url;
+
+    str_initv(&tag, &have, &asset, &url, (Str *)NULL);
+    (void)ini_version(&have, prefix);
+    if (!osr_github_latest_quiet(&tag, "zen-browser/desktop")) {
+        if (have.len == 0)
+            osr_die("failed to resolve the latest Zen Browser release");
+        osr_warnf("could not look up the latest Zen Browser - keeping %s",
+                  str_text(&have));
+    } else if (version_plan("Zen Browser", str_text(&have), str_text(&tag))) {
+        str_setz(&asset, "zen.linux-", a, ".tar.xz", (const char *)NULL);
+        gh_asset(&url, "zen-browser/desktop", &tag, str_text(&asset));
+        opt_install_tree(prefix, str_text(&url), 0, "zen", "zen");
+        (void)osr_chown_r(osr_mod_user(), prefix);
+    }
+    zen_launchers(prefix);
+
+    str_freev(&tag, &have, &asset, &url, (Str *)NULL);
+    return 1;
+}
+
+/* --- Yandex Browser on Void (unpacked .deb) ------------------------------
+ * The vendor publishes a deb and an rpm only, and void-packages has no
+ * template, so the official .deb is unpacked: a self-contained Chromium tree
+ * under /opt/yandex plus the launcher and .desktop entries from ./usr.
+ * lib/archive.c reads both the `ar` container and the data tarball. ./etc is
+ * left behind: it holds a daily `apt-get update` cron job and a "make me your
+ * default browser" autostart entry. */
+
+/* yb_deb_url -- the current yandex-browser-stable .deb URL into out and its
+ * version into ver, from the vendor repo's Packages index. Dies when the
+ * index names none. */
+static void yb_deb_url(Str *out, Str *ver) {
+    /* Over 40 lines: fetch the index, then parse one stanza. */
     static const char base[] = "https://repo.yandex.ru/yandex-browser/deb";
     Str index;
     size_t pos = 0;
@@ -3060,6 +2968,11 @@ static void yb_deb_url(Str *out) {
         str_add(&line, l.start, l.len);
         if (strcmp(str_text(&line), "Package: yandex-browser-stable") == 0) {
             in_stanza = 1;
+        } else if (in_stanza && strncmp(str_text(&line), "Version:", 8) == 0) {
+            const char *p = str_text(&line) + 8;
+            while (is_space(*p)) p++;
+            str_reset(ver);
+            str_addz(ver, p);
         } else if (in_stanza && strncmp(str_text(&line), "Filename:", 9) == 0) {
             const char *p = str_text(&line) + 9;
             while (is_space(*p)) p++;
@@ -3075,12 +2988,18 @@ static void yb_deb_url(Str *out) {
             "could not resolve the yandex-browser-stable .deb from the vendor index");
 }
 
+/* YB_STAMP -- the release provide_yandex_browser_deb last unpacked: the tree
+ * carries no version of its own. */
+#define YB_STAMP "/opt/yandex/browser/.osr-version"
+
+/* provide_yandex_browser_deb -- install or upgrade Yandex Browser from the
+ * unpacked .deb, against the release YB_STAMP records. */
 static int provide_yandex_browser_deb(void) {
-    /* The deb declares its shared libraries as dependencies; unpacked, nothing
-     * resolves them - the map row lists the same closure under one logical
-     * name. */
+    /* Over 40 lines: fetch, open the deb, unpack its data, then place it. */
+    /* Unpacked, nothing resolves the deb's library dependencies: the map row
+     * lists the same closure under one logical name. */
     static const char *const deps[] = { "yandex-browser-deps", NULL };
-    Str url, tmp, deb, data, root, browser;
+    Str url, ver, have, tmp, deb, data, root, browser;
     char *argv[6];
 
     if (strcmp(arch(), "x86_64") != 0)
@@ -3088,17 +3007,15 @@ static int provide_yandex_browser_deb(void) {
                 arch());
     pkg(deps);
 
-    str_init(&url);
-    yb_deb_url(&url);
+    str_initv(&url, &ver, &have, (Str *)NULL);
+    yb_deb_url(&url, &ver);
+    read_stamp(&have, YB_STAMP);
+    if (!version_plan("Yandex Browser", str_text(&have), str_text(&ver))) {
+        str_freev(&url, &ver, &have, (Str *)NULL);
+        return 1;
+    }
     str_initv(&tmp, &deb, &data, &root, &browser, (Str *)NULL);
     if (!make_tmp_dir(&tmp)) osr_die("failed to create a temporary directory");
-    {
-        Str base;
-        str_init(&base);
-        base_of(&base, str_text(&url));
-        osr_infof("downloading Yandex Browser (%s)", str_text(&base));
-        str_free(&base);
-    }
     str_addzz(&deb, str_text(&tmp), "/yb.deb", (const char *)NULL);
     if (!osr_fetch_download(str_text(&url), deb.p, 0)) {
         rm_rf(str_text(&tmp));
@@ -3126,11 +3043,7 @@ static int provide_yandex_browser_deb(void) {
         osr_die("no data.tar in the Yandex Browser .deb");
     }
     str_addzz(&root, str_text(&tmp), "/root", (const char *)NULL);
-    argv[0] = (char *)"mkdir";
-    argv[1] = (char *)"-p";
-    argv[2] = root.p;
-    argv[3] = NULL;
-    (void)osr_run(argv);
+    (void)osr_mkdir_parents(root.p);
     if (!unpack(data.p, root.p)) {
         rm_rf(str_text(&tmp));
         osr_die("failed to unpack the Yandex Browser .deb");
@@ -3156,8 +3069,8 @@ static int provide_yandex_browser_deb(void) {
         rm_rf(str_text(&tmp));
         osr_die("failed to install Yandex Browser into /opt");
     }
-    /* ./usr is the launcher symlink, the two .desktop entries, icons and
-     * appdata. */
+    str_addc(&ver, '\n');
+    (void)osr_write_root(YB_STAMP, str_text(&ver));
     str_setz(&browser, str_text(&root), "/usr/.", (const char *)NULL);
     argv[0] = (char *)"cp";
     argv[1] = (char *)"-a";
@@ -3167,37 +3080,27 @@ static int provide_yandex_browser_deb(void) {
     (void)osr_run_root(argv);
     rm_rf(str_text(&tmp));
 
-    (void)osr_chmod("4755",
-                    (char *)"/opt/yandex/browser/yandex_browser-sandbox", 1);
-    argv[0] = (char *)"ln";
-    argv[1] = (char *)"-sf";
-    argv[2] = (char *)"/opt/yandex/browser/yandex-browser";
-    argv[3] = (char *)"/usr/local/bin/yandex-browser";
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
-    refresh_desktop_db();
+    /* dpkg's postinst restores the sandbox helper's setuid bit, which no
+     * unpacker keeps, and Chromium will not start without it or user
+     * namespaces. */
+    (void)osr_chmod("4755", "/opt/yandex/browser/yandex_browser-sandbox", 1);
+    link_bin("/opt/yandex/browser/yandex-browser", "yandex-browser");
+    refresh_desktop_db("/usr/share/applications");
 
-    str_freev(&url, &tmp, &deb, &data, &root, &browser, (Str *)NULL);
+    str_freev(&url, &ver, &have, &tmp, &deb, &data, &root, &browser,
+              (Str *)NULL);
     return 1;
 }
 
 /* --- Oracle SQL Developer (vendor zip) -----------------------------------
- * Oracle publishes the Linux build of SQL Developer as one platform-neutral
- * zip (sqldeveloper-<version>-no-jre.zip) plus a noarch RPM. The zip is the
- * route on every target: it needs no package manager, no login, and unpacks to
- * a self-contained sqldeveloper/ tree, which is what "install" means for this
- * product.
+ * Oracle publishes one platform-neutral zip (sqldeveloper-<version>-no-jre.zip)
+ * plus a noarch RPM; the zip needs no package manager and no login, so it is
+ * the route everywhere. OSR_SQLDEVELOPER_PREFIX is the one tree this builder
+ * owns, and its version is read back from the tree, as for DataGrip.
  *
- * OSR_SQLDEVELOPER_PREFIX is the one tree this builder owns. The version is
- * read back out of the installed tree (sqldeveloper/bin/version.properties,
- * VER_FULL=), so a rerun downloads nothing and an upgrade is recognised by
- * version rather than by presence -- the same shape as provide_datagrip.
- *
- * The no-jre zip carries no JDK, and the launcher otherwise prompts on stdin
- * for one at first start. modules/sqldeveloper.c installs a JDK 17 package;
- * this builder pins it with the SetJavaHome directive the vendor documents in
- * sqldeveloper/bin/jdk.conf, because the distro's default `java` on PATH is
- * frequently a different major version than the one that was just installed. */
+ * The no-jre zip carries no JDK and the launcher would prompt for one on
+ * stdin. modules/sqldeveloper.c installs JDK 17 and this builder pins it,
+ * because the distro's default `java` is often another major. */
 #define SQLDEV_PREFIX "/opt/sqldeveloper"
 #define SQLDEV_PAGE \
     "https://www.oracle.com/database/sqldeveloper/technologies/download/"
@@ -3205,11 +3108,13 @@ static int provide_yandex_browser_deb(void) {
 #define SQLDEV_BIN     "/usr/local/bin/sqldeveloper"
 #define SQLDEV_XMX     "1024M"
 
+/* sqldev_prefix -- $OSR_SQLDEVELOPER_PREFIX, else SQLDEV_PREFIX. */
 static const char *sqldev_prefix(void) {
     return env_str("OSR_SQLDEVELOPER_PREFIX", SQLDEV_PREFIX);
 }
 
-/* sd_path -- <prefix><suffix>, for the handful of paths under the tree. */
+/* sd_path -- <prefix><suffix>, in one shared buffer that the next call
+ * overwrites. */
 static const char *sd_path(const char *suffix) {
     static Str held;
     static int ready = 0;
@@ -3222,9 +3127,8 @@ static const char *sd_path(const char *suffix) {
 }
 
 /* sqldev_latest -- the current zip's URL and version, scraped off Oracle's
- * download page so no version is hard-coded (G4). The page links the artifact
- * by its full name; the version is the part of that name between the product
- * and the -no-jre suffix. */
+ * download page: the version is the part of the linked name between
+ * "sqldeveloper-" and "-no-jre.zip". Dies when the page has no such link. */
 static void sqldev_latest(Str *ver, Str *url) {
     const char *tail = "-no-jre.zip";
     Str page;
@@ -3264,8 +3168,8 @@ static void sqldev_latest(Str *ver, Str *url) {
                 str_text(url));
 }
 
-/* sqldev_version_at -- VER_FULL out of an installed tree's version.properties,
- * which is the file that makes a stamp file unnecessary here. */
+/* sqldev_version_at -- VER_FULL out of the version.properties of the tree at
+ * dir; 0 when it has none. */
 static int sqldev_version_at(Str *out, const char *dir) {
     Str path;
     char *text;
@@ -3289,10 +3193,10 @@ static int sqldev_version_at(Str *out, const char *dir) {
     return out->len > 0;
 }
 
-/* sqldev_jdk_home -- a JDK 17 home under /usr/lib/jvm (OSR_SQLDEVELOPER_JVM_DIR
- * for a test), or 0 when the box has none there. Debian, Arch, Fedora, Alpine
- * and Void all land their JDKs in that directory, under a name carrying the
- * major version. */
+/* sqldev_jdk_home -- a JDK 17 home under /usr/lib/jvm
+ * ($OSR_SQLDEVELOPER_JVM_DIR for a test) into out, 0 when there is none.
+ * Debian, Arch, Fedora, Alpine and Void all put their JDKs there, under a
+ * name carrying the major version. */
 static int sqldev_jdk_home(Str *out) {
     const char *dir = env_str("OSR_SQLDEVELOPER_JVM_DIR", "/usr/lib/jvm");
     Str names;
@@ -3320,16 +3224,13 @@ static int sqldev_jdk_home(Str *out) {
     return found;
 }
 
-/* sqldev_clear_stale_user_pin -- a SetJavaHome in the PER-USER conf
- * (~/.sqldeveloper/<version>/product.conf) naming a JDK that is no longer
- * installed. That file survives every reinstall of the tree, and the launcher
- * reads it AFTER sqldeveloper/bin/jdk.conf, so a stale line there overrides
- * the pin below: the launcher finds no Java, drops into its "Type the full
- * pathname of a JDK installation" prompt, and with no terminal to answer on it
- * appears to hang. Only a line whose directory has no bin/java is touched, and
- * it is commented out rather than repointed, so jdk.conf decides from then on
- * and a deliberate user pin to a JDK that exists is left alone. */
+/* sqldev_clear_stale_user_pin -- comment out each SetJavaHome in the
+ * per-user ~/.sqldeveloper/<version>/product.conf whose JDK has no bin/java.
+ * That file survives reinstalls and overrides the tree's pin, and a dead one
+ * leaves the launcher prompting for a JDK with no terminal: it seems to hang.
+ * A pin to a JDK that exists is left alone. */
 static void sqldev_clear_stale_user_pin(void) {
+    /* Over 40 lines: a loop over versions around a loop over lines. */
     Str dir, names, conf, text, java;
     size_t pos = 0;
     Line ver;
@@ -3382,36 +3283,20 @@ static void sqldev_clear_stale_user_pin(void) {
     str_freev(&dir, &names, &conf, &text, &java, (Str *)NULL);
 }
 
-/* sqldev_pin_jdk -- the directives this install needs, appended to the tool's
- * own sqldeveloper.conf. Appended to what Oracle shipped rather than replacing
- * it: the rest of that file is their VM options. Rerun-safe -- a directive
- * already present is left as it is, including one the user edited.
- *
- * sqldeveloper.conf and NOT the tree's sqldeveloper/bin/jdk.conf, which looks
- * like the right file and is dead: the chain the launcher actually reads is
- * sqldeveloper.conf -> ide/bin/ide.conf -> ide/bin/jdk.conf, and nothing
- * includes the jdk.conf beside it. A directive written there reaches no JVM.
- *
- * What is pinned:
- *   SetJavaHome  - the -no-jre zip ships no Java, and with no JDK the launcher
- *                  prompts on stdin for a path instead of starting.
- *   xrender=false - Java2D's XRender pipeline dies on XWayland with
- *                  "RenderBadPicture (invalid Picture parameter)" before the
- *                  first window ever appears; the X11 pipeline is fine. Costs
- *                  nothing on a native X or headless box.
- *   heap         - ide.conf asks for -Xmx2G, which on a box with 8G of RAM is
- *                  most of what is left after a desktop session. The ceiling
- *                  is OSR_SQLDEVELOPER_XMX, and G1PeriodicGCInterval with a
- *                  free-ratio ceiling is what makes the JVM hand idle heap
- *                  BACK to the OS rather than sit on its high-water mark.
- *
- * The heap options go in as Add64VMOption, not AddVMOption: the launcher
- * flushes its 64-bit bucket into the command line after every conf file has
- * been read (launcher.sh, "for (( i = 0; i < ${#APP_VM_OPTS_64[@]}"), so
- * ide.conf's `Add64VMOption -Xmx2G` lands after any plain AddVMOption no
- * matter which file carries it. Same bucket, later entry, and last -Xmx wins.
- */
+/* sqldev_pin_jdk -- append the directives this install needs to the tree's
+ * sqldeveloper/bin/sqldeveloper.conf, keeping Oracle's VM options. A
+ * directive already present is left as it is, edited or not. The jdk.conf
+ * beside it is in nobody's include chain (sqldeveloper.conf -> ide.conf ->
+ * ide/bin/jdk.conf), so a directive there reaches no JVM.
+ *   SetJavaHome    the JDK 17, so the launcher does not prompt for one.
+ *   xrender=false  Java2D's XRender pipeline dies on XWayland with
+ *                  "RenderBadPicture (invalid Picture parameter)".
+ *   heap           OSR_SQLDEVELOPER_XMX instead of ide.conf's 2G, and idle
+ *                  heap handed back to the OS. As Add64VMOption: the launcher
+ *                  adds that bucket after every conf file, so only a later
+ *                  entry in it beats ide.conf's -Xmx2G. */
 static void sqldev_pin_jdk(void) {
+    /* Over 40 lines: three directives, each appended only when missing. */
     const char *conf = sd_path("/sqldeveloper/bin/sqldeveloper.conf");
     Str home, text, xmx;
     char *had;
@@ -3439,9 +3324,8 @@ static void sqldev_pin_jdk(void) {
         osr_infof("SQL Developer will run on %s", str_text(&home));
         changed = 1;
     }
-    /* The needle carries the leading newline + directive: the vendor file ships
-       this very option as a commented-out example, and a bare match on the
-       option text alone would read that comment as "already pinned". */
+    /* The needle carries the leading newline: the vendor file ships this
+     * option as a commented-out example. */
     if (had == NULL || !has_text(had, len, "\nAddVMOption " SQLDEV_XRENDER)) {
         str_addzz(&text, "AddVMOption ", SQLDEV_XRENDER, "\n",
                   (const char *)NULL);
@@ -3452,8 +3336,8 @@ static void sqldev_pin_jdk(void) {
     if (had == NULL || !has_text(had, len, "Add64VMOption -Xmx")) {
         str_addzz(&text, "Add64VMOption -Xmx", str_text(&xmx), "\n",
                   "Add64VMOption -Xms64M\n"
-                  /* MinHeapFreeRatio defaults to 40; the JVM refuses to start
-                     if it exceeds MaxHeapFreeRatio, so both must be set. */
+                  /* The JVM refuses a MinHeapFreeRatio (40 by default) above
+                   * MaxHeapFreeRatio, so both are set. */
                   "Add64VMOption -XX:MinHeapFreeRatio=10\n"
                   "Add64VMOption -XX:MaxHeapFreeRatio=30\n"
                   "Add64VMOption -XX:G1PeriodicGCInterval=300000\n",
@@ -3468,20 +3352,14 @@ static void sqldev_pin_jdk(void) {
     str_freev(&home, &text, &xmx, (Str *)NULL);
 }
 
-/* sqldev_desktop_entry -- the launcher on PATH and the menu entry. The zip
- * ships neither, but it does ship icon.png at the root of the tree. Rerun-safe,
- * so it repairs a box whose entry was lost while the tree stayed current.
+/* sqldev_desktop_entry -- a wrapper on PATH and a menu entry, which the zip
+ * does not ship; both run sqldeveloper/bin/sqldeveloper, since the tree's
+ * sqldeveloper.sh is only correct when reached as itself. Rerun-safe, so it
+ * repairs a lost entry. Dies when the tree has no launcher.
  *
- * Both the wrapper and the entry run sqldeveloper/bin/sqldeveloper directly
- * rather than the tree's own sqldeveloper.sh: that file is nothing but a
- * `cd "`dirname $0`"/sqldeveloper/bin && bash sqldeveloper` shim, and it is
- * only correct when it is reached as itself.
- *
- * The PATH entry is REMOVED before it is written. tee follows a symlink, so
- * where an earlier install left one there -- pointing into the tree -- writing
- * the wrapper over it would land the wrapper INSIDE the tree, at the path the
- * wrapper itself runs: a script that execs itself, spinning at 100% CPU
- * without ever starting java. */
+ * The wrapper's path is removed before it is written: tee follows a symlink,
+ * and a link left there into the tree would make the wrapper overwrite the
+ * very script it execs, which then spins at 100% CPU. */
 static void sqldev_desktop_entry(void) {
     Str entry, icon, exe;
 
@@ -3516,19 +3394,17 @@ static void sqldev_desktop_entry(void) {
                      "StartupNotify=true\nStartupWMClass=sqldeveloper\n");
     (void)osr_write_root("/usr/share/applications/sqldeveloper.desktop",
                          str_text(&entry));
-    refresh_desktop_db();
+    refresh_desktop_db("/usr/share/applications");
 
     str_freev(&exe, &icon, &entry, (Str *)NULL);
 }
 
-/* provide_sqldeveloper -- install or UPGRADE SQL Developer from the vendor zip.
- * Presence is not sufficiency (§2): the caller's probe is `command -v
- * sqldeveloper`, so the version comparison here is what makes `osr module
- * sqldeveloper` an update path rather than a no-op. */
+/* provide_sqldeveloper -- install or upgrade SQL Developer from the vendor
+ * zip, comparing the tree's version with the download page's (§2), then pin
+ * its JDK and write its launchers. */
 static int provide_sqldeveloper(void) {
-    Str ver, url, have, tmp, zip_path, src, parent;
+    Str ver, url, have;
     long size;
-    char *argv[6];
 
     str_initv(&ver, &url, (Str *)NULL);
     sqldev_latest(&ver, &url);
@@ -3555,88 +3431,30 @@ static int provide_sqldeveloper(void) {
         osr_infof("installing SQL Developer %s", str_text(&ver));
     str_free(&have);
 
-    /* Staged beside the tree it becomes, so the `mv` into place is a rename
-     * within one filesystem rather than a copy of half a gigabyte. */
-    str_init(&parent);
-    {
-        const char *pfx = sqldev_prefix();
-        const char *slash = strrchr(pfx, '/');
-        if (slash == NULL || slash == pfx)
-            str_addz(&parent, "/");
-        else
-            str_add(&parent, pfx, (size_t)(slash - pfx));
-    }
-    str_init(&tmp);
-    if (!stage_dir(&tmp, str_text(&parent), "sqldeveloper"))
-        osr_die("failed to create a staging directory under %s",
-                str_text(&parent));
-
     size = osr_fetch_remote_size(str_text(&url));
     if (size < 0) size = 0;
     osr_infof("downloading the SQL Developer zip (%ld MiB)", size / 1048576);
-    str_init(&zip_path);
-    str_addzz(&zip_path, str_text(&tmp), "/sqldeveloper.zip",
-              (const char *)NULL);
-    if (!osr_fetch_download(str_text(&url), zip_path.p, size)) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to download %s", str_text(&url));
-    }
-    if (!unpack(zip_path.p, tmp.p)) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to extract the SQL Developer zip");
-    }
-    (void)unlink(str_text(&zip_path));
-
-    /* The zip unpacks into a single sqldeveloper/ directory. */
-    str_init(&src);
-    {
-        Str probe;
-        int ok;
-        ok = first_subdir(&src, str_text(&tmp));
-        str_init(&probe);
-        if (ok) {
-            str_addzz(&probe, str_text(&src), "/sqldeveloper.sh",
-                      (const char *)NULL);
-            ok = file_exists(str_text(&probe));
-        }
-        str_free(&probe);
-        if (!ok) {
-            rm_rf_root(str_text(&tmp));
-            osr_die(
-                "the SQL Developer zip has an unexpected layout (no sqldeveloper.sh)");
-        }
-    }
-    rm_rf_root(sqldev_prefix());
-    argv[0] = (char *)"mv";
-    argv[1] = src.p;
-    argv[2] = (char *)sqldev_prefix();
-    argv[3] = NULL;
-    if (osr_run_root(argv) != 0) {
-        rm_rf_root(str_text(&tmp));
-        osr_die("failed to install SQL Developer into %s", sqldev_prefix());
-    }
-    rm_rf_root(str_text(&tmp));
-    argv[0] = (char *)"chown";
-    argv[1] = (char *)"-R";
-    argv[2] = (char *)"0:0";
-    argv[3] = (char *)sqldev_prefix();
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
+    opt_install_tree(sqldev_prefix(), str_text(&url), size, "sqldeveloper.sh",
+                     "sqldeveloper");
+    (void)osr_chown_r("0:0", sqldev_prefix());
     sqldev_pin_jdk();
     sqldev_desktop_entry();
 
-    str_freev(&ver, &url, &tmp, &zip_path, &src, &parent, (Str *)NULL);
+    str_freev(&ver, &url, (Str *)NULL);
     return 1;
 }
 
 /* --- AmneziaVPN ----------------------------------------------------------
- * The release binary if there is one for this arch, and a full Qt/QML source
- * build if there is not. The fallback lives inside the builder rather than
- * across two pkgmap rows: the row still resolves to exactly one method. */
+ * The release binary where there is one for this arch, else a full Qt/QML
+ * source build, inside one builder so the pkgmap row stays one method. */
 
 static int provide_amneziavpn_source(void);
 
+/* provide_amneziavpn -- AmneziaVPN from the release's QtIFW installer into
+ * /opt/AmneziaVPN, or the source build where there is no release for this
+ * arch or it cannot be fetched. */
 static int provide_amneziavpn(void) {
+    /* Over 40 lines: the release route with its fallback at each step. */
     Str tag, tmp, tar_path, url, bin;
     char *argv[10];
     int rc;
@@ -3647,11 +3465,11 @@ static int provide_amneziavpn(void) {
             arch());
         return provide_amneziavpn_source();
     }
-    /* Quiet: an unreachable API is a reason to fall back, not to end the
-     * run. */
+    /* Quiet: an unreachable API means the fallback, not the end. */
     str_init(&tag);
     if (osr_github_latest_quiet(
             &tag, "amnezia-vpn/amnezia-client")) { /* 4.8.21.0, no v */
+        osr_infof("installing AmneziaVPN %s", str_text(&tag));
         str_initv(&tmp, &tar_path, &url, &bin, (Str *)NULL);
         if (!make_tmp_dir(&tmp))
             osr_die("failed to create a temporary directory");
@@ -3679,17 +3497,11 @@ static int provide_amneziavpn(void) {
             argv[9] = NULL;
             rc = osr_run_root(argv);
             rm_rf(str_text(&tmp));
-            /* A release that downloaded but refused to install is a broken
-             * target, not a "no binary available" case - a 40-minute build will
-             * not fix it. */
+            /* An installer that ran and failed is a broken target that a
+             * 40-minute build will not fix. */
             if (rc != 0)
                 osr_die("AmneziaVPN headless install failed (exit %d)", rc);
-            argv[0] = (char *)"ln";
-            argv[1] = (char *)"-sf";
-            argv[2] = (char *)"/opt/AmneziaVPN/AmneziaVPN";
-            argv[3] = (char *)"/usr/local/bin/amneziavpn";
-            argv[4] = NULL;
-            (void)osr_run_root(argv);
+            link_bin("/opt/AmneziaVPN/AmneziaVPN", "amneziavpn");
             str_freev(&tag, &tmp, &tar_path, &url, &bin, (Str *)NULL);
             return 1;
         }
@@ -3707,8 +3519,7 @@ static int provide_amneziavpn(void) {
 }
 
 /* amnezia_checkout -- the client's source in src: a fresh clone, or the
- * checkout a failed build kept, which a retry resumes instead of recompiling
- * from scratch (same contract as provide_wezterm). */
+ * checkout a failed build kept, which a retry resumes. Dies on failure. */
 static void amnezia_checkout(char *src) {
     Str cml;
     char *argv[8];
@@ -3730,7 +3541,7 @@ static void amnezia_checkout(char *src) {
         if (run_in_dir(src, AS_USER, argv) != 0)
             osr_die("amnezia-client submodule checkout failed");
     } else {
-        rm_rf_user(src);
+        (void)osr_rm_rf_user(src);
         argv[0] = (char *)"git";
         argv[1] = (char *)"clone";
         argv[2] = (char *)"--depth";
@@ -3744,7 +3555,8 @@ static void amnezia_checkout(char *src) {
     str_free(&cml);
 }
 
-/* amnezia_build -- configure, compile and install the checkout in src. */
+/* amnezia_build -- configure, compile and install the checkout in src into
+ * /opt/AmneziaVPN. Dies on failure, keeping the checkout. */
 static void amnezia_build(char *src) {
     /* Over 40 lines: three cmake commands, each with its own failure. */
     Str bld, jobs;
@@ -3792,9 +3604,9 @@ static void amnezia_build(char *src) {
     str_freev(&bld, &jobs, (Str *)NULL);
 }
 
-/* amnezia_place_files -- what upstream's deploy/data/linux/post_install.sh
- * does, minus the SteamOS and killall branches: the component drops the
- * unit/desktop/icon at the prefix root, and something has to place them. */
+/* amnezia_place_files -- place the desktop entry, icon and both command
+ * names that the install component leaves at the prefix root, as upstream's
+ * deploy/data/linux/post_install.sh does. Only warns. */
 static void amnezia_place_files(void) {
     char *argv[6];
 
@@ -3811,9 +3623,8 @@ static void amnezia_place_files(void) {
     if (osr_run_root(argv) != 0)
         osr_warn("failed to install the AmneziaVPN icon");
 
-    /* Exec=AmneziaVPN in the .desktop, and the rice autostart probes
-     * `AmneziaVPN`; `amneziavpn` matches what provide_amneziavpn puts on PATH.
-     * Both, one binary. */
+    /* The .desktop and the rice autostart run `AmneziaVPN`; lib/pkg.c probes
+     * `amneziavpn`. */
     argv[0] = (char *)"ln";
     argv[1] = (char *)"-sf";
     argv[2] = (char *)"/opt/AmneziaVPN/bin/AmneziaVPN";
@@ -3824,9 +3635,9 @@ static void amnezia_place_files(void) {
     (void)osr_run_root(argv);
 }
 
-/* amnezia_service -- the privileged helper the client talks to. systemd-only
- * unit, so no service enable on other inits - the client is simply unusable
- * there. */
+/* amnezia_service -- install and enable the privileged helper the client
+ * talks to. Upstream ships a systemd unit only, so other inits get a
+ * warning. */
 static void amnezia_service(void) {
     char *argv[6];
 
@@ -3851,22 +3662,12 @@ static void amnezia_service(void) {
     (void)osr_service_enable("AmneziaVPN");
 }
 
-/* provide_amneziavpn_source -- build the client from source, the route upstream
- * documents. NOT a route of its own: nothing maps to it. It is the last resort
- * inside provide_amneziavpn, reached only when the release binary is
- * unavailable.
- *
- * Upstream's deploy/build.sh only finds Qt in the Qt-online-installer layout
- * (~/Qt, /opt/Qt) and never a distro Qt6, and it is a thin cmake
- * configure+build that never installs anything -- so drive cmake directly
- * instead: same three commands, no env-var gymnastics, and `cmake --install`
- * puts the tree where the shipped systemd unit already expects it.
- *
- * HEAVY, and a real-desktop concern (§9). Linking is the peak -- >24GB RSS
- * observed -- so OSR_BUILD_JOBS caps build parallelism (default 1: one link at
- * a time). */
+/* provide_amneziavpn_source -- build the client from source, the fallback
+ * of provide_amneziavpn. cmake is driven directly: upstream's
+ * deploy/build.sh finds only an installer-layout Qt, never a distro Qt6, and
+ * installs nothing. Heavy, a real-desktop concern (§9): linking peaks above
+ * 24 GB RSS, so OSR_BUILD_JOBS caps parallelism (default 1). */
 static int provide_amneziavpn_source(void) {
-    /* Over 40 lines: the dependency list takes a line per package. */
     /* Qt 6.10+ with the components client/ and service/ ask for. No
      * qt6-webengine: nothing links it now and it is the single largest dep. */
     static const char *const deps[] = { "build",
@@ -3884,9 +3685,8 @@ static int provide_amneziavpn_source(void) {
                                         NULL };
     Str src;
 
-    /* The caller's §2 probe is `command -v amneziavpn`; this catches the other
-     * half - a prebuilt install that left AmneziaVPN on PATH under its own
-     * name. */
+    /* The caller probes `amneziavpn` (§2); a prebuilt install may have left
+     * only `AmneziaVPN`. */
     if (osr_have_cmd("AmneziaVPN")) {
         osr_info("AmneziaVPN already installed - skipping the source build");
         return 1;
@@ -3898,45 +3698,33 @@ static int provide_amneziavpn_source(void) {
     pkg(deps);
 
     str_init(&src);
-    str_addzz(&src, tmp_root(), "/osr-amneziavpn-src", (const char *)NULL);
+    str_addzz(&src, osr_tmpdir(), "/osr-amneziavpn-src", (const char *)NULL);
     amnezia_checkout(src.p);
     amnezia_build(src.p);
     amnezia_place_files();
     amnezia_service();
-    rm_rf_user(src.p);
+    (void)osr_rm_rf_user(src.p);
 
     str_free(&src);
     return 1;
 }
 
 /* --- GPaste --------------------------------------------------------------
- * GPaste is versioned AGAINST GNOME Shell: v50.x is the branch that speaks the
- * Shell 50 extension API, v45.x speaks 45's. "Latest" is therefore the wrong
- * question -- the right tag is the newest one whose major matches the running
- * gnome-shell, which is what gpaste_tag resolves.
+ * GPaste is versioned against GNOME Shell (v50.x speaks the Shell 50
+ * extension API, v45.x 45's), so the right tag is the newest one whose major
+ * matches the running gnome-shell. Source is the only route on Debian/Ubuntu:
+ * resolute ships 45.3 with metadata.json merely widened to "50", and the
+ * Shell refuses its GrabAccelerators call, so the daemon falls back to
+ * polling X selections (a flickering selection) and a Wayland session gets
+ * no clipboard history at all.
  *
- * Source is the only route on Debian/Ubuntu: resolute ships 45.3-5, whose only
- * concession to modern GNOME is a downstream patch widening metadata.json's
- * shell-version list to "50". The JS behind it is still the 45 extension. What
- * that costs, all three from one root: the Shell refuses the extension's
- * GrabAccelerators call, so the daemon logs "falling back to X11 keybinder" and
- * starts polling X selections under Xwayland -- that is the flickering
- * selection and the twitching panel. And with no working extension, a Wayland
- * session gives the daemon no clipboard to watch at all, so the history stays
- * empty. One version mismatch, three symptoms.
- *
- * The prefix is /usr, not the /usr/local every other builder here uses, and
- * that is forced by GIRepository rather than chosen: its typelib search path is
- * the libdir gobject-introspection itself was compiled with plus
- * $GI_TYPELIB_PATH -- XDG_DATA_DIRS does not enter into it. A /usr/local prefix
- * therefore parks GPaste-2.typelib somewhere gnome-shell will never look, and
- * the extension dies on `Typelib file ... not found` while every other part of
- * the install looks perfectly healthy. */
+ * The prefix is /usr: GIRepository searches the libdir gobject-introspection
+ * was built with plus $GI_TYPELIB_PATH, never XDG_DATA_DIRS, so under
+ * /usr/local the extension dies on `Typelib file ... not found`. */
 #define GPASTE_REPO "Keruspe/GPaste"
 
-/* first_major -- the major version out of a `<tool> --version`-style line,
- * whose shape here is "<words> <version>": the LAST word, up to its first
- * dot. */
+/* first_major -- the major version out of a "<words> <version>" line: the
+ * last word up to its first dot; 0 when there is none. */
 static int first_major(Str *out, const char *text) {
     const char *last = text;
     const char *p;
@@ -3951,7 +3739,8 @@ static int first_major(Str *out, const char *text) {
     return out->len > 0;
 }
 
-/* tool_major -- the major reported by a tool that may not be installed. */
+/* tool_major -- first_major of the first line `<tool> <arg>` prints; 0 when
+ * the tool is missing or prints none. */
 static int tool_major(Str *out, const char *tool, const char *arg) {
     Str raw;
     char *argv[3];
@@ -3976,11 +3765,8 @@ static int tool_major(Str *out, const char *tool, const char *arg) {
     return ok;
 }
 
-/* gpaste_typelib_ok -- true when GPaste-2.typelib sits somewhere GIRepository
- * actually searches. That is the introspection libdir it was built with, NOT
- * anything reachable via XDG_DATA_DIRS - which is exactly the trap a /usr/local
- * prefix falls into. Probing the system libdirs directly beats parsing that out
- * of gobject-introspection, and covers multiarch and plain layouts both. */
+/* gpaste_typelib_ok -- does GPaste-2.typelib sit in a system libdir
+ * GIRepository searches: the multiarch one, lib64 or lib? */
 static int gpaste_typelib_ok(void) {
     struct utsname u;
     Str path;
@@ -4005,28 +3791,10 @@ static int gpaste_typelib_ok(void) {
     return ok;
 }
 
-/* tag_newer -- `sort -V | tail -n 1` over two vN.N.N tags: which is the later
- * release. Dotted numeric compare, leading v ignored. */
-static int tag_newer(const char *a, const char *b) {
-    const char *p = a, *q = b;
-
-    if (*p == 'v') p++;
-    if (*q == 'v') q++;
-    for (;;) {
-        long x = atol(p), y = atol(q);
-        if (x != y) return x > y;
-        p = strchr(p, '.');
-        q = strchr(q, '.');
-        if (p == NULL) return 0; /* equal, or a is shorter */
-        if (q == NULL) return 1;
-        p++;
-        q++;
-    }
-}
-
 /* gpaste_tag -- newest upstream tag on that GNOME major (v50.7), falling back
- * to the newest tag overall if the major is not covered yet. */
-static void gpaste_tag(Str *out, const char *major) {
+ * to the newest tag overall if the major is not covered yet. 0 when neither
+ * resolves. */
+static int gpaste_tag(Str *out, const char *major) {
     Str json, want;
     const char *p;
 
@@ -4060,14 +3828,14 @@ static void gpaste_tag(Str *out, const char *major) {
         str_free(&tag);
     }
     str_freev(&json, &want, (Str *)NULL);
-    if (out->len == 0) tag_of(out, GPASTE_REPO);
+    return out->len > 0 || osr_github_latest_quiet(out, GPASTE_REPO);
 }
 
-/* gpaste_remove_distro -- the distro package owns the same D-Bus names,
- * gsettings schema and extension UUID as the build. Two GPastes is one too many
- * -- and for the duplicate extension UUID the outcome is a coin toss over which
- * copy the Shell loads -- so the old one goes before the new one lands. */
+/* gpaste_remove_distro -- apt-get remove the installed distro GPaste
+ * packages: they own the same D-Bus names, schema and extension UUID as the
+ * build, and with two the Shell loads either copy. Only warns. */
 static void gpaste_remove_distro(void) {
+    /* Over 40 lines: query dpkg, then split its answer into an argv. */
     static const char *const names[] = { "gpaste-2",
                                          "libgpaste-2",
                                          "libgpaste-2-common",
@@ -4126,13 +3894,10 @@ static void gpaste_remove_distro(void) {
     str_free(&installed);
 }
 
-/* gpaste_clear_usr_local -- an earlier build of this module used a /usr/local
- * prefix (see the typelib note above for why it cannot work). Left in place it
- * is worse than useless: /usr/local/bin precedes /usr/bin on PATH, so the
- * broken gpaste-client keeps winning, and /usr/local/share is ahead of
- * /usr/share in XDG_DATA_DIRS, so the Shell keeps loading the extension that
- * cannot find its typelib. Every path GPaste installs there carries "gpaste" in
- * its name, which is what makes this narrow enough to delete. */
+/* gpaste_clear_usr_local -- delete a GPaste installed under /usr/local, which
+ * cannot find its typelib yet shadows the /usr build on PATH and in
+ * XDG_DATA_DIRS. Every path GPaste installs carries "gpaste" in its name,
+ * which keeps the delete narrow. */
 static void gpaste_clear_usr_local(void) {
     static const char *const dirs[] = { "bin",     "libexec", "lib",
                                         "include", "share",   NULL };
@@ -4143,7 +3908,7 @@ static void gpaste_clear_usr_local(void) {
         "removing the earlier /usr/local GPaste (wrong prefix for the typelib)");
     for (i = 0; dirs[i] != NULL; i++) {
         Str path;
-        char *argv[9];
+        char *argv[11];
 
         str_init(&path);
         str_addzz(&path, "/usr/local/", dirs[i], (const char *)NULL);
@@ -4156,75 +3921,54 @@ static void gpaste_clear_usr_local(void) {
             argv[5] = (char *)"-exec";
             argv[6] = (char *)"rm";
             argv[7] = (char *)"-rf";
-            argv[8] = NULL;
-            {
-                char *full[11];
-                size_t n;
-                for (n = 0; argv[n] != NULL; n++) full[n] = argv[n];
-                full[n++] = (char *)"{}";
-                full[n++] = (char *)"+";
-                full[n] = NULL;
-                (void)osr_run_root_quiet(full);
-            }
+            argv[8] = (char *)"{}";
+            argv[9] = (char *)"+";
+            argv[10] = NULL;
+            (void)osr_run_root_quiet(argv);
         }
         str_free(&path);
     }
 }
 
-/* provide_gpaste -- build GPaste from source, on the branch matching
- * gnome-shell.
- *
- * Idempotency goes BEYOND the caller's probe (§2), twice over: the probe looks
- * for a `gpaste` binary that upstream never installs (it is gpaste-client), and
- * an old distro GPaste would satisfy any name-only check while being exactly
- * the thing that has to go. So the builder compares majors itself -- and
- * requires the typelib to be FINDABLE too, or a box left in the wrong-prefix
- * state would skip its way out of ever being repaired.
- *
- * -Dvapi=false drops valac: nothing here consumes the Vala bindings.
- * Introspection stays ON - the shell extension imports GPaste through GIR and
- * is dead without the typelib. The X keybinder stays ON too: it is the fallback
- * that X11 sessions without a live extension need, and once the extension
- * matches the Shell it is never engaged. */
+/* provide_gpaste -- build GPaste from source on the branch matching
+ * gnome-shell. It compares versions itself (§2), and counts an install whose
+ * typelib is not findable as none, so a wrong-prefix box gets repaired.
+ * -Dvapi=false drops valac; introspection stays on, since the extension
+ * imports GPaste through it, and so does the X keybinder fallback. */
 static int provide_gpaste(void) {
+    /* Over 40 lines: resolve the tag, fetch, then meson in three steps. */
     static const char *const deps[] = { "build", "gpaste-build-deps", NULL };
-    Str major, client, tag, tmp, tar_path, url, src, bld, pc, libdir, jobs;
+    Str major, have, tag, tmp, tar_path, url, src, bld, pc, libdir, jobs;
     struct utsname u;
     char *argv[16];
 
-    str_init(&major);
+    str_initv(&major, &have, &tag, (Str *)NULL);
     if (!tool_major(&major, "gnome-shell", "--version"))
         osr_die(
             "gnome-shell not found - GPaste is a GNOME Shell clipboard manager");
 
-    str_init(&client);
-    if (tool_major(&client, "gpaste-client", "version")
-        && strcmp(str_text(&client), str_text(&major)) == 0
-        && gpaste_typelib_ok()) {
-        Str full;
-        char *v[3];
-        str_init(&full);
-        v[0] = (char *)"gpaste-client";
-        v[1] = (char *)"version";
-        v[2] = NULL;
-        (void)osr_run_capture(v, &full);
-        str_trim_trailing(&full, '\n');
-        osr_infof(
-            "GPaste %s already matches GNOME Shell %s - skipping the source build",
-            str_text(&full), str_text(&major));
-        str_freev(&full, &client, &major, (Str *)NULL);
+    /* Without its typelib the extension is dead, whatever the version. */
+    if (gpaste_typelib_ok())
+        (void)tool_version(&have, "gpaste-client", "version");
+    if (!gpaste_tag(&tag, str_text(&major))) {
+        if (atol(str_text(&have)) != atol(str_text(&major)))
+            osr_die("failed to resolve a GPaste release for GNOME Shell %s",
+                    str_text(&major));
+        osr_warnf("could not look up GPaste releases - keeping GPaste %s",
+                  str_text(&have));
+        str_freev(&major, &have, &tag, (Str *)NULL);
         return 1;
     }
-    str_free(&client);
+    if (!version_plan("GPaste", str_text(&have), tag_bare(&tag))) {
+        str_freev(&major, &have, &tag, (Str *)NULL);
+        return 1;
+    }
+    osr_infof("building GPaste %s for GNOME Shell %s", str_text(&tag),
+              str_text(&major));
 
     gpaste_remove_distro();
     gpaste_clear_usr_local();
     pkg(deps);
-
-    str_init(&tag);
-    gpaste_tag(&tag, str_text(&major));
-    osr_infof("building GPaste %s for GNOME Shell %s", str_text(&tag),
-              str_text(&major));
 
     str_initv(&tmp, &tar_path, &url, &src, &bld, &pc, &libdir, &jobs,
               (Str *)NULL);
@@ -4240,8 +3984,7 @@ static int provide_gpaste(void) {
         rm_rf(str_text(&tmp));
         osr_die("failed to extract GPaste %s", str_text(&tag));
     }
-    str_addzz(&src, str_text(&tmp), "/GPaste-",
-              str_text(&tag) + (str_text(&tag)[0] == 'v' ? 1 : 0),
+    str_addzz(&src, str_text(&tmp), "/GPaste-", tag_bare(&tag),
               (const char *)NULL);
     {
         Str meson;
@@ -4258,10 +4001,8 @@ static int provide_gpaste(void) {
     }
     str_addzz(&bld, str_text(&src), "/build", (const char *)NULL);
 
-    /* Debian/Ubuntu put libs and typelibs under a multiarch libdir. Only pass
-     * it when that dir is really there - the point is to land beside the
-     * system's own typelibs, so the system's own layout is the thing worth
-     * copying. */
+    /* The multiarch libdir only where the system has one: the typelib must
+     * land beside the system's own. */
     if (uname(&u) == 0) {
         Str probe;
         str_init(&probe);
@@ -4318,14 +4059,13 @@ static int provide_gpaste(void) {
         rm_rf(str_text(&tmp));
         osr_die("GPaste install failed");
     }
-    /* libgpaste lands in a prefix the loader may not scan by default. */
     argv[0] = (char *)"ldconfig";
     argv[1] = NULL;
     (void)osr_run_root_quiet(argv);
     rm_rf(str_text(&tmp));
 
-    str_freev(&major, &tag, &tmp, &tar_path, &url, &src, &bld, &pc, &libdir,
-              &jobs, (Str *)NULL);
+    str_freev(&major, &have, &tag, &tmp, &tar_path, &url, &src, &bld, &pc,
+              &libdir, &jobs, (Str *)NULL);
     if (!osr_have_cmd("gpaste-client"))
         osr_die("GPaste installed but gpaste-client is not on PATH");
     return 1;
@@ -4333,115 +4073,57 @@ static int provide_gpaste(void) {
 
 /* --- the registry ---------------------------------------------------- */
 
-typedef struct {
-    const char *name;
-    int (*fn)(void);
-} Builder;
-
 static const Builder builders[] = {
-    { "provide_yazi_bin", provide_yazi_bin },
-    { "provide_chafa", provide_chafa },
-    { "provide_ueberzugpp", provide_ueberzugpp },
-    { "provide_paru", provide_paru },
-    { "provide_zig", provide_zig },
-    { "provide_ghostty_copr", provide_ghostty_copr },
-    { "provide_ghostty_deb", provide_ghostty_deb },
-    { "provide_ghostty", provide_ghostty },
-    { "provide_wezterm", provide_wezterm },
-    { "provide_gh_tarball", provide_gh_tarball },
-    { "provide_btop_tarball", provide_btop_tarball },
-    { "provide_lsd_tarball", provide_lsd_tarball },
-    { "provide_fzf", provide_fzf },
-    { "provide_fastfetch_tarball", provide_fastfetch_tarball },
-    { "provide_fastfetch_deb", provide_fastfetch_deb },
-    { "provide_lsd_deb", provide_lsd_deb },
-    { "provide_thunderbird_tarball", provide_thunderbird_tarball },
-    { "provide_yandex_browser", provide_yandex_browser },
-    { "provide_proteus", provide_proteus },
-    { "provide_betterlockscreen", provide_betterlockscreen },
-    { "provide_autotiling", provide_autotiling },
-    { "provide_tcc", provide_tcc },
-    { "provide_datagrip", provide_datagrip },
-    { "provide_telegram", provide_telegram },
-    { "provide_sqldeveloper", provide_sqldeveloper },
-    { "provide_yandex_browser_deb", provide_yandex_browser_deb },
-    { "provide_amneziavpn", provide_amneziavpn },
-    { "provide_gpaste", provide_gpaste }
+    { "provide_yazi_bin", provide_yazi_bin, 1, 0 },
+    { "provide_chafa", provide_chafa, 1, 0 },
+    { "provide_ueberzugpp", provide_ueberzugpp, 1, 0 },
+    { "provide_paru", provide_paru, 0, 0 },
+    { "provide_zig", provide_zig, 1, 0 },
+    { "provide_ghostty_copr", provide_ghostty_copr, 0, 0 },
+    { "provide_ghostty_deb", provide_ghostty_deb, 0, 0 },
+    { "provide_ghostty", provide_ghostty, 1, 0 },
+    { "provide_wezterm", provide_wezterm, 0, 0 },
+    { "provide_gh_apt", provide_gh_apt, 0, 0 },
+    { "provide_btop_tarball", provide_btop_tarball, 1, 0 },
+    { "provide_lsd_tarball", provide_lsd_tarball, 1, 0 },
+    { "provide_fzf", provide_fzf, 1, 0 },
+    { "provide_fastfetch_tarball", provide_fastfetch_tarball, 1, 0 },
+    { "provide_fastfetch_deb", provide_fastfetch_deb, 1, 0 },
+    { "provide_fastfetch_ppa", provide_fastfetch_ppa, 0, 0 },
+    { "provide_firefox_mozilla", provide_firefox_mozilla, 0, 0 },
+    { "provide_lsd_deb", provide_lsd_deb, 1, 0 },
+    { "provide_thunderbird_tarball", provide_thunderbird_tarball, 1, 0 },
+    { "provide_yandex_browser", provide_yandex_browser, 0, 0 },
+    { "provide_proteus", provide_proteus, 0, 0 },
+    { "provide_betterlockscreen", provide_betterlockscreen, 1, 0 },
+    { "provide_autotiling", provide_autotiling, 0, 0 },
+    { "provide_tcc", provide_tcc, 0, 0 },
+    { "provide_datagrip", provide_datagrip, 1, 0 },
+    { "provide_telegram", provide_telegram, 1, 0 },
+    { "provide_sqldeveloper", provide_sqldeveloper, 1, 0 },
+    { "provide_yandex_browser_deb", provide_yandex_browser_deb, 1, 0 },
+    { "provide_zen_browser", provide_zen_browser, 1, 0 },
+    { "provide_clang_format", provide_clang_format, 0, 0 },
+    { "provide_amneziavpn", provide_amneziavpn, 0, 0 },
+    { "provide_gpaste", provide_gpaste, 1, 0 }
 };
-#define BUILDER_COUNT (sizeof(builders) / sizeof(builders[0]))
-
-static const Builder *lookup(const char *fn) {
-    size_t i;
-    for (i = 0; i < BUILDER_COUNT; i++) {
-        if (strcmp(builders[i].name, fn) == 0) return &builders[i];
-    }
-    return NULL;
-}
-
-int osr_build_has(const char *fn) { return lookup(fn) != NULL; }
-
-int osr_build_run(const char *fn) {
-    const Builder *b = lookup(fn);
-
-    if (osr_theme_only()) return osr_theme_only_skip("provide_*");
-    if (b == NULL) return 0;
-    return b->fn();
-}
-
-/* --- the command ----------------------------------------------------- */
-
-static int build_usage(void) {
-    fputs("usage: osr build <subcommand> [args]\n\n", stderr);
-    fputs("  list             the builders\n", stderr);
-    fputs("  has <fn>         whether a builder of that name exists\n", stderr);
-    fputs("  run <fn>         run it\n", stderr);
-    return 2;
-}
-
-int osr_build_main(int argc, char **argv) {
-    size_t i;
-
-    if (argc < 2) return build_usage();
-    if (strcmp(argv[1], "list") == 0 && argc == 2) {
-        for (i = 0; i < BUILDER_COUNT; i++) printf("%s\n", builders[i].name);
-        return 0;
-    }
-    if (strcmp(argv[1], "has") == 0 && argc == 3)
-        return osr_build_has(argv[2]) ? 0 : 1;
-    if (strcmp(argv[1], "run") == 0 && argc == 3) {
-        if (!osr_build_has(argv[2])) {
-            fprintf(stderr, "osr build: no builder named '%s'\n", argv[2]);
-            return 1;
-        }
-        return osr_build_run(argv[2]) ? 0 : 1;
-    }
-    return build_usage();
-}
 
 #else /* _WIN32 */
 
 /* ===========================================================================
  * 3. the Windows builders, and the toolkit under them
  *
- * Everything here writes under %LOCALAPPDATA%\osr -- `bin\<name>` for
- * installed executables, `src\<name>` for source trees a builder compiles in
- * -- and PATH changes go to HKCU. So a builder needs no elevation at all
- * unless it chooses to run a system-wide installer (osr_run_installer), and
- * the registry at the bottom is where it says so, once, for lib/pkg.c to ask
- * before any work starts.
- *
- * Nothing in this section is a provider itself and nothing here is reached
- * from a map row. That distinction matters: a provider is a decision the map
- * makes, while these are the moving parts a builder assembles out of. Adding a
- * helper here can never change how a package is resolved.
+ * Everything here writes under %LOCALAPPDATA%\osr and changes PATH in HKCU,
+ * so a builder needs no elevation unless it runs a system-wide installer
+ * (osr_run_installer) and says so in the registry. Every path and command is
+ * composed with bounded joins rather than sprintf: a truncated path is a
+ * command that acts on the wrong file.
  * ======================================================================== */
 
-/* osr_join -- build a path or command line from pieces, NULL-terminated.
- * Returns 0 (leaving dst empty) if the result would not fit, because a
- * truncated path is a command that acts on the wrong file. Builders use this
- * instead of sprintf: the pieces are runtime paths whose length the compiler
- * cannot check. */
-static int osr_join(char *dst, unsigned long dst_sz, const char *first, ...) {
+/* join_bounded -- the NULL-terminated pieces concatenated into dst; 0 and an
+ * empty dst when they do not fit. */
+static int join_bounded(char *dst, unsigned long dst_sz, const char *first,
+                        ...) {
     va_list ap;
     const char *piece;
     unsigned long len;
@@ -4465,10 +4147,11 @@ static int osr_join(char *dst, unsigned long dst_sz, const char *first, ...) {
     return 1;
 }
 
-/* osr_dir -- %LOCALAPPDATA%\osr\<sub>\<name>. Per-user by construction: no
- * Program Files, no HKLM, no admin. */
-static int osr_dir(const char *sub, const char *name, char *out,
-                   unsigned long out_sz) {
+/* appdata_dir -- %LOCALAPPDATA%\osr\<sub>\<name> into out (USERPROFILE's
+ * AppData\Local when LOCALAPPDATA is unset); 0 when it cannot be composed.
+ * Per-user by construction: no Program Files, no HKLM, no admin. */
+static int appdata_dir(const char *sub, const char *name, char *out,
+                       unsigned long out_sz) {
     char base[MAX_PATH];
 
     if (GetEnvironmentVariableA("LOCALAPPDATA", base, (DWORD)sizeof(base))
@@ -4479,25 +4162,20 @@ static int osr_dir(const char *sub, const char *name, char *out,
         if (!osr_append_bounded(base, sizeof(base), "\\AppData\\Local"))
             return 0;
     }
-
-    out[0] = '\0';
-    if (!cat_bounded(out, out_sz, base)) return 0;
-    if (!cat_bounded(out, out_sz, "\\osr\\")) return 0;
-    if (!cat_bounded(out, out_sz, sub)) return 0;
-    if (!cat_bounded(out, out_sz, "\\")) return 0;
-    if (!cat_bounded(out, out_sz, name)) return 0;
-    return 1;
+    return join_bounded(out, out_sz, base, "\\osr\\", sub, "\\", name,
+                        (const char *)NULL);
 }
 
 int osr_bin_dir(const char *name, char *out, unsigned long out_sz) {
-    return osr_dir("bin", name, out, out_sz);
+    return appdata_dir("bin", name, out, out_sz);
 }
 
 int osr_src_dir(const char *name, char *out, unsigned long out_sz) {
-    return osr_dir("src", name, out, out_sz);
+    return appdata_dir("src", name, out, out_sz);
 }
 
 int osr_artifact_url(const char *source, char *url_out, unsigned long url_sz) {
+    /* Over 40 lines: split the gh: source, query the API, pick the asset. */
     char api[300];
     char repo[200];
     const char *pattern;
@@ -4506,13 +4184,9 @@ int osr_artifact_url(const char *source, char *url_out, unsigned long url_sz) {
     unsigned long json_len;
     int ok;
 
-    if (strncmp(source, "gh:", 3) != 0) {
-        if (strlen(source) >= url_sz) return 0;
-        strcpy(url_out, source);
-        return 1;
-    }
+    if (strncmp(source, "gh:", 3) != 0)
+        return osr_copy_bounded(url_out, url_sz, source);
 
-    /* gh:<owner>/<repo>:<pattern> */
     sep = strchr(source + 3, ':');
     if (sep == NULL) {
         osr_warnf("source '%s' is missing its asset pattern", source);
@@ -4523,10 +4197,8 @@ int osr_artifact_url(const char *source, char *url_out, unsigned long url_sz) {
     repo[sep - (source + 3)] = '\0';
     pattern = sep + 1;
 
-    api[0] = '\0';
-    if (!cat_bounded(api, sizeof(api), "https://api.github.com/repos/")
-        || !cat_bounded(api, sizeof(api), repo)
-        || !cat_bounded(api, sizeof(api), "/releases/latest"))
+    if (!join_bounded(api, sizeof(api), "https://api.github.com/repos/", repo,
+                      "/releases/latest", (const char *)NULL))
         return 0;
 
     json = NULL;
@@ -4557,10 +4229,8 @@ int osr_fetch_artifact(const char *url, char *path_out, unsigned long path_sz) {
     }
 
     if (GetTempPathA((DWORD)sizeof(temp_dir), temp_dir) == 0) return 0;
-
-    path_out[0] = '\0';
-    if (!cat_bounded(path_out, path_sz, temp_dir)
-        || !cat_bounded(path_out, path_sz, filename))
+    if (!join_bounded(path_out, path_sz, temp_dir, filename,
+                      (const char *)NULL))
         return 0;
 
     if (osr_download(url, path_out) != OSR_NET_OK) {
@@ -4573,48 +4243,34 @@ int osr_fetch_artifact(const char *url, char *path_out, unsigned long path_sz) {
 int osr_unzip(const char *archive, const char *dest_dir) {
     char cmd[1600];
     char desc[300];
-    int ok;
+    OsrExtract ex;
 
-    /* Expand-Archive when the host has PowerShell 5+, else the
-     * Shell.Application COM route that has worked since well before it.
-     * Both attempts in one command so a single step covers them. */
-    cmd[0] = '\0';
-    ok = cat_bounded(cmd, sizeof(cmd),
-                     "powershell -NoProfile -ExecutionPolicy Bypass -Command "
-                     "\"$ErrorActionPreference='Stop'; "
-                     "New-Item -ItemType Directory -Force -Path '")
-         && cat_bounded(cmd, sizeof(cmd), dest_dir)
-         && cat_bounded(cmd, sizeof(cmd),
-                        "' | Out-Null; try { Expand-Archive -LiteralPath '")
-         && cat_bounded(cmd, sizeof(cmd), archive)
-         && cat_bounded(cmd, sizeof(cmd), "' -DestinationPath '")
-         && cat_bounded(cmd, sizeof(cmd), dest_dir)
-         && cat_bounded(cmd, sizeof(cmd),
-                        "' -Force } catch { $s = New-Object -ComObject "
-                        "Shell.Application; $s.NameSpace('")
-         && cat_bounded(cmd, sizeof(cmd), dest_dir)
-         && cat_bounded(cmd, sizeof(cmd), "').CopyHere($s.NameSpace('")
-         && cat_bounded(cmd, sizeof(cmd), archive)
-         && cat_bounded(cmd, sizeof(cmd), "').Items(), 16) }\"");
-    if (!ok) return 0;
+    /* Expand-Archive on PowerShell 5+, else Shell.Application, in one
+     * command so a single step covers both. */
+    if (!join_bounded(cmd, sizeof(cmd),
+                      "powershell -NoProfile -ExecutionPolicy Bypass -Command "
+                      "\"$ErrorActionPreference='Stop'; "
+                      "New-Item -ItemType Directory -Force -Path '",
+                      dest_dir,
+                      "' | Out-Null; try { Expand-Archive -LiteralPath '",
+                      archive, "' -DestinationPath '", dest_dir,
+                      "' -Force } catch { $s = New-Object -ComObject "
+                      "Shell.Application; $s.NameSpace('",
+                      dest_dir, "').CopyHere($s.NameSpace('", archive,
+                      "').Items(), 16) }\"", (const char *)NULL))
+        return 0;
 
-    desc[0] = '\0';
-    cat_bounded(desc, sizeof(desc), "extracting ");
-    cat_bounded(desc, sizeof(desc), basename_of(archive));
-
+    (void)join_bounded(desc, sizeof(desc), "extracting ", osr_basename(archive),
+                       (const char *)NULL);
     if (osr_run_step_cmd(desc, cmd) == 0) return 1;
 
-    /* Neither route worked, which is Windows XP with no PowerShell at all
-     * and a Shell.Application that will not take a .zip it did not write.
-     * lib/archive.c carries its own zip reader for exactly this box. */
-    {
-        OsrExtract ex;
-        osr_extract_init(&ex);
-        ex.archive = archive;
-        ex.dest_dir = dest_dir;
-        ex.allow_system = 0;
-        return osr_extract(&ex);
-    }
+    /* Windows XP with no PowerShell, whose Shell.Application refuses a .zip
+     * it did not write: lib/archive.c carries its own zip reader. */
+    osr_extract_init(&ex);
+    ex.archive = archive;
+    ex.dest_dir = dest_dir;
+    ex.allow_system = 0;
+    return osr_extract(&ex);
 }
 
 int osr_find_exe_dir(const char *root, const char *exe_name, int depth,
@@ -4626,9 +4282,8 @@ int osr_find_exe_dir(const char *root, const char *exe_name, int depth,
     int found;
 
     if (depth < 0) return 0;
-    pattern[0] = '\0';
-    if (!cat_bounded(pattern, sizeof(pattern), root)
-        || !cat_bounded(pattern, sizeof(pattern), "\\*"))
+    if (!join_bounded(pattern, sizeof(pattern), root, "\\*",
+                      (const char *)NULL))
         return 0;
 
     h = FindFirstFileA(pattern, &fd);
@@ -4638,11 +4293,8 @@ int osr_find_exe_dir(const char *root, const char *exe_name, int depth,
     do {
         if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
             continue;
-
-        child[0] = '\0';
-        if (!cat_bounded(child, sizeof(child), root)
-            || !cat_bounded(child, sizeof(child), "\\")
-            || !cat_bounded(child, sizeof(child), fd.cFileName))
+        if (!join_bounded(child, sizeof(child), root, "\\", fd.cFileName,
+                          (const char *)NULL))
             continue;
 
         if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
@@ -4651,10 +4303,7 @@ int osr_find_exe_dir(const char *root, const char *exe_name, int depth,
                 break;
             }
         } else if (_stricmp(fd.cFileName, exe_name) == 0) {
-            if (strlen(root) < out_sz) {
-                strcpy(out, root);
-                found = 1;
-            }
+            found = osr_copy_bounded(out, out_sz, root);
             break;
         }
     } while (FindNextFileA(h, &fd));
@@ -4667,13 +4316,9 @@ int osr_place_binary(const char *src_file, const char *dest_dir,
                      const char *exe_name) {
     char dest[MAX_PATH];
 
-    dest[0] = '\0';
-    if (!cat_bounded(dest, sizeof(dest), dest_dir)
-        || !cat_bounded(dest, sizeof(dest), "\\")
-        || !cat_bounded(dest, sizeof(dest), exe_name))
+    if (!join_bounded(dest, sizeof(dest), dest_dir, "\\", exe_name,
+                      (const char *)NULL))
         return 0;
-
-    /* osr_copy_file creates the parent tree, so a builder never has to. */
     if (!osr_copy_file(src_file, dest)) {
         osr_warnf("failed to place %s", dest);
         return 0;
@@ -4703,6 +4348,7 @@ static int path_contains(const char *path_value, const char *dir) {
 }
 
 void osr_add_to_path(const char *dir) {
+    /* Over 40 lines: the registry value, then this process's copy. */
     HKEY key;
     DWORD type;
     DWORD len;
@@ -4727,18 +4373,14 @@ void osr_add_to_path(const char *dir) {
         }
         if (type != REG_SZ && type != REG_EXPAND_SZ) type = REG_EXPAND_SZ;
 
-        updated[0] = '\0';
         if (!path_contains(current, dir)
-            && cat_bounded(updated, sizeof(updated), current)
-            && (current[0] == '\0'
-                || cat_bounded(updated, sizeof(updated), ";"))
-            && cat_bounded(updated, sizeof(updated), dir)) {
-
+            && join_bounded(updated, sizeof(updated), current,
+                            current[0] == '\0' ? "" : ";", dir,
+                            (const char *)NULL)) {
             if (RegSetValueExA(key, "Path", 0, type, (const BYTE *)updated,
                                (DWORD)strlen(updated) + 1)
                 == ERROR_SUCCESS) {
-                /* Without this, already-running shells keep the old PATH
-                 * until they restart. */
+                /* Running shells keep the old PATH until told. */
                 SendMessageTimeoutA(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
                                     (LPARAM) "Environment", SMTO_ABORTIFHUNG,
                                     1000, NULL);
@@ -4773,51 +4415,38 @@ int osr_run_installer(osr_artifact_kind kind, const char *file,
         return 0;
     }
 
-    cmd[0] = '\0';
     if (kind == OSR_ARTIFACT_MSI) {
-        /* /qn silent, /norestart so a package can never reboot the machine
-         * out from under a rice that is still running. */
-        ok = cat_bounded(cmd, sizeof(cmd), "msiexec /i \"")
-             && cat_bounded(cmd, sizeof(cmd), file)
-             && cat_bounded(cmd, sizeof(cmd), "\" /qn /norestart");
+        /* /norestart: a package must never reboot the machine out from
+         * under a rice that is still running. */
+        ok = join_bounded(cmd, sizeof(cmd), "msiexec /i \"", file,
+                          "\" /qn /norestart", (const char *)NULL);
     } else {
-        ok = cat_bounded(cmd, sizeof(cmd), "\"")
-             && cat_bounded(cmd, sizeof(cmd), file)
-             && cat_bounded(cmd, sizeof(cmd), "\"");
-        if (ok && args != NULL && args[0] != '\0') {
-            ok = cat_bounded(cmd, sizeof(cmd), " ")
-                 && cat_bounded(cmd, sizeof(cmd), args);
-        }
+        ok = join_bounded(cmd, sizeof(cmd), "\"", file, "\"",
+                          (args != NULL && args[0] != '\0') ? " " : "",
+                          args != NULL ? args : "", (const char *)NULL);
     }
     if (!ok) return 0;
 
-    desc[0] = '\0';
-    cat_bounded(desc, sizeof(desc), name);
-    cat_bounded(desc, sizeof(desc), ": running the vendor installer");
-
+    (void)join_bounded(desc, sizeof(desc), name,
+                       ": running the vendor installer", (const char *)NULL);
     return osr_run_step_cmd(desc, cmd) == 0;
 }
 
 int osr_run_install_script(const char *url, const char *name) {
     char cmd[900];
     char desc[300];
-    int ok;
 
     /* `irm <url> | iex` is what a vendor means by "paste this line into a
-     * shell", and is the same shape lib/pkg.c's via_script uses on Linux
-     * (fetch to stdout, pipe to the interpreter). */
-    cmd[0] = '\0';
-    ok = cat_bounded(
-             cmd, sizeof(cmd),
-             "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm ")
-         && cat_bounded(cmd, sizeof(cmd), url)
-         && cat_bounded(cmd, sizeof(cmd), " | iex\"");
-    if (!ok) return 0;
+     * shell": fetch to stdout, pipe to the interpreter. */
+    if (!join_bounded(
+            cmd, sizeof(cmd),
+            "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm ",
+            url, " | iex\"", (const char *)NULL))
+        return 0;
 
-    desc[0] = '\0';
-    cat_bounded(desc, sizeof(desc), name);
-    cat_bounded(desc, sizeof(desc), ": running the vendor install script");
-
+    (void)join_bounded(desc, sizeof(desc), name,
+                       ": running the vendor install script",
+                       (const char *)NULL);
     if (osr_run_step_cmd(desc, cmd) != 0) return 0;
     osr_pkg_refresh();
     return 1;
@@ -4825,6 +4454,7 @@ int osr_run_install_script(const char *url, const char *name) {
 
 int osr_install_artifact(const char *spec, const char *name,
                          const char *test_command) {
+    /* Over 40 lines: resolve, fetch, then one branch per artifact kind. */
     char source[600];
     char args[200];
     char url[600];
@@ -4835,10 +4465,6 @@ int osr_install_artifact(const char *spec, const char *name,
     char exe_name[MAX_PATH];
     osr_artifact_kind kind;
 
-    if (!osr_net_available()) {
-        osr_warnf("no download backend on this build -- cannot fetch %s", name);
-        return 0;
-    }
     if (!osr_parse_artifact_spec(spec, &kind, args, sizeof(args), source,
                                  sizeof(source))) {
         osr_warnf("artifact spec for %s is malformed: %s", name, spec);
@@ -4856,16 +4482,11 @@ int osr_install_artifact(const char *spec, const char *name,
         return 0;
 
     osr_url_filename(url, filename, sizeof(filename));
-
-    exe_name[0] = '\0';
-    if (!cat_bounded(exe_name, sizeof(exe_name), test_command)
-        || !cat_bounded(exe_name, sizeof(exe_name), ".exe"))
+    if (!join_bounded(exe_name, sizeof(exe_name), test_command, ".exe",
+                      (const char *)NULL))
         return 0;
 
-    /* The spec may state the kind; otherwise the extension of whatever was
-     * actually downloaded decides -- which for a gh: source is the only
-     * thing that knows, since the asset name is not visible until it
-     * resolves. */
+    /* For a gh: source only the downloaded file's name can tell the kind. */
     if (kind == OSR_ARTIFACT_AUTO) kind = osr_artifact_kind_of_file(filename);
     if (kind == OSR_ARTIFACT_AUTO) {
         osr_warnf(
@@ -4876,9 +4497,7 @@ int osr_install_artifact(const char *spec, const char *name,
     }
 
     if (kind == OSR_ARTIFACT_MSI || kind == OSR_ARTIFACT_SETUP) {
-        /* A vendor installer decides its own layout, so there is nothing to
-         * place and nothing to add to PATH -- only to re-read the
-         * environment it changed and check the command showed up. */
+        /* A vendor installer decides its own layout: nothing to place. */
         if (!osr_run_installer(kind, download_path, args, name)) return 0;
 
         osr_pkg_refresh();
@@ -4902,9 +4521,8 @@ int osr_install_artifact(const char *spec, const char *name,
             return 0;
         }
     } else {
-        /* A portable .exe is the program itself, published under a name that
-         * describes the build (posh-windows-amd64.exe) rather than the
-         * command it provides -- so it is placed under the command's name. */
+        /* A portable .exe is named for the build (posh-windows-amd64.exe),
+         * so it is placed under the command's name. */
         if (!osr_place_binary(download_path, dest_dir, exe_name)) return 0;
         strcpy(exe_dir, dest_dir);
     }
@@ -4918,52 +4536,28 @@ int osr_install_artifact(const char *spec, const char *name,
     return 0;
 }
 
-/* provide_wezterm -- build WezTerm from source, the route upstream documents
- * (https://wezterm.org/install/source.html), and the same recipe as the POSIX
- * builder of that name above: clone with submodules, then `cargo build
- * --release`. Two bodies rather than one with branches inside it, because
- * every step differs in its mechanics -- where the build deps come from, how
- * the compiled binaries are placed, how the tree is removed -- while the
- * recipe they spell is the same one.
- *
- * Heavy (a full Rust workspace compile), which is why on Windows it is NOT the
- * route everywhere the way it is on Linux: lib/pkgmap/windows.map sends x86_64
- * to winget and reaches this builder only for arm64, where upstream publishes
- * no build at all and so no manager has anything to offer.
- *
- * Prerequisites, from upstream's own page: Rust via rustup and specifically
- * the MSVC toolchain ("the only supported way to build wezterm"), git for the
- * clone, and Strawberry Perl, which OpenSSL's build needs on Windows. They are
- * installed through the map rather than assumed, the same way the POSIX
- * builder opens with `pkg_install build git`.
- *
- * Idempotency is lib/pkg.c's probe, not this builder's.
- */
-
-/* wezterm_prepare_source -- get a buildable checkout into `src`, reusing one
- * that is already there.
- *
- * A failed build KEEPS the checkout, so a retry resumes instead of paying for
- * a second full compile after a transient network or registry blip -- the same
- * contract as the POSIX builder. Only a successful install cleans up.
- */
+/* wezterm_prepare_source -- a buildable checkout in src: a fresh clone with
+ * submodules, or the one a failed build kept, which a retry resumes. 1 on
+ * success; warns and returns 0 on failure. */
 static int wezterm_prepare_source(const char *src) {
     char cmd[OSR_CMD_MAX];
     char marker[OSR_PATH_MAX];
 
-    if (!osr_join(marker, sizeof(marker), src, "\\Cargo.toml", NULL)) return 0;
+    if (!join_bounded(marker, sizeof(marker), src, "\\Cargo.toml",
+                      (const char *)NULL))
+        return 0;
 
     if (file_exists(marker)) {
         osr_infof(
             "reusing the existing wezterm checkout (%s) -- rebuild is incremental",
             src);
     } else {
-        /* --branch=main is what upstream documents for a source build, and the
-         * submodules (vendored freetype/harfbuzz/...) are not optional. */
-        if (!osr_join(cmd, sizeof(cmd),
-                      "git clone --depth=1 --branch=main --recursive "
-                      "https://github.com/wezterm/wezterm.git \"",
-                      src, "\"", NULL))
+        /* --branch=main as upstream documents; the submodules are vendored
+         * deps, not optional. */
+        if (!join_bounded(cmd, sizeof(cmd),
+                          "git clone --depth=1 --branch=main --recursive "
+                          "https://github.com/wezterm/wezterm.git \"",
+                          src, "\"", (const char *)NULL))
             return 0;
         if (osr_run_step_cmd("cloning wezterm", cmd) != 0) {
             osr_warnf("failed to clone wezterm");
@@ -4971,10 +4565,11 @@ static int wezterm_prepare_source(const char *src) {
         }
     }
 
-    /* Re-run even for a reused checkout: a clone interrupted partway through
-     * its submodules leaves a tree that looks complete but will not build. */
-    if (!osr_join(cmd, sizeof(cmd), "git -C \"", src,
-                  "\" submodule update --init --recursive", NULL))
+    /* Also for a reused checkout: a clone interrupted in its submodules
+     * looks complete but will not build. */
+    if (!join_bounded(cmd, sizeof(cmd), "git -C \"", src,
+                      "\" submodule update --init --recursive",
+                      (const char *)NULL))
         return 0;
     if (osr_run_step_cmd("wezterm submodules", cmd) != 0) {
         osr_warnf("wezterm submodule checkout failed");
@@ -4984,11 +4579,14 @@ static int wezterm_prepare_source(const char *src) {
     return 1;
 }
 
+/* provide_wezterm -- build WezTerm from source with cargo, the same recipe
+ * as the POSIX builder of that name, for arm64, where upstream publishes no
+ * build (windows.map sends x86_64 to winget). Its prerequisites come through
+ * the map: git, the MSVC Rust toolchain upstream requires, and Strawberry
+ * Perl for OpenSSL's build. */
 static int provide_wezterm(void) {
-    /* wezterm.exe is the CLI, wezterm-gui.exe the terminal a user actually
-     * launches, and the mux server is what `wezterm connect` talks to.
-     * Upstream ships all three, so installing only the first would look like
-     * success and behave like a broken install. */
+    /* Over 40 lines: prerequisites, checkout, build, then placement. */
+    /* All three: wezterm.exe alone would look installed and not work. */
     static const char *const binaries[3] = { "wezterm.exe", "wezterm-gui.exe",
                                              "wezterm-mux-server.exe" };
     char src[OSR_PATH_MAX];
@@ -4998,9 +4596,7 @@ static int provide_wezterm(void) {
     unsigned long i;
     int placed;
 
-    /* Build dependencies, through the map so their ids live in one file.
-     * cargo rather than rustup as the probe: rustup is the installer, cargo is
-     * what this build needs on PATH. */
+    /* cargo, not rustup, is what the build needs on PATH. */
     if (!osr_pkg_need("git", "git")) {
         osr_warnf("wezterm needs git to fetch its source");
         return 0;
@@ -5009,8 +4605,6 @@ static int provide_wezterm(void) {
         osr_warnf("wezterm needs the Rust toolchain (rustup) to build");
         return 0;
     }
-    /* OpenSSL's build script shells out to perl on Windows; without it the
-     * compile dies deep inside a dependency with an unhelpful message. */
     if (!osr_pkg_need("strawberryperl", "perl")) {
         osr_warnf("wezterm needs Strawberry Perl to build OpenSSL");
         return 0;
@@ -5021,10 +4615,9 @@ static int provide_wezterm(void) {
 
     if (!wezterm_prepare_source(src)) return 0;
 
-    /* The long pole: a full Rust workspace compile. --release because a debug
-     * wezterm is unusably slow. */
-    if (!osr_join(cmd, sizeof(cmd), "cargo build --release --manifest-path \"",
-                  src, "\\Cargo.toml\"", NULL))
+    if (!join_bounded(cmd, sizeof(cmd),
+                      "cargo build --release --manifest-path \"", src,
+                      "\\Cargo.toml\"", (const char *)NULL))
         return 0;
     if (osr_run_step_cmd("compiling wezterm (this takes a while)", cmd) != 0) {
         osr_warnf(
@@ -5035,8 +4628,8 @@ static int provide_wezterm(void) {
 
     placed = 0;
     for (i = 0; i < 3; i++) {
-        if (!osr_join(built, sizeof(built), src, "\\target\\release\\",
-                      binaries[i], NULL))
+        if (!join_bounded(built, sizeof(built), src, "\\target\\release\\",
+                          binaries[i], (const char *)NULL))
             continue;
         if (!file_exists(built)) continue;
         if (osr_place_binary(built, bin_dir, binaries[i])) placed++;
@@ -5059,8 +4652,8 @@ static int provide_wezterm(void) {
         return 0;
     }
 
-    /* Only a successful install throws the tree away. */
-    if (osr_join(cmd, sizeof(cmd), "rmdir /s /q \"", src, "\"", NULL)) {
+    if (join_bounded(cmd, sizeof(cmd), "rmdir /s /q \"", src, "\"",
+                     (const char *)NULL)) {
         osr_run_step_cmd("removing the wezterm build tree", cmd);
     }
 
@@ -5068,27 +4661,18 @@ static int provide_wezterm(void) {
     return 1;
 }
 
-/* --- the registry ----------------------------------------------------------
- *
- * The name here is what a pkgmap row writes after `source:`. Keeping it an
- * explicit table rather than deriving it from the function name means a typo
- * in a map is caught as "unknown builder" instead of resolving to nothing.
- *
- * needs_admin is declared per builder because only the builder knows whether
- * its recipe ends in a system-wide installer, and guessing from the outside
- * would be wrong in both directions. lib/pkg.c asks before any work so that
- * the UAC prompt happens once, up front.
- * ------------------------------------------------------------------------ */
+/* --- the registry ---------------------------------------------------- */
 
-typedef struct {
-    const char *name;
-    int (*fn)(void);
-    int needs_admin;
-} Builder;
+static const Builder builders[] = { { "provide_wezterm", provide_wezterm, 0,
+                                      0 } };
 
-static const Builder builders[] = { { "provide_wezterm", provide_wezterm, 0 } };
+#endif /* _WIN32 */
+
+/* --- the registry and the command, on both systems ------------------- */
+
 #define BUILDER_COUNT (sizeof(builders) / sizeof(builders[0]))
 
+/* lookup -- the registry row named fn, NULL when there is none. */
 static const Builder *lookup(const char *fn) {
     size_t i;
     for (i = 0; i < BUILDER_COUNT; i++) {
@@ -5099,9 +4683,14 @@ static const Builder *lookup(const char *fn) {
 
 int osr_build_has(const char *fn) { return lookup(fn) != NULL; }
 
+int osr_build_upgrades(const char *fn) {
+    const Builder *b = lookup(fn);
+    return b != NULL && b->upgrades;
+}
+
 int osr_build_needs_admin(const char *fn) {
     const Builder *b = lookup(fn);
-    return (b != NULL) ? b->needs_admin : 0;
+    return b != NULL && b->needs_admin;
 }
 
 int osr_build_run(const char *fn) {
@@ -5112,12 +4701,11 @@ int osr_build_run(const char *fn) {
     return b->fn();
 }
 
-/* --- the command ----------------------------------------------------- */
-
+/* build_usage -- the `osr build` usage on stderr; returns 2. */
 static int build_usage(void) {
     fputs("usage: osr build <subcommand> [args]\n\n", stderr);
     fputs("  list             the builders this build carries\n", stderr);
-    fputs("  has <fn>         whether this builder exists here\n", stderr);
+    fputs("  has <fn>         whether a builder of that name exists\n", stderr);
     fputs("  run <fn>         run it\n", stderr);
     return 2;
 }
@@ -5134,12 +4722,10 @@ int osr_build_main(int argc, char **argv) {
         return osr_build_has(argv[2]) ? 0 : 1;
     if (strcmp(argv[1], "run") == 0 && argc == 3) {
         if (!osr_build_has(argv[2])) {
-            fprintf(stderr, "osr build: no such builder: %s\n", argv[2]);
+            fprintf(stderr, "osr build: no builder named '%s'\n", argv[2]);
             return 1;
         }
         return osr_build_run(argv[2]) ? 0 : 1;
     }
     return build_usage();
 }
-
-#endif /* _WIN32 */

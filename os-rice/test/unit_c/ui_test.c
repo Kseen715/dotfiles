@@ -20,21 +20,22 @@
  * rather than a check mark.
  *
  * Hermetic: the log files painted from are fixtures, and stdout is a pipe --
- * so the auto-degrade decision (SS3) reliably takes its non-TTY branch, which
+ * so the auto-degrade decision (§3) reliably takes its non-TTY branch, which
  * is the branch a real install takes when piped to a file.
  *
- * Replaces test/unit/ui_c_parity.sh. See test/harness.h.
+ * See test/harness.h.
  */
 #include "../harness.c"
 
 static OsrSandbox sb;
 
-/* ui -- `osr ui <args>`; returns the exit status, which for `paint` is the
- * number of rows it wrote. */
+/* ui1 -- `osr ui <a>`; returns the exit status. */
 static int ui1(const char *a) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "ui", a, (const char *)NULL);
 }
+/* ui3 -- `osr ui <a> <b> <c> <d>` (trailing NULLs end the list); returns
+ * the exit status, which for `paint` is the number of rows it wrote. */
 static int ui3(const char *a, const char *b, const char *c, const char *d) {
     osr_sb_reset(&sb);
     return osr_sb_run_core(&sb, "ui", a, b, c, d, (const char *)NULL);
@@ -102,6 +103,7 @@ static int longest(void) {
     return best;
 }
 
+/* all_ascii -- is every byte of text 7-bit ASCII? */
 static int all_ascii(const char *text) {
     const unsigned char *p = (const unsigned char *)text;
     for (; *p != '\0'; p++) {
@@ -111,6 +113,7 @@ static int all_ascii(const char *text) {
 }
 
 int main(void) {
+    /* Over 40 lines: one scenario after another over a shared sandbox. */
     osr_sb_init(&sb);
 
     /* One fixture per property of the pipeline the window is built from:
@@ -405,7 +408,7 @@ int main(void) {
         "an error about the log");
 
     /* ================================================================
-     * 7. tty-mode -- the auto-degrade decision (SS3)
+     * 7. tty-mode -- the auto-degrade decision (§3)
      * ================================================================ */
     osr_sb_env(&sb, "OSR_VERBOSE", "");
     osr_assert_true(

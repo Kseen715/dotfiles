@@ -2,24 +2,19 @@
  *
  * A module is one translation unit at modules/<name>.c, exporting
  * `int osrm_<name>(void)` and registered in lib/modules.c, that installs one
- * thing: package, config, service. ONE file and ONE signature whichever system
- * it runs on -- that is the point of this header. Where a module needs to
- * differ it differs inside its body (modules/fastfetch.c has exactly one
- * #ifdef, over the fallback when a theme renders nothing), and where the
- * SYSTEMS differ they differ inside lib/module.c, which has a POSIX body and a
- * Win32 body under this one contract.
+ * thing: package, config, service. It is one file with one signature on every
+ * system; where the systems differ, they differ inside lib/module.c, which has
+ * a POSIX body and a Win32 body under this one contract.
  *
- * Nothing here needs a shell: osr_step forks a function of this program and
- * osr_run_step a real command.
+ * The runner calls a module after osr_detect and osr_resolve_user, so the
+ * facts are already exported (OSR_PKG, OSR_DISTRO, OSR_USER, OSR_HOME,
+ * OSR_THEME, ...). Read them through the accessors below, not getenv.
  *
- * A module is called with the facts already detected and exported (OSR_PKG,
- * OSR_DISTRO, OSR_USER, OSR_HOME, OSR_THEME, ...), because the runner calls it
- * after osr_detect and osr_resolve_user. Read them through the accessors
- * below rather than getenv: osr_mod_pkg detects them itself when nothing
- * exported them.
+ * Logging (osr_infof, osr_debugf, osr_warnf, osr_successf and osr_die, the
+ * one fatal path) is declared in common.h, which this header includes.
  *
  * Return 1 for success, 0 for failure. A failing module is reported and the
- * run continues -- one broken module must not abort a whole rice install.
+ * run continues: one broken module must not abort a whole rice install.
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -28,100 +23,108 @@
 
 #include "common.h"
 
-/* --- what the module was given ------------------------------------------- */
-const char *osr_mod_root(void);      /* the os-rice/ directory */
-const char *osr_mod_dotfiles(void);  /* config/ in the dotfiles checkout */
-const char *osr_mod_user(void);      /* the account being riced (§8) */
-const char *osr_mod_home(void);      /* that account's home */
-const char *osr_mod_theme(void);     /* the resolved theme name, "" if none */
-const char *osr_mod_theme_dir(void); /* themes/<name>, "" if none */
-const char *osr_mod_pkg(void);    /* apt|dnf|pacman|apk|xbps|portage|termux */
-const char *osr_mod_distro(void); /* the os-release ID */
-const char *osr_mod_init(void);   /* systemd | openrc | runit | sysvinit */
-
-/* --- saying things --------------------------------------------------------
- * Five printf-style lines: osr_infof, osr_debugf, osr_warnf, osr_successf and
- * osr_die (which prints and exits 1, the one fatal path). They are declared in
- * common.h, included above, because BOTH cores print through them; a module
- * needs no other include to say something.
+/* --- what the module was given --------------------------------------------
+ * Each accessor returns a string borrowed from the environment, never NULL.
  * ------------------------------------------------------------------------- */
 
-/* --- theme-only mode ------------------------------------------------------
- * §6a. `osr theme <name>` runs the SAME modules a rice install runs, with every
- * mutating verb neutralized first; what survives is the file copying, which is
- * what a theme IS. The mutating entry points of lib/{pkg,build,fetch,git,
- * service,nerdfont}.c check this flag and become logging no-ops. C has no way
- * to ask a translation unit what it defines, so the list is enumerated, and
- * lib/apply.c's verb list (`osr apply verbs`) is the specification.
- *
- * Queries stay live: pkgmap resolution, "is this installed",
- * service name lookup, a version probe. A module branches on those, and a
- * stubbed query answers "" for everything, which is a different module.
- */
-int osr_theme_only(void);
-void osr_set_theme_only(int on);
+/* osr_mod_root -- the os-rice/ directory ($OSR_ROOT, else "."). */
+const char *osr_mod_root(void);
+/* osr_mod_dotfiles -- config/ in the dotfiles checkout ($OSR_DOTFILES, else
+ * "../config"). */
+const char *osr_mod_dotfiles(void);
+/* osr_mod_user -- the account being riced (§8), "" when unknown. */
+const char *osr_mod_user(void);
+/* osr_mod_home -- that account's home directory. */
+const char *osr_mod_home(void);
+/* osr_mod_theme -- the resolved theme name, "" if none. */
+const char *osr_mod_theme(void);
+/* osr_mod_theme_dir -- themes/<name>, "" if none. */
+const char *osr_mod_theme_dir(void);
+/* osr_mod_pkg -- apt|dnf|pacman|apk|xbps|portage|termux, "windows" on
+ * Windows. When nothing exported the facts (`osr module run`, a standalone
+ * binary), the first call detects and exports them all. */
+const char *osr_mod_pkg(void);
+/* osr_mod_distro -- the os-release ID, "windows" on Windows. */
+const char *osr_mod_distro(void);
+/* osr_mod_init -- systemd | openrc | runit | sysvinit, "scm" on Windows. */
+const char *osr_mod_init(void);
 
-/* osr_theme_only_skip -- log the verb that is being skipped and return 1, the
- * body every neutralized entry point shares. */
+/* --- theme-only mode ------------------------------------------------------
+ * §6a. `osr theme <name>` runs the same modules a rice install runs with every
+ * mutating verb neutralized; what survives is the file copying, which is what
+ * a theme is. The mutating entry points of lib/{pkg,build,fetch,git,service,
+ * nerdfont}.c check this flag and become logging no-ops; lib/apply.c's verb
+ * list (`osr apply verbs`) is the specification. Queries (pkgmap resolution,
+ * "is this installed", a version probe) stay live: a module branches on them.
+ * ------------------------------------------------------------------------- */
+
+/* osr_theme_only -- 1 in a theme-only run (on POSIX also when
+ * $OSR_THEME_ONLY is set). */
+int osr_theme_only(void);
+/* osr_set_theme_only -- turn theme-only mode on or off for this process. */
+void osr_set_theme_only(int on);
+/* osr_theme_only_skip -- log that verb is skipped and return 1: the body
+ * every neutralized entry point shares. */
 int osr_theme_only_skip(const char *verb);
 
-/* --- running things ------------------------------------------------------- */
-/* osr_run_step -- run argv under the live step window (dimmed tail of its
- * output, spinner, collapsing to one [ok]/[!!] line), or plain streamed lines
- * off a TTY / under --verbose. A failing step prints "<desc> failed" and
- * exits: the "single fatal path" the whole harness is built on - a module
- * must not limp on after a mutation half-applied - and why the return value
- * is only ever 1.
- */
+/* --- running things -------------------------------------------------------
+ * "As root" and "as OSR_USER" prepend sudo only when this process is not
+ * already that identity. Termux and Windows have one identity, so there they
+ * run the command as is.
+ * ------------------------------------------------------------------------- */
+
+/* osr_run_step -- run argv as a step: a live window (spinner, dimmed tail of
+ * its output) collapsing to one [ok]/[!!] line, or streamed lines off a TTY
+ * and under --verbose. A failure prints "<desc> failed" and exits: a module
+ * must not go on after a half-applied mutation. Returns 1. */
 int osr_run_step(const char *desc, char *const argv[]);
 
-/* osr_step -- the same live window around a FUNCTION of this program: fn runs
- * in a forked child whose output is captured, so a step can be "install these
- * packages" rather than "run this one command". fn returns 1 for success; a
- * failure is fatal, as in osr_run_step.
- */
+/* osr_step -- the same step around fn(ctx), a function of this program, run
+ * in a forked child whose output the window captures (directly on Windows).
+ * fn returns 1 for success; a failure is fatal, as in osr_run_step. */
 int osr_step(const char *desc, int (*fn)(void *ctx), void *ctx);
 
-/* osr_step_try -- the same step, in a child, so a failure is reported and the
- * run continues. It exists for the one shape that needs it -- an OPTIONAL
- * package only some distros carry. Returns 1 for success. */
+/* osr_step_try -- osr_step that reports a failure and returns 0 instead of
+ * ending the run: for an optional package only some distros carry. */
 int osr_step_try(const char *desc, int (*fn)(void *ctx), void *ctx);
 
 /* osr_pkg_install_step -- osr_pkg_install inside a step, fatal on failure:
  * the shape almost every module opens with. */
 int osr_pkg_install_step(const char *desc, const char *const names[]);
-/* osr_pkg_install_step_try -- the same, non-fatal: for a package the rice would
- * like but can live without. */
+/* osr_pkg_install_step_try -- the same, non-fatal: for a package the rice
+ * would like but can live without. Returns 1 on success. */
 int osr_pkg_install_step_try(const char *desc, const char *const names[]);
 
-/* osr_run / osr_run_root / osr_run_user -- run argv now, output straight
- * through, returning its exit status. The last two run as root and as
- * OSR_USER, prepending sudo only when the current identity is not the wanted
- * one. */
+/* osr_run -- run argv now, output straight through. Returns its exit status,
+ * 127 when it could not be started. */
 int osr_run(char *const argv[]);
+/* osr_run_root -- osr_run as root. In a theme-only run without a cached sudo
+ * ticket the command is skipped and 0 returned: a hotkey has no terminal to
+ * type a password into. */
 int osr_run_root(char *const argv[]);
+/* osr_run_user -- osr_run as OSR_USER. */
 int osr_run_user(char *const argv[]);
 
-/* osr_run_root_quiet -- osr_run_root with stdout and stderr discarded, for a
- * best-effort probe or action whose output is noise. */
+/* osr_run_root_quiet -- osr_run_root with stdout and stderr discarded and no
+ * theme-only check, for a best-effort probe or action whose output is noise.
+ */
 int osr_run_root_quiet(char *const argv[]);
 
 /* osr_run_user_quiet -- osr_run_user with stdout and stderr discarded, for a
- * best-effort action whose failure is reported by us, not by it (handing an
- * image to a wallpaper setter that may not be running). */
+ * best-effort action whose failure the caller reports itself. */
 int osr_run_user_quiet(char *const argv[]);
 
 /* osr_run_user_in -- osr_run_user with stdin taken from in_fd: the receiving
  * half of a `<fetch> | sh -s -- ...` pipeline run as the riced account. */
 int osr_run_user_in(char *const argv[], int in_fd);
 
-/* osr_run_user_quiet_in -- the same, with stdout on /dev/null: an append made
- * through `tee -a` must not echo what it wrote. */
+/* osr_run_user_quiet_in -- the same with stdout on /dev/null (an append made
+ * through `tee -a` must not echo what it wrote); stderr still shows. */
 int osr_run_user_quiet_in(char *const argv[], int in_fd);
 
-/* osr_run_root_in -- osr_run_root with stdin taken from in_fd: the privileged
- * half of a `<fetch> | bash` pipeline, which is how an upstream installer
- * script that must run as root is fed. */
+/* osr_run_root_in -- osr_run_root with stdin taken from in_fd and no
+ * theme-only check: how an upstream installer script that must run as root
+ * is fed. */
 int osr_run_root_in(char *const argv[], int in_fd);
 
 /* osr_run_root_quiet_in -- the same with stdout on /dev/null: a file written
@@ -135,88 +138,68 @@ int osr_run_step_root(const char *desc, char *const argv[]);
  * account (an AUR helper: makepkg refuses root). */
 int osr_run_step_user(const char *desc, char *const argv[]);
 
-/* osr_run_capture -- run argv and collect its stdout (stderr discarded), for
- * the probes modules make (`id -nG`, ...). Returns 1 when it exited 0. */
+/* osr_run_capture -- run argv and append its stdout to out (stderr
+ * discarded), for the probes modules make (`id -nG`). Returns 1 when it
+ * exited 0. */
 int osr_run_capture(char *const argv[], Str *out);
 
 /* osr_run_capture_err -- the same with stderr folded in, for a tool whose
  * report goes to stderr (wget --spider -S prints the headers there). */
 int osr_run_capture_err(char *const argv[], Str *out);
 
-/* osr_run_root_capture -- `<cmd> 2>&1` as root: a privileged probe whose
- * diagnostics ARE the answer (xbps's conflict report), so stderr is folded
- * into the captured text instead of discarded. */
+/* osr_run_root_capture -- osr_run_capture_err as root: a privileged probe
+ * whose diagnostics are the answer (xbps's conflict report). */
 int osr_run_root_capture(char *const argv[], Str *out);
 
-/* osr_run_user_capture -- `<cmd> 2>/dev/null` as the riced account, for a
- * probe whose answer depends on that account (git's view of a repo it owns).
- */
+/* osr_run_user_capture -- osr_run_capture as the riced account, for a probe
+ * whose answer depends on that account (git's view of a repo it owns). */
 int osr_run_user_capture(char *const argv[], Str *out);
 
-/* osr_have_cmd -- `command -v <name>`. */
+/* osr_have_cmd -- `command -v <name>`: 1 when name is on PATH. */
 int osr_have_cmd(const char *name);
 
-/* osr_setcap -- put a file capability set on an installed program, e.g.
- * "cap_perfmon+ep" so it can open a hardware PMU without being root or without
- * the box loosening kernel.perf_event_paranoid for every process on it.
- * Best-effort: a program that is not installed, and a filesystem that carries
- * no xattrs (overlayfs in a container), are both a 0 and neither is fatal.
- *
- * File capabilities do not survive the package being upgraded (dpkg and pacman
- * both replace the file), so a successful grant also installs the apt or pacman
- * hook that reapplies it -- rather than holding the package at a version, which
- * would trade the upgrade away for the capability and overrule a piece of state
- * that is the user's (lib/pkg.c, G2). On a manager with no hook mechanism the
- * loss is warned about and a module rerun is the fix. */
+/* osr_setcap -- grant file capabilities (e.g. "cap_perfmon+ep") to the
+ * installed program cmd, and on apt and pacman install the hook that
+ * reapplies them after an upgrade replaces the file; elsewhere that loss is
+ * warned about. Best-effort: cmd or setcap missing, or a filesystem without
+ * xattrs, returns 0 and is not fatal. Always 0 on Windows. */
 int osr_setcap(const char *caps, const char *cmd);
 
 /* --- packages ------------------------------------------------------------- */
-/* osr_pkg_install -- resolve each logical name through lib/pkgmap/, skip
- * what is already installed, refresh the index once per run, then one install
- * command for the rest. names is NULL-terminated.
- *
- * Provider-tagged rows are handled too, in a second pass that keeps manifest
- * order: `script:` (a piped installer), `cargo:` (a crate as OSR_USER),
- * `aur:` (paru/yay) and `source:` (a builder in lib/build.c). The pass order
- * is not cosmetic: the native batch carries the downloaders and toolchains a
- * provider row may need, so it cannot run second.
- */
+
+/* osr_pkg_install -- install the NULL-terminated logical names: resolve each
+ * through lib/pkgmap/, skip what is installed, refresh the index once per
+ * run, then one native install command. Provider rows (`script:`, `cargo:`,
+ * `aur:`, `source:`) follow in a second pass, in manifest order, because the
+ * native batch carries the downloaders and toolchains they need. */
 int osr_pkg_install(const char *const names[]);
+/* osr_pkg_installed -- is the logical name installed: the native database
+ * for a native row, `pacman -Q` for aur:, the command on PATH for the other
+ * providers. */
 int osr_pkg_installed(const char *name);
 
-/* osr_pkg_need -- install one logical name, treating it as already present
- * when `test_command` resolves on PATH.
- *
- * The difference from osr_pkg_install is only which question decides "already
- * done": the package NAME for the ordinary path, a COMMAND for this one. That
- * matters where the two differ -- a builder that needs `cargo` asks for the
- * package `rustup`, because rustup is the installer and cargo is what the
- * build actually needs -- and it is why the builders installing their own
- * dependencies call this rather than the plain form. test_command may be NULL,
- * which means "the name itself". */
+/* osr_pkg_need -- install one logical name unless test_command (NULL: the
+ * name itself) is already on PATH. For a dependency known by its command: a
+ * builder that needs `cargo` asks for the package `rustup`. */
 int osr_pkg_need(const char *name, const char *test_command);
 
 #ifdef _WIN32
 /* osr_pkg_needs_admin -- would installing these names prompt for elevation?
- * Asked once, before any work, so the one privilege prompt a run needs happens
- * up front rather than partway through -- the same reason the POSIX runner
- * warms its sudo credential at the top instead of mid-loop. There is no POSIX
- * counterpart because there is nothing to ask: sudo escalates per command and
- * the ticket is warmed unconditionally. */
+ * Asked once before any work, so the one elevation prompt of a run comes up
+ * front. POSIX has no counterpart: sudo escalates per command. */
 int osr_pkg_needs_admin(char **names, int count);
 #endif
 
-/* osr_pkg_native_installed -- the native package database's answer for a REAL
- * package name, with no pkgmap resolution in front of it. A builder uses it
- * to report a distro package that shadows the tree it installs -- reported,
- * never removed (§5). */
+/* osr_pkg_native_installed -- the native package database's answer for a
+ * real package name, with no pkgmap resolution. A builder uses it to report a
+ * distro package that shadows the tree it installs (reported, never removed,
+ * §5). */
 int osr_pkg_native_installed(const char *pkg);
 
-/* osr_pkg_cargo -- the cargo: provider on its own: install <crate> as OSR_USER
- * into ~/.cargo/bin (cargo-binstall first where it exists, then a source
- * build), behind a `test -x` probe run as that user. Exposed because a
- * source: builder may want it as its FALLBACK when no prebuilt release asset
- * exists for this target. Returns 1 on success. */
+/* osr_pkg_cargo -- the cargo: provider on its own: install crate as OSR_USER
+ * into ~/.cargo/bin (cargo-binstall where it exists, else a source build)
+ * unless name is already there. A source: builder's fallback when no
+ * prebuilt asset exists for the target. Returns 1 on success. */
 int osr_pkg_cargo(const char *name, const char *crate);
 
 /* osr_pkg_remove -- resolve, drop what is not installed, then one remove
@@ -226,118 +209,114 @@ int osr_pkg_remove(const char *const names[]);
 /* osr_pkg_remove_step -- osr_pkg_remove inside a step, fatal on failure. */
 int osr_pkg_remove_step(const char *desc, const char *const names[]);
 
-/* osr_pkg_refresh -- bring the package index up to date, once per run. A
- * module calls it after CHANGING what the index covers (enabling a
- * repository); every install path already refreshes on its own. */
+/* osr_pkg_refresh -- bring the package index up to date, every call. Call it
+ * after changing what the index covers (enabling a repository); the install
+ * path already refreshes once per run on its own. */
 void osr_pkg_refresh(void);
 
-/* osr_pkg_nonfree -- make this box's nonfree/restricted packages installable,
- * and say so. Some distros ship the redistributable-but-nonfree blobs (Intel's
- * microcode, unrar, some firmware) in a repository that is off until somebody
- * turns it on -- Void's void-repo-nonfree is the one this exists for. Turning
- * a repository on is a user-visible act and belongs to nobody module in
- * particular, so it lives here, is announced with the `reason` the caller
- * gives, and can be declined once for the whole run with OSR_NONFREE=0.
- *
- * Returns 1 when a nonfree package can now be installed (already true on a
- * distro whose default repos carry them), 0 when it cannot -- declined, or the
- * repo could not be enabled. A 0 means "do not install that package": the name
- * would not resolve, and the resulting "package not found" names the wrong
- * cause. Idempotent: the repo package is installed only when missing, and the
- * index is refreshed once after it lands. */
+/* osr_pkg_nonfree -- make nonfree packages installable (Void's
+ * void-repo-nonfree), announced with reason; OSR_NONFREE=0 declines it for
+ * the run. Returns 1 when a nonfree package can now be installed (also where
+ * the default repos carry them), 0 when declined or the repo could not be
+ * enabled: then do not install that package. Idempotent. */
 int osr_pkg_nonfree(const char *reason);
 
-/* osr_pkg_aur_helper -- "paru", "yay", or "". Resolved at call time, not
- * during detection: paru is often BUILT mid-run. A module needs it only to
- * pass flags no `aur:` row can carry (curseforge's --skipchecksums). */
+/* osr_pkg_aur_helper -- "paru", "yay", or "", resolved at call time because
+ * paru is often built mid-run. For flags no `aur:` row can carry. */
 const char *osr_pkg_aur_helper(void);
-/* osr_pkgmap_resolve -- the logical name -> real package name(s) mapping by
- * itself (lib/pkgmap/<manager>.map then any.map, facet-qualified keys first).
- */
+/* osr_pkgmap_resolve -- append the real package name(s) for a logical name
+ * to out: lib/pkgmap/<manager>.map then any.map, facet-qualified keys first
+ * (§1a). An unlisted name passes through unchanged. */
 void osr_pkgmap_resolve(Str *out, const char *name);
 
 /* osr_apt_prune_bootstrap_lists -- drop the bootstrap source lists os-rice
- * wrote for a repo whose vendor package has since written its own. Two lists
- * for one URI with different signed-by keys is what apt 3.0 refuses to parse at
- * all, taking every later apt call on the box down with it. */
+ * wrote for a repo whose vendor package has since written its own: apt 3.0
+ * refuses two lists for one URI with different signed-by keys. */
 void osr_apt_prune_bootstrap_lists(void);
 
-/* osr_apt_repo_configured -- does an apt list beside this path already describe
- * this repository URI? Asked BEFORE a builder writes its own bootstrap list:
- * two lists for one repo carrying two signed-by values is fatal to apt 3.0,
- * and not creating the second one is a better answer than detecting and
- * repairing it on the next run. Always 0 where apt is not the manager. */
+/* osr_apt_repo_configured -- does an apt list beside this path already
+ * describe the repository uri? Asked before a builder writes its own list, for
+ * the same apt 3.0 reason. Always 0 where apt is not the manager. */
 int osr_apt_repo_configured(const char *uri, const char *beside);
 
 /* --- boot ----------------------------------------------------------------- */
-/* osr_initramfs_regen -- rebuild the boot initramfs, for a change that takes
- * effect ONLY from there: an early-loaded CPU microcode blob, or a modprobe
- * blacklist that has to be honoured before the root filesystem is mounted (the
- * driver is otherwise autoloaded from the initramfs and the blacklist on disk
- * is read too late). Picks the generator the distro actually installed. Not
- * fatal when there is none: a machine that boots without an initramfs needs no
- * rebuild, and saying so is better than failing a module over it. */
+
+/* osr_initramfs_regen -- rebuild the boot initramfs with the distro's
+ * generator (dracut, mkinitcpio, update-initramfs), for a change read only
+ * from there (early microcode, a modprobe blacklist). No generator is warned
+ * about and returns 1; so does Windows. */
 int osr_initramfs_regen(void);
 
 /* --- services ------------------------------------------------------------- */
-/* osr_service_enable -- enable + start a service under whatever init this box
- * runs, resolving the logical name through lib/servicemap/ first. */
+
+/* osr_service_enable -- enable and start a service under this box's init,
+ * resolving the logical name through lib/servicemap/ first. */
 int osr_service_enable(const char *name);
 
-/* --- files ---------------------------------------------------------------- */
-/* Unless the name or an as_root flag says root, these write as OSR_USER
- * (through sudo -u when the installer is not that account), so a module run
- * under sudo leaves no root-owned file in the user's home. */
+/* --- files ----------------------------------------------------------------
+ * Unless the name or an as_root flag says root, these write as OSR_USER, so a
+ * module run under sudo leaves no root-owned file in the user's home.
+ * ------------------------------------------------------------------------- */
 
-/* osr_install_file -- back dst up to dst.bak once, then copy,
- * skipping the write when the contents already match (§2 rerun-safe). */
+/* osr_install_file -- copy src over dst, creating its directory and backing
+ * dst up to dst.bak once; skipped when the contents already match (§2). 0
+ * when src is missing or the copy fails. */
 int osr_install_file(const char *src, const char *dst);
-/* osr_ensure_line -- append line to file if it is not already in there. */
+/* osr_ensure_line -- append line and a newline to file unless the file
+ * already holds it (POSIX: as a substring; Windows: as a whole line),
+ * creating the directory. */
 int osr_ensure_line(const char *file, const char *line);
-/* osr_mkdir_p -- `mkdir -p <dir>` as the riced account. Returns 1 when it
- * exited 0. */
+/* osr_mkdir_p -- `mkdir -p <dir>`. Returns 1 when it exited 0. */
 int osr_mkdir_p(const char *dir);
 
-/* osr_chmod -- `chmod <mode> <path>` as the riced account, or as root when
- * as_root. The mode is a string, as chmod takes it. Returns 1 when chmod
- * exited 0. */
+/* osr_chmod -- `chmod <mode> <path>`, as root when as_root. The mode is a
+ * string, as chmod takes it. Returns 1 when chmod exited 0. */
 int osr_chmod(const char *mode, const char *path, int as_root);
-/* osr_mkdir_p_all -- osr_mkdir_p for several directories in ONE `mkdir -p`
- * command, so the command log shows one command, not one per directory. */
+/* osr_mkdir_p_all -- osr_mkdir_p for the NULL-terminated dirs in one
+ * `mkdir -p` command, so the command log shows one command. */
 int osr_mkdir_p_all(const char *const dirs[]);
 
 /* osr_mkdir_p_root -- `mkdir -p <dir>` as root. Returns 1 when it exited 0. */
 int osr_mkdir_p_root(const char *dir);
 
-/* osr_cp -- `cp -f <src> <dst>` as the riced account, or as root when
- * as_root. Returns 1 when cp exited 0. */
+/* osr_cp -- `cp -f <src> <dst>`, as root when as_root. Returns 1 when cp
+ * exited 0. */
 int osr_cp(const char *src, const char *dst, int as_root);
 
 /* osr_backup_once -- copy path to path.bak unless path is absent or the .bak
- * already exists. Once, ever: the .bak is what the machine had before
- * os-rice, and a rerun must not replace it with os-rice's own output.
- * Returns 0 only when a needed copy failed. */
+ * already exists: the .bak is what the machine had before os-rice, so a
+ * rerun must not replace it. Returns 0 only when a needed copy failed. */
 int osr_backup_once(const char *path, int as_root);
 
-/* osr_write_root / osr_append_root -- `tee [-a] <path> >/dev/null` as root: a
- * file this program owns at a path only root can write (a .desktop entry, an
- * apt source list, a PAM stack line). Content is written verbatim - include the
- * trailing newline. Distinct from osr_seed_file_root, which writes ONCE and
- * never again: these two rewrite, which is right only where the file is ours.
- */
+/* osr_write_root -- write text verbatim (include the trailing newline) to a
+ * file os-rice owns at a path only root can write: a .desktop entry, an apt
+ * source list. Rewrites every run; a file the machine owns wants
+ * osr_seed_file_root. Returns 1 on success. */
 int osr_write_root(const char *path, const char *text);
+/* osr_append_root -- append text verbatim to path as root. */
 int osr_append_root(const char *path, const char *text);
 
-/* osr_write_user / osr_append_user -- the same as OSR_USER, for a file under
- * that account's own $HOME which this program owns and rewrites. Pick by who
- * should OWN the result, not by who is running: the pairing rule is the one
- * osr_seed_file / osr_seed_file_root document. */
+/* osr_write_user -- osr_write_root as OSR_USER, for a file os-rice owns under
+ * that account's $HOME. Pick by who should own the result, not by who is
+ * running. */
 int osr_write_user(const char *path, const char *text);
+/* osr_append_user -- append text verbatim to path as OSR_USER. */
 int osr_append_user(const char *path, const char *text);
 
-/* osr_install_layer -- one owned config file into place (backup once, then
- * copy, skipping an identical write). */
+/* osr_install_layer -- osr_install_file for one owned config layer. */
 int osr_install_layer(const char *src, const char *dst);
+
+/* osr_rm_rf_user -- `rm -rf <path>` as the riced account, for a tree that
+ * account owns; 1 when it exited 0. */
+int osr_rm_rf_user(const char *path);
+
+/* osr_chown_r -- `chown -R <owner> <dir>` as root, quietly; a NULL owner is
+ * the riced account with its login group (`user:`). 1 when it exited 0; a
+ * no-op that returns 1 on Windows. */
+int osr_chown_r(const char *owner, const char *dir);
+
+/* osr_run_sh_user -- osr_run_step_user around `sh -c <script>`. */
+int osr_run_sh_user(const char *desc, const char *script);
 
 /* osr_install_dotfile -- osr_install_layer from <dotfiles>/<src> to
  * <home>/<dst>, both relative. A dotfiles tree without that file is not an
@@ -345,37 +324,28 @@ int osr_install_layer(const char *src, const char *dst);
 int osr_install_dotfile(const char *src, const char *dst);
 
 /* osr_install_theme_file -- a file the theme ships as is, from
- * <theme dir>/config/<rel> to <home>/.config/<rel>. Nothing to install (no
- * theme, or no such file) returns 1. Unlike osr_install_theme_layer it never
- * renders a template. */
+ * <theme dir>/config/<rel> to <home>/.config/<rel>, never rendered. Nothing
+ * to install (no theme, or no such file) returns 1. */
 int osr_install_theme_file(const char *rel);
 
-/* osr_seed_file / osr_seed_file_root -- `[ -f x ] || tee x`, for a file
- * os-rice must NOT own: a machine's input config, a helper wiring, an /etc
- * drop-in. Write once when absent, then
- * never again - §5's "seeded, then yours" contract - so a rerun cannot clobber
- * an edit. Already present counts as success.
- *
- * The _root variant is for paths outside the user's home (/etc, /usr/share).
- * Pick by who should OWN the result, not by who is running: a file written
- * under the wrong identity is the one failure mode this pair exists to
- * prevent (a root-owned dotfile the user's session cannot rewrite, or a
- * user-owned file under /usr that a package upgrade fights over).
- *
- * content is written verbatim - include the trailing newline. */
+/* osr_seed_file -- write content verbatim to dst as OSR_USER only when dst is
+ * absent, creating its directory: §5's "seeded, then yours", for a file
+ * os-rice must not own. An existing dst is success and is never rewritten. */
 int osr_seed_file(const char *dst, const char *content);
+/* osr_seed_file_root -- the same as root, for a path outside the home (/etc,
+ * /usr/share). Pick by who should own the result: a root-owned dotfile is one
+ * the user's session cannot rewrite. */
 int osr_seed_file_root(const char *dst, const char *content);
 
-/* osr_install_theme_layer -- the current theme's version of <app>/<name> into
- * dst, whether the theme ships the file itself or the
- * dotfiles template has to be rendered for it. Returns 0 when this theme has
- * neither, which is the caller's cue to fall back to the dotfiles default. */
+/* osr_install_theme_layer -- install the current theme's <app>/<name> to dst,
+ * shipped by the theme or rendered from the dotfiles template. Returns 0
+ * when the theme has neither: the caller's cue to install the default. */
 int osr_install_theme_layer(const char *app, const char *name, const char *dst);
 
-/* osr_module_runtime_run -- compile modules/<name>.c into the user cache when
- * stale, load it into this process, and call its osrm_<name> entry point.
- * Present only in the runtime-module build; static builds dispatch directly. */
 #ifdef OSR_RUNTIME_MODULES
+/* osr_module_runtime_run -- compile modules/<name>.c into the user cache when
+ * stale, load it into this process, and call its osrm_<name>. Only in the
+ * runtime-module build; static builds dispatch directly. */
 int osr_module_runtime_run(const char *name);
 #endif
 

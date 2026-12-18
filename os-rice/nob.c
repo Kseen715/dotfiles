@@ -395,6 +395,8 @@ static const char *posix_srcs[] = {
     "modules/brightnessctl.c",
     "modules/btop.c",
     "modules/celluloid.c",
+    "modules/clang.c",
+    "modules/clang-format.c",
     "modules/cliphist.c",
     "modules/codecs.c",
     "modules/copyq.c",

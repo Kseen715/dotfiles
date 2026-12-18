@@ -14,18 +14,8 @@
  * id differ, which is what makes the two-variable release check worth asking
  * about.
  *
- * ON EXIT STATUS
- *
- * `met` / `unmet`, never the raw number. The shell predecessor's `cmd:` branch
- * was `command -v "$v"`, and dash answers a missing command with 127 where
- * lib/preflight.c answers 1 -- 127 is dash's quirk, not a decision the
- * preflight made, and nothing reads the number: every caller asks a predicate
- * as a boolean. This is also how the sh test that came before was found to be
- * broken -- it ran the shell under `set -e` and appended `rc=$?` afterwards,
- * so on an unmet predicate the subshell died before the rc line was reached,
- * on both sides, and it compared two empty strings for years.
- *
- * Was test/unit/preflight_c_parity.sh. See test/harness.h.
+ * `met` / `unmet`, never the raw exit status: every caller asks a predicate
+ * as a boolean. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -38,16 +28,19 @@ static int met(const char *pred) {
            == 0;
 }
 
-/* holds / fails -- one predicate, one named promise. Two functions rather
- * than a boolean argument so the call site reads as the claim it is making. */
+/* holds -- assert the predicate is met. holds/fails rather than a boolean
+ * argument, so the call site reads as the claim it makes. */
 static void holds(const char *pred, const char *label) {
     osr_assert_true(met(pred), label);
 }
+
+/* fails -- assert the predicate is not met. */
 static void fails(const char *pred, const char *label) {
     osr_assert_true(!met(pred), label);
 }
 
 int main(void) {
+    /* Over 40 lines: the scenarios, in the order a reader follows them. */
     HStr p;
 
     osr_sb_init(&sb);

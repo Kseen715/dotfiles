@@ -16,7 +16,7 @@
  * and the stage-0 target by name, and copies out/shecc itself -- upstream
  * has no install target.
  *
- * Idempotent (SS2), user-local (~/.local/share/shecc), no elevation. C89.
+ * Idempotent (§2), user-local (~/.local/share/shecc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 

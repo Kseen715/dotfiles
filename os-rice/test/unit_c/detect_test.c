@@ -20,9 +20,6 @@
  * no topology, an unprivileged dmidecode that prints a banner and exits 1, a
  * container with no lspci, an Intel iGPU whose lspci name is a codename with
  * the real name in brackets. Each of those has a scenario here.
- *
- * Replaces test/unit/detect_c_parity.sh and hw_detect.sh, which drove
- * lib/detect.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -75,9 +72,12 @@ static const char *field(const char *name) {
     return hs_text(&held);
 }
 
+/* is -- assert that one fact of the last detection is exactly expected. */
 static void is(const char *name, const char *expected, const char *label) {
     osr_assert_eq(expected, field(name), label);
 }
+
+/* contains -- assert that one fact of the last detection holds needle. */
 static void contains(const char *name, const char *needle, const char *label) {
     osr_assert_true(strstr(field(name), needle) != NULL, label);
 }
@@ -108,6 +108,7 @@ static void point(const char *var, const char *rel) {
 }
 
 int main(void) {
+    /* Over 40 lines: the scenarios, in order. */
     osr_sb_init(&sb);
 
     /* ================================================================

@@ -1,6 +1,6 @@
 /* modules/curseforge.c -- CurseForge (AUR). CurseForge's PKGBUILD ships broken
  * checksums, so it needs helper flags the generic aur: provider doesn't carry
- * (--nosign + makepkg --skipchecksums) - hence a direct helper call rather
+ * (--nosign + makepkg --skipchecksums): hence a direct helper call rather
  * than a pacman.map aur: row. Available module.
  *
  * C89.
@@ -14,16 +14,9 @@ int osrm_curseforge(void) {
     const char *helper;
     char *argv[10];
 
-    {
-        char *q[4];
-        q[0] = (char *)"pacman";
-        q[1] = (char *)"-Q";
-        q[2] = (char *)"curseforge";
-        q[3] = NULL;
-        if (osr_run_quiet(q) == 0) {
-            osr_info("curseforge already installed (aur) - skipping");
-            return 1;
-        }
+    if (osr_pkg_native_installed("curseforge")) {
+        osr_info("curseforge already installed (aur) - skipping");
+        return 1;
     }
     helper = osr_pkg_aur_helper();
     if (*helper == '\0')

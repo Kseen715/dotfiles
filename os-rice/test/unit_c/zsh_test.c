@@ -22,8 +22,6 @@
  * mechanics of patching are lib/migrate.c's and are asserted in
  * migrate_test.c; what is asserted here is which migrations this module
  * applies and to what.
- *
- * Replaces test/unit/zsh_migrate.sh. See test/harness.h.
  */
 #include "../harness.c"
 
@@ -128,7 +126,9 @@ static void old_install(const char *env_layer, const char *local_layer) {
     osr_sb_write(&sb, RCDIR "/00-env.zsh", env_layer, 0644);
     osr_sb_write(&sb, RCDIR "/99-local.zsh", local_layer, 0644);
     osr_sb_write(&sb, "home/.zshrc", STOCK_OMZ_ZSHRC, 0644);
-    /* The account already uses zsh, so the login-shell path is a no-op (SS2)
+    /* The stock omz .zshrc above comes with the framework it sources. */
+    osr_sb_write(&sb, "home/.oh-my-zsh/oh-my-zsh.sh", "core\n", 0644);
+    /* The account already uses zsh, so the login-shell path is a no-op (§2)
      * and this test never goes near a real chsh. */
     {
         HStr line, shell;
@@ -180,7 +180,7 @@ int main(void) {
      *
      * Nothing here needs root: everything under $OSR_HOME is the user's own,
      * and the escalations in the log are all `sudo -u tester`. */
-    /* apt says everything is installed, so the package step is a no-op (SS2).
+    /* apt says everything is installed, so the package step is a no-op (§2).
      */
     osr_sb_stub_body(&sb, "dpkg", "exit 0\n");
     osr_sb_stub_body(&sb, "apt-mark", "exit 0\n");
@@ -260,7 +260,7 @@ int main(void) {
      * ================================================================ */
     run();
     osr_assert_true(strstr(osr_sb_capture_both(&sb), "migrated") == NULL,
-                    "a second run migrates nothing (SS2)");
+                    "a second run migrates nothing (§2)");
     osr_assert_true(
         strstr(osr_sb_capture_both(&sb), "still has") == NULL,
         "a second run does not warn about the fix the first run applied");
@@ -396,7 +396,7 @@ int main(void) {
         run();
         osr_assert_true(
             strstr(osr_sb_capture_both(&sb), "Setting default shell") == NULL,
-            "login shell: an account already on zsh is not touched again (SS2)");
+            "login shell: an account already on zsh is not touched again (§2)");
 
         /* Nothing that can change it: no chsh, no usermod, and an account the
          * passwd file does not carry. Warn, and let the run finish -- a shell
@@ -436,7 +436,7 @@ int main(void) {
         run();
         osr_assert_true(
             strstr(osr_sb_capture_both(&sb), "does not run") == NULL,
-            "lsd: a working lsd is left to the package manager (SS2)");
+            "lsd: a working lsd is left to the package manager (§2)");
 
         /* Then the broken one, verbatim in the shape a missing libssh2 gives:
          * the loader writes to stderr and nothing reaches stdout, so a probe
@@ -456,6 +456,55 @@ int main(void) {
             "lsd: a present-but-unstartable lsd IS replaced -- `command -v` "
             "finds it and the package manager considers it installed, so "
             "nothing else in the run would ever notice");
+    }
+
+    /* ================================================================
+     * 7. fzf: the floor, one release either side
+     *
+     * The up-arrow widget draws itself with --gutter, which only exists in
+     * fzf 0.66+. An older fzf answers `command -v`, so the module checks the
+     * version and replaces it from the release; a floor off by one release
+     * leaves the widget dying the moment the key is pressed.
+     * ================================================================ */
+    {
+        static const struct {
+            const char *ver;
+            int build_it;
+            const char *why;
+        } fzf_cases[] = {
+            { "0.29.0 (abc)", 1, "0.29 (Ubuntu 22.04) is replaced" },
+            { "0.60 (devel)", 1,
+              "0.60 (Debian 13 / Ubuntu 25.04) is replaced" },
+            { "0.65.2 (abc)", 1,
+              "0.65.2 -- ONE release under the floor -- is replaced" },
+            { "0.66.0 (abc)", 0, "0.66.0, the exact minimum, is accepted" },
+            { "0.74.3 (abc)", 0, "0.74.3 (Arch/Void/Alpine) is accepted" },
+            { "1.0.0 (abc)", 0,
+              "1.0.0 is accepted: a major bump beats the minor floor" }
+        };
+        size_t i;
+        /* The builder must not reach the network whatever the guard says. */
+        osr_sb_stub_body(&sb, "curl", "exit 1\n");
+        osr_sb_stub_body(&sb, "lsd", "printf 'lsd 1.2.0\\n'\n");
+        for (i = 0; i < sizeof(fzf_cases) / sizeof(fzf_cases[0]); i++) {
+            HStr body, label;
+            hs_init(&body);
+            hs_add(&body, "printf '");
+            hs_add(&body, fzf_cases[i].ver);
+            hs_add(&body, "\\n'\n");
+            osr_sb_stub_body(&sb, "fzf", hs_text(&body));
+            hs_free(&body);
+            old_install(LEGACY_ENV_V1, legacy_local());
+            run();
+            hs_init(&label);
+            hs_add(&label, "fzf: ");
+            hs_add(&label, fzf_cases[i].why);
+            osr_assert_true(
+                (strstr(osr_sb_capture_both(&sb), "Installing fzf >=") != NULL)
+                    == fzf_cases[i].build_it,
+                hs_text(&label));
+            hs_free(&label);
+        }
     }
 
     hs_free(&p);

@@ -44,7 +44,7 @@ typedef struct {
 } OsrCcSource;
 
 /* osr_cc_from_source -- install one. Returns 1 on success, and 1 without
- * doing anything when the compiler is already in place (SS2). */
+ * doing anything when the compiler is already in place (§2). */
 int osr_cc_from_source(const OsrCcSource *cc);
 
 #endif /* OSR_CCSRC_H */

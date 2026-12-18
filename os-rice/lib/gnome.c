@@ -1,5 +1,5 @@
-/* lib/gnome.c -- GNOME session detection and custom-keybinding plumbing. See
- * lib/gnome.h.
+/* lib/gnome.c -- GNOME session detection, custom keybindings and Shell
+ * extensions; `osr gnome`. See lib/gnome.h.
  *
  * C89 + POSIX.
  */
@@ -19,6 +19,8 @@
 
 #define MEDIA_KEYS "org.gnome.settings-daemon.plugins.media-keys"
 #define CUSTOM_KEY MEDIA_KEYS ".custom-keybinding"
+#define CUSTOM_PATH \
+    "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 
 /* The four schemas that can hold a chord upstream. list-recursively prints
  * "<schema> <key> <value>" per key, so field 2 is the key name. */
@@ -28,12 +30,8 @@ static const char *const KEY_SCHEMAS[] = {
 };
 
 const char *osr_gsettings(void) {
-    /* Package managers that install a whole parallel userland under one prefix.
-     * Their glib is a normal build with one thing missing: the dconf GIO
-     * module, which is packaged separately and rarely pulled in. Without it
-     * GSettings silently falls back to the keyfile backend, so `set` exits 0,
-     * `get` through the same binary agrees with it, and the session -- which
-     * reads dconf -- never hears about any of it. */
+    /* Prefixes of package managers with a parallel userland, whose glib comes
+     * without the dconf GIO module. */
     static const char *const foreign[] = {
         "/home/linuxbrew/.linuxbrew/", "/opt/homebrew/", "/nix/store/",
         "/var/lib/flatpak/",           "/snap/",         NULL
@@ -42,7 +40,7 @@ const char *osr_gsettings(void) {
                                        NULL };
     static char chosen[512];
     Str found;
-    size_t i;
+    size_t i, j;
 
     if (chosen[0] != '\0') return chosen;
     osr_copy_bounded(chosen, sizeof(chosen), "gsettings");
@@ -53,12 +51,11 @@ const char *osr_gsettings(void) {
             size_t n = strlen(foreign[i]);
             if (found.len < n || strncmp(str_text(&found), foreign[i], n) != 0)
                 continue;
-            /* PATH points at one of those. Take the distro's, if there is one;
-             * with none, the foreign binary is still the only gsettings here
-             * and a keyfile write beats no write at all. */
-            for (i = 0; sys[i] != NULL; i++) {
-                if (access(sys[i], X_OK) != 0) continue;
-                osr_copy_bounded(chosen, sizeof(chosen), sys[i]);
+            /* With no system one, the foreign binary stays: a keyfile write
+             * beats no write at all. */
+            for (j = 0; sys[j] != NULL; j++) {
+                if (access(sys[j], X_OK) != 0) continue;
+                osr_copy_bounded(chosen, sizeof(chosen), sys[j]);
                 break;
             }
             break;
@@ -68,20 +65,90 @@ const char *osr_gsettings(void) {
     return chosen;
 }
 
-/* has_gnome -- a *GNOME* / *gnome* glob over one variable's value. */
-static int has_gnome(const char *value) {
-    const char *p;
-    for (p = value; *p != '\0'; p++) {
-        if ((*p == 'G' && strncmp(p, "GNOME", 5) == 0)
-            || (*p == 'g' && strncmp(p, "gnome", 5) == 0))
-            return 1;
-    }
-    return 0;
+int osr_gnome_is_session(void) {
+    const char *cur = env_str("XDG_CURRENT_DESKTOP", "");
+    const char *ses = env_str("XDG_SESSION_DESKTOP", "");
+    return strstr(cur, "GNOME") != NULL || strstr(cur, "gnome") != NULL
+           || strstr(ses, "GNOME") != NULL || strstr(ses, "gnome") != NULL;
 }
 
-int osr_gnome_is_session(void) {
-    return has_gnome(env_str("XDG_CURRENT_DESKTOP", ""))
-           || has_gnome(env_str("XDG_SESSION_DESKTOP", ""));
+/* gs_get -- `gsettings get <schema> <key>` as the riced account, appended to
+ * out without its trailing newline; empty when gsettings answered nothing. */
+static void gs_get(Str *out, const char *schema, const char *key) {
+    char *argv[5];
+
+    argv[0] = (char *)osr_gsettings();
+    argv[1] = (char *)"get";
+    argv[2] = (char *)schema;
+    argv[3] = (char *)key;
+    argv[4] = NULL;
+    (void)osr_run_user_capture(argv, out);
+    str_trim_trailing(out, '\n');
+}
+
+/* gs_set -- `gsettings set <schema> <key> <value>` as the riced account;
+ * returns its exit status. */
+static int gs_set(const char *schema, const char *key, const char *value) {
+    char *argv[6];
+
+    argv[0] = (char *)osr_gsettings();
+    argv[1] = (char *)"set";
+    argv[2] = (char *)schema;
+    argv[3] = (char *)key;
+    argv[4] = (char *)value;
+    argv[5] = NULL;
+    return osr_run_user(argv);
+}
+
+/* list_append -- the gsettings string list `list` with 'item' appended, into
+ * out. The list is kept when it holds `marker`, a byte every element carries;
+ * else a new one starts, as gsettings spells empty "@as []", "[]" or "''". */
+static void list_append(Str *out, const Str *list, const char *item,
+                        char marker) {
+    size_t len = list->len;
+
+    if (strchr(str_text(list), marker) != NULL) {
+        if (len > 0 && str_text(list)[len - 1] == ']') len--;
+        str_add(out, str_text(list), len);
+        str_addz(out, ", '");
+    } else {
+        str_addz(out, "['");
+    }
+    str_addzz(out, item, "']", (const char *)NULL);
+}
+
+/* list_without -- the gsettings string list `list` rebuilt into out without
+ * the element equal to item; 1 when item was in it. Rebuilt from the quoted
+ * elements rather than spliced, so first, middle, last and only element and
+ * every spelling of empty are one case. */
+static int list_without(Str *out, const Str *list, const Str *item) {
+    const char *p = str_text(list);
+    const char *end = p + list->len;
+    int found = 0;
+    int count = 0;
+
+    str_addc(out, '[');
+    while (p < end) {
+        const char *start;
+        const char *close;
+        p = memchr(p, '\'', (size_t)(end - p));
+        if (p == NULL) break;
+        start = p + 1;
+        close = memchr(start, '\'', (size_t)(end - start));
+        if (close == NULL) break;
+        if ((size_t)(close - start) == item->len
+            && memcmp(start, str_text(item), item->len) == 0) {
+            found = 1;
+        } else {
+            if (count++ > 0) str_addz(out, ", ");
+            str_addc(out, '\'');
+            str_add(out, start, (size_t)(close - start));
+            str_addc(out, '\'');
+        }
+        p = close + 1;
+    }
+    str_addc(out, ']');
+    return found;
 }
 
 /* ci_contains -- a case-insensitive substring search over n bytes. */
@@ -106,25 +173,54 @@ static int ci_contains(const char *hay, size_t n, const char *needle) {
 }
 
 /* field2 -- the text between the first and the second space of one listing
- * line, which is the key name. Appends nothing for a line with no space. */
+ * line, the key name, appended to out. Nothing for a line with no space: that
+ * is a continuation gsettings wrapped, and its value is not a key name. */
 static void field2(Str *out, const Line *line) {
     const char *p = line->start;
     const char *end = line->start + line->len;
     const char *start;
 
     while (p < end && *p != ' ') p++;
-    if (p >= end) {
-        /* No delimiter, so this is not a `<schema> <key> <value>` triple at
-         * all -- it is a continuation of a listing gsettings wrapped, and it
-         * carries a value with no key in front of it. There is no key here to
-         * return, and returning the whole line would name the VALUE as the key
-         * and issue `gsettings set <schema> "['<Super>r']" []`. */
-        return;
-    }
+    if (p >= end) return;
     p++;
     start = p;
     while (p < end && *p != ' ') p++;
     str_add(out, start, (size_t)(p - start));
+}
+
+/* free_in_schema -- set to [] every key of schema whose value holds quoted
+ * (the chord in single quotes); 1 when it freed any. */
+static int free_in_schema(const char *schema, const char *quoted,
+                          const char *binding) {
+    Str listing, key;
+    size_t pos = 0;
+    Line line;
+    char *argv[6];
+    int freed = 0;
+
+    str_initv(&listing, &key, (Str *)NULL);
+    argv[0] = (char *)osr_gsettings();
+    argv[1] = (char *)"list-recursively";
+    argv[2] = (char *)schema;
+    argv[3] = NULL;
+    (void)osr_run_user_capture(argv, &listing);
+
+    argv[1] = (char *)"set";
+    argv[4] = (char *)"[]";
+    argv[5] = NULL;
+    while (next_line(str_text(&listing), listing.len, &pos, &line)) {
+        if (!ci_contains(line.start, line.len, quoted)) continue;
+        str_reset(&key);
+        field2(&key, &line);
+        if (key.len == 0) continue;
+        argv[3] = (char *)str_text(&key);
+        /* Best effort: a read-only key must not end the run. */
+        (void)osr_run_user_quiet(argv);
+        osr_infof("  freed %s from %s.%s", binding, schema, str_text(&key));
+        freed = 1;
+    }
+    str_freev(&key, &listing, (Str *)NULL);
+    return freed;
 }
 
 int osr_gnome_free_binding(const char *binding) {
@@ -132,61 +228,12 @@ int osr_gnome_free_binding(const char *binding) {
     int freed = 0;
     size_t i;
 
-    /* The chord quoted on both sides, so "<Super>r" does not match the
-     * "<Shift><Super>r" living in the same list. */
+    /* Quoted on both sides, so "<Super>r" does not match "<Shift><Super>r". */
     str_init(&quoted);
     str_addzz(&quoted, "'", binding, "'", (const char *)NULL);
-
-    for (i = 0; KEY_SCHEMAS[i] != NULL; i++) {
-        Str listing;
-        Str keys;
-        size_t pos = 0;
-        Line line;
-        char *argv[6];
-        const char *k;
-        const char *kend;
-
-        argv[0] = (char *)osr_gsettings();
-        argv[1] = (char *)"list-recursively";
-        argv[2] = (char *)KEY_SCHEMAS[i];
-        argv[3] = NULL;
-        str_init(&listing);
-        (void)osr_run_user_capture(argv, &listing);
-
-        str_init(&keys);
-        while (next_line(str_text(&listing), listing.len, &pos, &line)) {
-            if (!ci_contains(line.start, line.len, str_text(&quoted))) continue;
-            field2(&keys, &line);
-            str_addc(&keys, '\n');
-        }
-
-        k = str_text(&keys);
-        kend = k + keys.len;
-        while (k < kend) {
-            const char *start;
-            Str key;
-            while (k < kend && is_space(*k)) k++;
-            if (k >= kend) break;
-            start = k;
-            while (k < kend && !is_space(*k)) k++;
-            str_init(&key);
-            str_add(&key, start, (size_t)(k - start));
-
-            argv[0] = (char *)osr_gsettings();
-            argv[1] = (char *)"set";
-            argv[2] = (char *)KEY_SCHEMAS[i];
-            argv[3] = (char *)str_text(&key);
-            argv[4] = (char *)"[]";
-            argv[5] = NULL;
-            /* Best effort: a read-only key must not end the run. */
-            (void)osr_run_user_quiet(argv);
-            osr_infof("  freed %s from %s.%s", binding, KEY_SCHEMAS[i],
-                      str_text(&key));
+    for (i = 0; KEY_SCHEMAS[i] != NULL; i++)
+        if (free_in_schema(KEY_SCHEMAS[i], str_text(&quoted), binding))
             freed = 1;
-            str_free(&key);
-        }
-        str_freev(&keys, &listing, (Str *)NULL);
-    }
 
     if (!freed)
         osr_infof(
@@ -196,177 +243,94 @@ int osr_gnome_free_binding(const char *binding) {
     return 1;
 }
 
+/* custom_paths -- the dconf path of custom shortcut <id> into path, and the
+ * relocatable schema gsettings addresses it by into child. */
+static void custom_paths(Str *path, Str *child, const char *id) {
+    str_addzz(path, CUSTOM_PATH, id, "/", (const char *)NULL);
+    str_addzz(child, CUSTOM_KEY, ":", str_text(path), (const char *)NULL);
+}
+
 int osr_gnome_keybind(const char *id, const char *name, const char *binding,
                       const char *command) {
-    Str path;
-    Str child;
-    Str existing;
-    char *argv[6];
+    Str path, child, existing, value;
 
-    str_init(&path);
-    str_addzz(
-        &path,
-        "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/", id,
-        "/", (const char *)NULL);
-
-    str_init(&child);
-    str_addzz(&child, CUSTOM_KEY, ":", str_text(&path), (const char *)NULL);
-
-    str_init(&existing);
-    argv[0] = (char *)osr_gsettings();
-    argv[1] = (char *)"get";
-    argv[2] = (char *)MEDIA_KEYS;
-    argv[3] = (char *)"custom-keybindings";
-    argv[4] = NULL;
-    (void)osr_run_user_capture(argv, &existing);
-    /* The search does not care about the trailing newline, but the append
-     * below would. */
-    str_trim_trailing(&existing, '\n');
+    str_initv(&path, &child, &existing, &value, (Str *)NULL);
+    custom_paths(&path, &child, id);
+    gs_get(&existing, MEDIA_KEYS, "custom-keybindings");
 
     if (strstr(str_text(&existing), str_text(&path)) != NULL) {
         osr_infof("  %s %s shortcut already registered", id, binding);
-        str_freev(&path, &child, &existing, (Str *)NULL);
-        return 1;
+    } else {
+        (void)gs_set(str_text(&child), "name", name);
+        (void)gs_set(str_text(&child), "binding", binding);
+        (void)gs_set(str_text(&child), "command", command);
+        /* Every element is a dconf path: a '/' marks a list to keep. */
+        list_append(&value, &existing, str_text(&path), '/');
+        (void)gs_set(MEDIA_KEYS, "custom-keybindings", str_text(&value));
+        osr_infof("  %s %s shortcut registered at %s", id, binding,
+                  str_text(&path));
     }
-
-    argv[0] = (char *)osr_gsettings();
-    argv[1] = (char *)"set";
-    argv[2] = (char *)str_text(&child);
-    argv[3] = (char *)"name";
-    argv[4] = (char *)name;
-    argv[5] = NULL;
-    (void)osr_run_user(argv);
-    argv[3] = (char *)"binding";
-    argv[4] = (char *)binding;
-    (void)osr_run_user(argv);
-    argv[3] = (char *)"command";
-    argv[4] = (char *)command;
-    (void)osr_run_user(argv);
-
-    /* Append to the parent list. "Already has an entry" is decided by looking
-     * for a path separator rather than by matching the empty forms: gsettings
-     * spells empty at least three ways depending on version and on whether the
-     * key was ever written ("@as []", "[]", "''"), and appending to one of
-     * those produces a list whose first element is garbage. Every real element
-     * is a dconf path, so a "/" in the value is the one reliable sign there is
-     * something to keep. */
-    {
-        Str value;
-        str_init(&value);
-        if (strchr(str_text(&existing), '/') != NULL) {
-            /* The LAST ] dropped, and only when it is the final character. */
-            size_t len = existing.len;
-            if (len > 0 && str_text(&existing)[len - 1] == ']') len--;
-            str_add(&value, str_text(&existing), len);
-            str_addz(&value, ", '");
-        } else {
-            str_addz(&value, "['");
-        }
-        str_addzz(&value, str_text(&path), "']", (const char *)NULL);
-
-        argv[2] = (char *)MEDIA_KEYS;
-        argv[3] = (char *)"custom-keybindings";
-        argv[4] = (char *)str_text(&value);
-        (void)osr_run_user(argv);
-        str_free(&value);
-    }
-
-    osr_infof("  %s %s shortcut registered at %s", id, binding,
-              str_text(&path));
-    str_freev(&path, &child, &existing, (Str *)NULL);
+    str_freev(&path, &child, &existing, &value, (Str *)NULL);
     return 1;
 }
 
-/* osr_gnome_unkeybind -- see lib/gnome.h. The list is rebuilt from its quoted
- * elements rather than spliced: dropping one element by cutting around a ", "
- * has to special-case first, middle, last and only, and gsettings spells an
- * empty list at least three ways ("@as []", "[]", "''"). Scanning the quoted
- * paths and re-emitting all but the target has none of those cases. */
-int osr_gnome_unkeybind(const char *id) {
-    Str path;
-    Str existing;
-    Str kept;
-    Str child;
+int osr_gnome_keybind_upgrade(const char *id, const char *old_command,
+                              const char *command) {
+    Str path, child, held;
     const char *p;
-    const char *end;
-    int found = 0;
-    int count = 0;
-    char *argv[6];
+    size_t len;
+    int stale;
 
-    str_init(&path);
-    str_addzz(
-        &path,
-        "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/", id,
-        "/", (const char *)NULL);
+    str_initv(&path, &child, &held, (Str *)NULL);
+    custom_paths(&path, &child, id);
+    gs_get(&held, str_text(&child), "command");
 
-    str_init(&existing);
-    argv[0] = (char *)osr_gsettings();
-    argv[1] = (char *)"get";
-    argv[2] = (char *)MEDIA_KEYS;
-    argv[3] = (char *)"custom-keybindings";
-    argv[4] = NULL;
-    (void)osr_run_user_capture(argv, &existing);
-
-    /* Every element is a single-quoted dconf path; anything outside the quotes
-     * ("@as", the brackets, the separators) is syntax this rebuilds anyway. */
-    str_init(&kept);
-    str_addz(&kept, "[");
-    p = str_text(&existing);
-    end = p + existing.len;
-    while (p < end) {
-        const char *start;
-        const char *close;
-        p = memchr(p, '\'', (size_t)(end - p));
-        if (p == NULL) break;
-        start = p + 1;
-        close = memchr(start, '\'', (size_t)(end - start));
-        if (close == NULL) break;
-        if ((size_t)(close - start) == path.len
-            && memcmp(start, str_text(&path), path.len) == 0) {
-            found = 1; /* the one being removed */
-        } else {
-            if (count > 0) str_addz(&kept, ", ");
-            str_addc(&kept, '\'');
-            str_add(&kept, start, (size_t)(close - start));
-            str_addc(&kept, '\'');
-            count++;
-        }
-        p = close + 1;
+    /* gsettings prints a string quoted, ' or " by its content. */
+    p = str_text(&held);
+    len = held.len;
+    if (len >= 2 && (p[0] == '\'' || p[0] == '"') && p[len - 1] == p[0]) {
+        p++;
+        len -= 2;
     }
-    str_addz(&kept, "]");
-
-    if (!found) {
-        str_freev(&path, &existing, &kept, (Str *)NULL);
-        return 0;
+    stale = len == strlen(old_command) && strncmp(p, old_command, len) == 0;
+    if (stale) {
+        (void)gs_set(str_text(&child), "command", command);
+        osr_infof("  %s shortcut command updated", id);
     }
+    str_freev(&path, &child, &held, (Str *)NULL);
+    return stale;
+}
 
-    argv[0] = (char *)osr_gsettings();
-    argv[1] = (char *)"set";
-    argv[2] = (char *)MEDIA_KEYS;
-    argv[3] = (char *)"custom-keybindings";
-    argv[4] = (char *)str_text(&kept);
-    argv[5] = NULL;
-    (void)osr_run_user(argv);
+int osr_gnome_unkeybind(const char *id) {
+    Str path, child, existing, kept;
+    char *argv[4];
+    int found;
 
-    /* The child schema keys outlive the list entry -- dconf keeps whatever was
-     * written under that path. Reset them, or the next module to register the
-     * same id inherits a stale name and command. */
-    str_init(&child);
-    str_addzz(&child, CUSTOM_KEY, ":", str_text(&path), (const char *)NULL);
-    argv[1] = (char *)"reset-recursively";
-    argv[2] = (char *)str_text(&child);
-    argv[3] = NULL;
-    (void)osr_run_user_quiet(argv);
+    str_initv(&path, &child, &existing, &kept, (Str *)NULL);
+    custom_paths(&path, &child, id);
+    gs_get(&existing, MEDIA_KEYS, "custom-keybindings");
 
-    osr_infof("  removed the %s shortcut at %s", id, str_text(&path));
-    str_freev(&path, &existing, &kept, &child, (Str *)NULL);
-    return 1;
+    found = list_without(&kept, &existing, &path);
+    if (found) {
+        (void)gs_set(MEDIA_KEYS, "custom-keybindings", str_text(&kept));
+        /* dconf keeps the child keys after the list entry goes: reset them,
+         * or the next module to register this id inherits a stale name and
+         * command. */
+        argv[0] = (char *)osr_gsettings();
+        argv[1] = (char *)"reset-recursively";
+        argv[2] = (char *)str_text(&child);
+        argv[3] = NULL;
+        (void)osr_run_user_quiet(argv);
+        osr_infof("  removed the %s shortcut at %s", id, str_text(&path));
+    }
+    str_freev(&path, &child, &existing, &kept, (Str *)NULL);
+    return found;
 }
 
 /* --- shell extensions ----------------------------------------------------- */
 
-/* shell_major -- "50" out of `gnome-shell --version`'s "GNOME Shell 50.1". The
- * extensions API keys its builds on the major and nothing else. */
+/* shell_major -- "50" out of `gnome-shell --version`'s "GNOME Shell 50.1",
+ * appended to out. The extensions API keys its builds on the major alone. */
 static void shell_major(Str *out) {
     Str raw;
     char *argv[3];
@@ -383,137 +347,91 @@ static void shell_major(Str *out) {
     str_free(&raw);
 }
 
-/* ext_data_home -- "XDG_DATA_HOME=<home>/.local/share", the environment
- * assignment every gnome-extensions call is made with.
- *
- * gnome-extensions unpacks into $XDG_DATA_HOME/gnome-shell/extensions and GNOME
- * Shell reads ~/.local/share/gnome-shell/extensions, and those are the same
- * directory only while XDG_DATA_HOME is unset or honest. A snap-confined
- * terminal is neither: VS Code's snap exports
- * XDG_DATA_HOME=$HOME/snap/code-insiders/<rev>/.local/share, so an install run
- * from that terminal unpacks the extension inside the snap, reports success,
- * and the Shell finds nothing at the next login. Nothing warns -- the
- * extension is installed, just not where anything looks.
- *
- * So the path is derived from the riced account's home (§8) rather than
- * inherited. That is also the right answer for `sudo osr`, where the ambient
- * XDG_DATA_HOME would be root's.
- */
+/* ext_data_home -- "XDG_DATA_HOME=<home>/.local/share" for every
+ * gnome-extensions call, from the riced account's home (§8) rather than
+ * inherited: a snap-confined terminal (VS Code's) points XDG_DATA_HOME inside
+ * the snap and `sudo osr` at root's, where the Shell never looks. */
 static void ext_data_home(Str *out) {
     str_addzz(out, "XDG_DATA_HOME=", osr_mod_home(), "/.local/share",
               (const char *)NULL);
 }
 
-/* ext_fetch -- the body of the step: ask the API for the build that matches
- * this Shell, download the zip, hand it to gnome-extensions. ctx is the UUID.
- */
-static int ext_fetch(void *ctx) {
-    const char *uuid = (const char *)ctx;
-    Str major, json, url, zip, query, data_home;
+/* ext_install_zip -- download the zip the API named and hand it to
+ * gnome-extensions; 1 when it installed. */
+static int ext_install_zip(const char *url, const char *zip) {
+    Str dl, data_home;
     char *argv[7];
     int ok = 0;
 
-    str_initv(&major, &json, &url, &zip, &query, &data_home, (Str *)NULL);
-    shell_major(&major);
+    str_initv(&dl, &data_home, (Str *)NULL);
+    str_addzz(&dl, "https://extensions.gnome.org", url, (const char *)NULL);
     ext_data_home(&data_home);
+    if (osr_fetch_download(str_text(&dl), zip, 0)) {
+        argv[0] = (char *)"env";
+        argv[1] = (char *)str_text(&data_home);
+        argv[2] = (char *)"gnome-extensions";
+        argv[3] = (char *)"install";
+        argv[4] = (char *)"--force";
+        argv[5] = (char *)zip;
+        argv[6] = NULL;
+        ok = osr_run_user(argv) == 0;
+    }
+    (void)unlink(zip);
+    str_freev(&dl, &data_home, (Str *)NULL);
+    return ok;
+}
 
-    str_addz(&query, "https://extensions.gnome.org/extension-info/?uuid=");
-    str_addzz(&query, uuid, "&shell_version=", str_text(&major),
-              (const char *)NULL);
+/* ext_fetch -- the step body: ask the API for the build matching this Shell,
+ * then install it. ctx is the UUID. 1 when it installed. */
+static int ext_fetch(void *ctx) {
+    const char *uuid = (const char *)ctx;
+    Str major, json, url, zip, query;
+    int ok = 0;
 
+    str_initv(&major, &json, &url, &zip, &query, (Str *)NULL);
+    shell_major(&major);
+    str_addzz(&query,
+              "https://extensions.gnome.org/extension-info/?uuid=", uuid,
+              "&shell_version=", str_text(&major), (const char *)NULL);
     str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", uuid, ".zip",
               (const char *)NULL);
 
     if (osr_fetch_buffer(&json, str_text(&query))
         && osr_json_string_field(&url, str_text(&json), "download_url")
-        && url.len > 0) {
-        Str dl;
-        str_init(&dl);
-        str_addz(&dl, "https://extensions.gnome.org");
-        str_addz(&dl, str_text(&url));
-        if (osr_fetch_download(str_text(&dl), zip.p, 0)) {
-            argv[0] = (char *)"env";
-            argv[1] = (char *)str_text(&data_home);
-            argv[2] = (char *)"gnome-extensions";
-            argv[3] = (char *)"install";
-            argv[4] = (char *)"--force";
-            argv[5] = zip.p;
-            argv[6] = NULL;
-            ok = osr_run_user(argv) == 0;
-        }
-        str_free(&dl);
-        (void)unlink(str_text(&zip));
-    } else {
+        && url.len > 0)
+        ok = ext_install_zip(str_text(&url), str_text(&zip));
+    else
         osr_warnf("no build of %s for GNOME %s", uuid, str_text(&major));
-    }
 
-    str_freev(&major, &json, &url, &zip, &query, &data_home, (Str *)NULL);
+    str_freev(&major, &json, &url, &zip, &query, (Str *)NULL);
     return ok;
 }
 
-/* ext_enable -- put the UUID in org.gnome.shell enabled-extensions, appending
- * to whatever is already there.
- *
- * NOT `gnome-extensions enable`: that verb asks the RUNNING Shell over D-Bus,
- * and the Shell knows nothing about an extension that was unpacked a second
- * ago -- it answers "Extension doesn't exist" and enables nothing. The zip
- * lands, the command fails, and the next login starts a Shell that has the
- * extension on disk and disabled. The key is the state the Shell reads at
- * startup, so writing it directly is what actually survives the logout the
- * user is about to do; a live Shell watches this key too and picks the
- * extension up once it has rescanned.
- *
- * Idempotent, and the list is shared state (§5): every other extension in it
- * stays. The quoted UUID is what is searched for, so no uuid can match inside
- * another. */
+/* ext_enable -- add the UUID to org.gnome.shell enabled-extensions, keeping
+ * every other extension in it (§5). The key, not `gnome-extensions enable`:
+ * that asks the running Shell, which answers "Extension doesn't exist" for
+ * one unpacked a second ago; the key is what the Shell reads at startup. */
 static void ext_enable(const char *uuid) {
     Str existing, quoted, value;
-    char *argv[6];
 
     str_initv(&existing, &quoted, &value, (Str *)NULL);
-    str_addc(&quoted, '\'');
-    str_addzz(&quoted, uuid, "'", (const char *)NULL);
-
-    argv[0] = (char *)osr_gsettings();
-    argv[1] = (char *)"get";
-    argv[2] = (char *)"org.gnome.shell";
-    argv[3] = (char *)"enabled-extensions";
-    argv[4] = NULL;
-    (void)osr_run_user_capture(argv, &existing);
-    str_trim_trailing(&existing, '\n');
+    str_addzz(&quoted, "'", uuid, "'", (const char *)NULL);
+    gs_get(&existing, "org.gnome.shell", "enabled-extensions");
 
     if (strstr(str_text(&existing), str_text(&quoted)) != NULL) {
         osr_infof("  %s already enabled", uuid);
-        str_freev(&existing, &quoted, &value, (Str *)NULL);
-        return;
-    }
-
-    /* Same append as osr_gnome_keybind's: a "'" in the value is the one
-     * reliable sign there is a list element to keep, because gsettings spells
-     * empty at least three ways ("@as []", "[]", "''"). */
-    if (strchr(str_text(&existing), '\'') != NULL) {
-        size_t len = existing.len;
-        if (len > 0 && str_text(&existing)[len - 1] == ']') len--;
-        str_add(&value, str_text(&existing), len);
-        str_addzz(&value, ", ", str_text(&quoted), "]", (const char *)NULL);
     } else {
-        str_addc(&value, '[');
-        str_addzz(&value, str_text(&quoted), "]", (const char *)NULL);
+        list_append(&value, &existing, uuid, '\'');
+        if (gs_set("org.gnome.shell", "enabled-extensions", str_text(&value))
+            != 0)
+            osr_warnf("%s installed but not enabled - enable it in Extensions",
+                      uuid);
     }
-
-    argv[1] = (char *)"set";
-    argv[4] = (char *)str_text(&value);
-    argv[5] = NULL;
-    if (osr_run_user(argv) != 0)
-        osr_warnf("%s installed but not enabled - enable it in Extensions",
-                  uuid);
     str_freev(&existing, &quoted, &value, (Str *)NULL);
 }
 
 int osr_gnome_extension_install(const char *desc, const char *uuid) {
-
-    /* No Shell, no extension host: an extension zip unpacked next to a session
-     * that cannot load it is a directory nobody reads. */
+    /* No Shell to load it: an unpacked extension is a dead directory. */
     if (!osr_have_cmd("gnome-shell")) {
         osr_warnf("gnome-shell not found - skipping %s", uuid);
         return 0;
@@ -524,6 +442,7 @@ int osr_gnome_extension_install(const char *desc, const char *uuid) {
     return 1;
 }
 
+/* gnome_usage -- `osr gnome`'s usage on stderr; returns exit status 2. */
 static int gnome_usage(void) {
     fputs("usage: osr gnome <subcommand> [args]\n\n", stderr);
     fputs("  is-session                     exit 0 in a GNOME session\n",

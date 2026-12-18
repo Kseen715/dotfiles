@@ -6,10 +6,10 @@
  * glibc through the system linker.
  *
  * cproc is a front end only, so QBE is built first, into the same prefix,
- * and baked into the driver with --with-qbe -- an absolute path rather than
- * a PATH lookup, so `cproc` works whatever PATH the caller has.
+ * and baked into the driver with --with-qbe: an absolute path rather than a
+ * PATH lookup, so `cproc` works whatever PATH the caller has.
  *
- * Idempotent (SS2), user-local (~/.local/share/cproc), no elevation. C89.
+ * Idempotent (§2), user-local (~/.local/share/cproc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
 
@@ -23,7 +23,7 @@ int osrm_cproc(void) {
          * where --depth fails outright ("dumb http transport does not
          * support shallow capabilities") and a full clone dies fetching
          * blobs. The git protocol is unauthenticated and unencrypted, so
-         * this trusts the network for the backend's source -- upstream
+         * this trusts the network for the backend's source: upstream
          * offers no other transport, and QBE has no release tarball. */
         "git clone --depth 1 git://c9x.me/qbe.git qbe\n"
         "make -C qbe PREFIX=\"$PREFIX\" install\n"

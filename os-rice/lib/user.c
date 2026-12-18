@@ -13,15 +13,15 @@
  *                            on stdin), to stdout
  *   same-content <a> <b>     exit 0 when the two files are byte-identical
  *
- * The subcommands compose and decide, and never write: a write performed
- * here would land as whoever is running -- usually root -- in a directory that
- * must stay owned by the user being riced. The login-shell setters below write
- * through module.h's root helpers.
+ * The subcommands compose and decide, and never write: a write here would
+ * land as whoever is running, usually root, in a directory that must stay
+ * owned by the user being riced. The login-shell setters write through
+ * module.h's root helpers.
  *
  * What the user model and the file primitives must do is stated in
  * test/unit_c/user_test.c.
  *
- * C89 + POSIX.
+ * C89 + POSIX, and C89 + Win32.
  */
 /* _XOPEN_SOURCE, not just _POSIX_C_SOURCE: realpath() is XSI on glibc. */
 #define _XOPEN_SOURCE 700
@@ -44,22 +44,34 @@
 #include <pwd.h>
 #include <unistd.h>
 
-/* The two system files this touches, overridable so a test can sandbox them,
- * as lib/detect.c does for /proc/meminfo. Setting OSR_PASSWD_FILE also turns
- * NSS off: a sandbox that says "this box has one user called tester" must not
- * be answered from the real machine's directory service. */
+/* passwd_path -- /etc/passwd, or $OSR_PASSWD_FILE so a test can sandbox it
+ * (as lib/detect.c does for /proc/meminfo). */
 static const char *passwd_path(void) {
     return env_str("OSR_PASSWD_FILE", "/etc/passwd");
 }
+
+/* shells_path -- /etc/shells, or $OSR_SHELLS_FILE for a test. */
 static const char *shells_path(void) {
     return env_str("OSR_SHELLS_FILE", "/etc/shells");
 }
+
+/* nss_allowed -- may getpwnam answer? Not under $OSR_PASSWD_FILE: a sandbox
+ * that says "this box has one user called tester" must not be answered from
+ * the real machine's directory service. */
 static int nss_allowed(void) {
     return env_str("OSR_PASSWD_FILE", NULL) == NULL;
 }
 
-/* passwd_line -- what `getent passwd <user>` prints, or the matching line of
- * /etc/passwd when there is no NSS entry. getpwnam IS the NSS lookup getent
+/* is_user_line -- is line user's passwd entry (starts with "<user>:")? */
+static int is_user_line(const Line *line, const char *user) {
+    size_t ulen = strlen(user);
+    return line->len > ulen && strncmp(line->start, user, ulen) == 0
+           && line->start[ulen] == ':';
+}
+
+/* passwd_line -- what `getent passwd <user>` prints, newline included,
+ * appended to out; else the matching line of /etc/passwd (busybox, Alpine).
+ * Returns 0 when neither has the user. getpwnam is the NSS lookup getent
  * performs, so the two agree on LDAP/SSSD accounts the file does not have. */
 static int passwd_line(Str *out, const char *user) {
     struct passwd *pw = nss_allowed() ? getpwnam(user) : NULL;
@@ -67,7 +79,6 @@ static int passwd_line(Str *out, const char *user) {
     size_t len;
     size_t pos = 0;
     Line line;
-    size_t ulen;
 
     if (pw != NULL) {
         str_addzz(out, pw->pw_name, ":",
@@ -84,13 +95,10 @@ static int passwd_line(Str *out, const char *user) {
         return 1;
     }
 
-    /* busybox/Alpine fallback: the file itself */
     buf = slurp(passwd_path(), &len);
     if (buf == NULL) return 0;
-    ulen = strlen(user);
     while (next_line(buf, len, &pos, &line)) {
-        if (line.len > ulen && strncmp(line.start, user, ulen) == 0
-            && line.start[ulen] == ':') {
+        if (is_user_line(&line, user)) {
             str_add(out, line.start, line.len);
             str_addc(out, '\n');
             free(buf);
@@ -101,7 +109,7 @@ static int passwd_line(Str *out, const char *user) {
     return 0;
 }
 
-/* passwd_field -- one colon-separated field of a passwd line, 1-based.
+/* passwd_field -- field (1-based) of user's passwd line, appended to out.
  * Returns 0 when there is no passwd line, so `osr user shell` prints nothing
  * rather than an empty line. */
 static int passwd_field(Str *out, const char *user, int field) {
@@ -132,11 +140,9 @@ static int passwd_field(Str *out, const char *user, int field) {
     return 1;
 }
 
-/* canon -- `readlink -f <path>`, or the path unchanged when that fails.
- *
- * readlink -f resolves a path whose LAST component does not exist yet, and
- * fails outright when an earlier one is missing; realpath(3) refuses both, so
- * the missing-leaf case is retried against the parent directory. */
+/* canon -- `readlink -f <path>` appended to out, or the path unchanged when
+ * that fails. readlink -f resolves a path whose last component does not exist
+ * yet and realpath(3) does not, so that case is retried on the parent. */
 static void canon(Str *out, const char *path) {
     char buf[PATH_MAX];
     const char *slash;
@@ -191,8 +197,9 @@ static int cmd_shell_is(const char *user, const char *shell) {
     return same ? 0 : 1;
 }
 
-/* resolve_user -- who is being riced, and where they live. Order (§8):
- * --user > $SUDO_USER (when invoked via sudo) > $USER > whoever we are. */
+/* resolve_user -- who is being riced and their home, appended to user and
+ * home. Order (§8): --user > $SUDO_USER (unless root) > $USER > whoever we
+ * are; the home is passwd field 6, else /root or /home/<user>. */
 static void resolve_user(Str *user, Str *home, const char *explicit_user) {
     const char *sudo_user;
 
@@ -209,7 +216,6 @@ static void resolve_user(Str *user, Str *home, const char *explicit_user) {
                  (pw != NULL && pw->pw_name != NULL) ? pw->pw_name : "root");
     }
 
-    /* The real home (field 6); handles /root and non-standard homes. */
     passwd_field(home, str_text(user), 6);
     if (home->len == 0) {
         if (strcmp(str_text(user), "root") == 0) {
@@ -220,17 +226,8 @@ static void resolve_user(Str *user, Str *home, const char *explicit_user) {
     }
 }
 
-/* osr_resolve_user -- the same, into this process's environment, for the
- * runner and every child it forks. */
-void osr_resolve_user(const char *explicit_user) {
-    Str user, home;
-    str_initv(&user, &home, (Str *)NULL);
-    resolve_user(&user, &home, explicit_user);
-    setenv("OSR_USER", str_text(&user), 1);
-    setenv("OSR_HOME", str_text(&home), 1);
-    str_freev(&user, &home, (Str *)NULL);
-}
-
+/* cmd_resolve -- `user resolve`: OSR_USER and OSR_HOME as shell
+ * assignments. */
 static int cmd_resolve(const char *explicit_user) {
     Str user, home, out;
 
@@ -245,8 +242,8 @@ static int cmd_resolve(const char *explicit_user) {
 }
 
 /* cmd_shell_registered -- 0 when /etc/shells lists this shell as a whole
- * line. An unlisted one makes chsh refuse for non-root and makes some login
- * managers treat the account as broken. */
+ * line (or shell is empty), else 1. An unlisted one makes chsh refuse for
+ * non-root and some login managers treat the account as broken. */
 static int cmd_shell_registered(const char *shell) {
     char *buf;
     size_t len;
@@ -255,7 +252,7 @@ static int cmd_shell_registered(const char *shell) {
     size_t slen = strlen(shell);
     int found = 0;
 
-    if (*shell == '\0') return 0; /* nothing to register */
+    if (*shell == '\0') return 0;
     buf = slurp(shells_path(), &len);
     if (buf == NULL) return 1;
     while (!found && next_line(buf, len, &pos, &line)) {
@@ -266,25 +263,22 @@ static int cmd_shell_registered(const char *shell) {
     return found ? 0 : 1;
 }
 
-/* compose_passwd_shell -- the /etc/passwd this account's login shell change
- * would produce: field 7 rewritten for one user, every other byte untouched.
- * 0 when the user does not live in the file at all (NSS/LDAP). */
+/* compose_passwd_shell -- the passwd file at path with user's field 7 set to
+ * shell, appended to out; every other line as it is. 0 when the user does
+ * not live in the file at all (NSS/LDAP). */
 static int compose_passwd_shell(Str *out, const char *path, const char *user,
                                 const char *shell) {
     char *buf;
     size_t len;
     size_t pos = 0;
     Line line;
-    size_t ulen = strlen(user);
     int found = 0;
 
     buf = slurp(path, &len);
     if (buf == NULL) return 0;
 
     while (next_line(buf, len, &pos, &line)) {
-        if (line.len > ulen && strncmp(line.start, user, ulen) == 0
-            && line.start[ulen] == ':') {
-            /* rewrite the 7th field, keep the first six as they are */
+        if (is_user_line(&line, user)) {
             size_t i;
             int colons = 0;
             size_t cut = line.len;
@@ -310,8 +304,8 @@ static int compose_passwd_shell(Str *out, const char *path, const char *user,
     return found;
 }
 
-/* cmd_passwd_shell -- the same, to stdout. Exit 1 -- and no output -- when the
- * user does not live in /etc/passwd at all. */
+/* cmd_passwd_shell -- compose_passwd_shell to stdout; exit 1 and no output
+ * when the user does not live in the file. */
 static int cmd_passwd_shell(const char *path, const char *user,
                             const char *shell) {
     Str out;
@@ -323,27 +317,19 @@ static int cmd_passwd_shell(const char *path, const char *user,
     return found ? 0 : 1;
 }
 
-/* --- the login shell, changed for real ------------------------------------
- *
- * `chsh` is not universal -- busybox has no applet and a minimal Fedora keeps
- * it in util-linux-user -- so each mechanism is tried and the RESULT verified
- * rather than an exit code trusted: chsh -> usermod -> a direct /etc/passwd
- * rewrite.
- */
+/* --- the login shell, changed for real ------------------------------------ */
 
-/* termux_shell_link -- $HOME/.termux/shell, which IS the login shell on
- * Android. There is no writable /etc/passwd there, no usermod, and the account
- * has no passwd entry at all, so field 7 can neither be read nor set: the
- * Termux app instead execs this one path at startup when it is executable and
- * falls back to bash otherwise (that is all its `chsh` writes). Returns 0 off
- * Termux, which leaves every caller on the passwd route. */
+/* termux_shell_link -- $HOME/.termux/shell into out, which is the login shell
+ * on Android: there is no passwd entry to read or set, and the Termux app
+ * execs this path at startup when it is executable (all its `chsh` writes).
+ * Returns 0 off Termux, which leaves every caller on the passwd route. */
 static int termux_shell_link(Str *out) {
     if (!osr_on_termux()) return 0;
     str_setz(out, osr_mod_home(), "/.termux/shell", (const char *)NULL);
     return 1;
 }
 
-/* termux_set_shell -- point that link at <shell>. Replaced, not appended to:
+/* termux_set_shell -- point that link at shell; 1 on success. Replaced:
  * symlink() refuses an existing path, and a stale link is exactly what a
  * rerun after a zsh move has to fix. */
 static int termux_set_shell(const char *shell) {
@@ -360,8 +346,6 @@ static int termux_set_shell(const char *shell) {
     return ok;
 }
 
-/* osr_user_shell_is -- cmd_shell_is as a predicate: 1 when the account already
- * logs in with this shell, canonical paths compared. */
 int osr_user_shell_is(const char *user, const char *shell) {
     Str link, a, b;
     int same;
@@ -381,9 +365,7 @@ int osr_user_shell_is(const char *user, const char *shell) {
     return same;
 }
 
-/* osr_register_shell -- make sure /etc/shells lists it (idempotent, §2). Not
- * every distro's zsh package registers itself, and an unlisted shell makes
- * chsh refuse for non-root. */
+/* Not every distro's zsh package registers itself in /etc/shells. */
 int osr_register_shell(const char *shell) {
     Str line;
     int ok;
@@ -397,12 +379,11 @@ int osr_register_shell(const char *shell) {
     return ok;
 }
 
-/* osr_passwd_set_shell -- the last resort: rewrite field 7 in /etc/passwd.
- * Written through `cp -f` onto the existing file, never a rename, so the inode
- * keeps its mode, owner and SELinux context. */
-static int osr_passwd_set_shell(const char *user, const char *shell) {
-    char tmpl[] = "/tmp/osr-passwd.XXXXXX";
-    Str body;
+/* passwd_set_shell -- the last resort: rewrite user's field 7 in
+ * /etc/passwd; 1 on success. Copied as root onto the existing file, never
+ * renamed, so the inode keeps its mode, owner and SELinux context. */
+static int passwd_set_shell(const char *user, const char *shell) {
+    Str body, tmpl;
     int fd, ok = 0;
 
     str_init(&body);
@@ -411,25 +392,27 @@ static int osr_passwd_set_shell(const char *user, const char *shell) {
         str_free(&body);
         return 0;
     }
-    fd = mkstemp(tmpl);
+    str_init(&tmpl);
+    str_addzz(&tmpl, osr_tmpdir(), "/osr-passwd.XXXXXX", (const char *)NULL);
+    fd = mkstemp(tmpl.p);
     if (fd < 0) {
-        str_free(&body);
+        str_freev(&body, &tmpl, (Str *)NULL);
         return 0;
     }
     if ((size_t)write(fd, str_text(&body), body.len) == body.len) {
         close(fd);
-        ok = osr_cp(tmpl, passwd_path(), 1);
+        ok = osr_cp(tmpl.p, passwd_path(), 1);
     } else {
         close(fd);
     }
-    (void)unlink(tmpl);
-    str_free(&body);
+    (void)unlink(tmpl.p);
+    str_freev(&body, &tmpl, (Str *)NULL);
     return ok;
 }
 
-/* osr_set_login_shell -- set it whatever the box provides, and report whether
- * it actually took. Returns 0 when the shell still is not <shell> afterwards,
- * which is the caller's cue to warn rather than claim success. */
+/* Each mechanism is tried and the result verified, never an exit code
+ * trusted: chsh is not universal (busybox has no applet, a minimal Fedora
+ * keeps it in util-linux-user). */
 int osr_set_login_shell(const char *user, const char *shell) {
     char *argv[5];
 
@@ -459,14 +442,13 @@ int osr_set_login_shell(const char *user, const char *shell) {
         argv[4] = NULL;
         (void)osr_run_root(argv);
     }
-    if (!osr_user_shell_is(user, shell))
-        (void)osr_passwd_set_shell(user, shell);
+    if (!osr_user_shell_is(user, shell)) (void)passwd_set_shell(user, shell);
 
     return osr_user_shell_is(user, shell);
 }
 
 /* cmd_needs_line -- exit 0 means "append it": the file is missing or does not
- * contain the line. The match is a SUBSTRING, not a whole line, which is what
+ * contain the line. The match is a substring, not a whole line, which is what
  * makes re-running a module that appends a longer line idempotent. */
 static int cmd_needs_line(const char *path, const char *needle) {
     char *buf;
@@ -474,9 +456,9 @@ static int cmd_needs_line(const char *path, const char *needle) {
     int found = 0;
 
     buf = slurp(path, &len);
-    if (buf == NULL) return 0; /* no file -> yes, append */
+    if (buf == NULL) return 0;
     if (*needle == '\0') {
-        found = 1; /* the empty string is in every file */
+        found = 1;
     } else {
         size_t nlen = strlen(needle);
         size_t i;
@@ -485,12 +467,12 @@ static int cmd_needs_line(const char *path, const char *needle) {
         }
     }
     free(buf);
-    return found ? 1 : 0;
+    return found;
 }
 
-/* cmd_compose_block -- own a marked region, rewriting only between the
- * markers (§5) and keeping every byte outside them. The body arrives on stdin;
- * the composition itself is lib/config.c's osr_compose_block. */
+/* cmd_compose_block -- `user compose-block`: path with its marked region
+ * <name> rewritten to the body on stdin (§5), every byte outside it kept, to
+ * stdout. The composition is lib/config.c's osr_compose_block. */
 static int cmd_compose_block(const char *path, const char *name) {
     Str body;
     Str out;
@@ -506,7 +488,8 @@ static int cmd_compose_block(const char *path, const char *name) {
     return 0;
 }
 
-/* cmd_same_content -- `cmp -s <a> <b>`. */
+/* cmd_same_content -- `cmp -s <a> <b>`: 0 when both files exist and are
+ * byte-identical, else 1. */
 static int cmd_same_content(const char *a, const char *b) {
     char *ba;
     char *bb;
@@ -527,6 +510,7 @@ static int cmd_same_content(const char *a, const char *b) {
     return same ? 0 : 1;
 }
 
+/* usage -- the `osr user` help, to stderr. Returns 2. */
 static int usage(void) {
     fputs("usage: osr user <subcommand> [args]\n\n", stderr);
     fputs("  passwd <user>              the account's passwd line\n", stderr);
@@ -557,6 +541,7 @@ static int usage(void) {
 }
 
 int osr_user_main(int argc, char **argv) {
+    /* Over 40 lines: one branch per subcommand. */
     if (argc < 2) return usage();
 
     if (strcmp(argv[1], "passwd") == 0 && argc == 3) {
@@ -586,7 +571,7 @@ int osr_user_main(int argc, char **argv) {
         return 0;
     }
     /* Through the predicate, not cmd_shell_is, so the CLI and the C callers
-     * answer from the same place -- on Termux that is ~/.termux/shell. */
+     * answer from the same place: on Termux that is ~/.termux/shell. */
     if (strcmp(argv[1], "shell-is") == 0 && argc == 4)
         return osr_user_shell_is(argv[2], argv[3]) ? 0 : 1;
     if (strcmp(argv[1], "resolve") == 0 && argc <= 3) {
@@ -597,8 +582,7 @@ int osr_user_main(int argc, char **argv) {
     if (strcmp(argv[1], "passwd-shell") == 0 && argc == 4) {
         return cmd_passwd_shell(passwd_path(), argv[2], argv[3]);
     }
-    /* passwd-shell-file -- the same rewrite against a named file, so a test
-     * can prove it without touching the real /etc/passwd. */
+    /* So a test can prove the rewrite without the real /etc/passwd. */
     if (strcmp(argv[1], "passwd-shell-file") == 0 && argc == 5) {
         return cmd_passwd_shell(argv[2], argv[3], argv[4]);
     }
@@ -615,26 +599,15 @@ int osr_user_main(int argc, char **argv) {
 
 /* --- the Windows body ------------------------------------------------------
  *
- * The target-user model (DESIGN section 8) exists because on POSIX the
- * installer can be running as somebody other than the account being riced:
- * `sudo ./osr install` runs as root, and every config it writes still has to
- * land in the user's home and be owned by the user. That is what OSR_USER and
- * OSR_HOME carry, and what osr_run_user acts on.
- *
- * Windows has the same problem and a differently shaped answer. There is no
- * per-command identity to drop to: an elevated run is a separate PROCESS,
- * launched under the `runas` verb, and it is told which profile to write into
- * through --user-home (lib/elevate.h) -- the Windows $SUDO_USER. So the model
- * is the same two variables resolved in the same order, and the escalation
- * that reads them lives in the elevation rather than in every command.
- *
- * The login-shell half has no counterpart at all: there is no /etc/shells and
- * no chsh, and which shell an account gets is not a property of the account
- * here. Those three entry points say no rather than pretending.
- * ------------------------------------------------------------------------- */
+ * The same target-user model (§8) with a differently shaped escalation: an
+ * elevated run is a separate process, launched under the `runas` verb and
+ * told which profile to write into through --user-home (lib/elevate.h), the
+ * Windows $SUDO_USER. The login-shell half has no counterpart: a shell is not
+ * an account property here, so those three entry points say no.
+ */
 
-/* resolve_user -- which account is being riced and where it lives. Order:
- * --user, then whoever we are; the home comes from osr_home, which already
+/* resolve_user -- who is being riced and their home, appended to user and
+ * home. Order: --user, then whoever we are; the home is osr_home's, which
  * prefers what an elevation handed us over the profile answering the prompt. */
 static void resolve_user(Str *user, Str *home, const char *explicit_user) {
     const char *want = (explicit_user != NULL && *explicit_user != '\0')
@@ -643,15 +616,6 @@ static void resolve_user(Str *user, Str *home, const char *explicit_user) {
 
     str_addz(user, want);
     str_addz(home, osr_home());
-}
-
-void osr_resolve_user(const char *explicit_user) {
-    Str user, home;
-    str_initv(&user, &home, (Str *)NULL);
-    resolve_user(&user, &home, explicit_user);
-    osr_setenv("OSR_USER", str_text(&user));
-    osr_setenv("OSR_HOME", str_text(&home));
-    str_freev(&user, &home, (Str *)NULL);
 }
 
 int osr_user_shell_is(const char *user, const char *shell) {
@@ -667,10 +631,9 @@ int osr_register_shell(const char *shell) {
 
 int osr_set_login_shell(const char *user, const char *shell) {
     (void)user;
-    osr_warnf(
-        "a login shell is not an account property here -- '%s' is started "
-        "by whatever launches it",
-        shell);
+    osr_warnf("a login shell is not an account property here: '%s' is started "
+              "by whatever launches it",
+              shell);
     return 0;
 }
 
@@ -691,3 +654,12 @@ int osr_user_main(int argc, char **argv) {
 }
 
 #endif /* _WIN32 */
+
+void osr_resolve_user(const char *explicit_user) {
+    Str user, home;
+    str_initv(&user, &home, (Str *)NULL);
+    resolve_user(&user, &home, explicit_user);
+    osr_setenv("OSR_USER", str_text(&user));
+    osr_setenv("OSR_HOME", str_text(&home));
+    str_freev(&user, &home, (Str *)NULL);
+}

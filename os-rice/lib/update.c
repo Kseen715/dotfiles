@@ -1,31 +1,20 @@
 /* lib/update.c -- `osr update`: replace this binary with a newer one.
  *
- * Two routes, because there are two ways an `osr` comes to exist and updating
- * one is not updating the other:
+ * Two routes, because an `osr` comes to exist in two ways:
  *
- *   osr update          the release route. Resolve the latest tag, download
- *                       the artifact built for this OS/arch/libc, and put it
- *                       where the running binary is. This is the route for a
- *                       box that installed os-rice by downloading one file.
- *   osr update --src     the source route. Fetch the sources and rebuild this
- *                       binary out of them with nob, which is the build system
- *                       (nob.c). For a checkout -- the case where a downloaded
- *                       binary would be wrong, see below -- and for anyone who
- *                       would rather compile than trust an artifact.
+ *   osr update        the release route: the latest release's artifact for
+ *                     this OS/arch/libc, put where the running binary is.
+ *   osr update --src  the source route: fetch the sources and rebuild with
+ *                     nob (nob.c), for a checkout or for anyone who would
+ *                     rather compile than trust an artifact.
  *
- * A CHECKOUT CANNOT TAKE THE RELEASE ROUTE, and the refusal is the feature.
- * The `osr` launcher runs nob on every single invocation, on purpose: a `git
- * pull` that never reached the binary would leave the checkout saying one
- * thing and the box doing another. So a release binary dropped into a
- * checkout's build/ survives exactly until the next command, and "osr update"
- * would look like it worked and change nothing. It errors instead, naming
- * --src.
+ * A checkout refuses the release route: the `osr` launcher rebuilds from the
+ * checkout on every invocation, so a downloaded binary would be replaced by
+ * the next command and the update would look like it worked.
  *
- * THE ARTIFACT IS PICKED, NOT PROBED FOR. .github/workflows/release.yml names
- * every asset osr-<tag>-<os>-<arch>[-<libc>], so the name is derivable from
- * facts this binary already has -- no release JSON to parse, no asset list to
- * walk, and a 404 is a clear "there is no build for this box" rather than a
- * silently wrong download.
+ * The artifact name is derived, not looked up: .github/workflows/release.yml
+ * names every asset osr-<tag>-<os>-<arch>[-<libc>], so a 404 says plainly
+ * that there is no build for this box.
  *
  * C89 + POSIX.
  */
@@ -44,13 +33,9 @@
 
 #include <unistd.h>
 
-/* self_path -- the file this process was loaded from.
- *
- * /proc/self/exe first because it is the only answer that survives a PATH
- * lookup, a relative argv[0] and a shim exec'ing through: the launcher does
- * exactly that, and $OSR_BIN is the value it hands down, which is why that is
- * the fallback rather than argv[0]. A binary run some third way has neither
- * and gets told so, rather than overwriting a guess.
+/* self_path -- append the file this process was loaded from; 0 when unknown.
+ * /proc/self/exe survives a PATH lookup and the launcher's exec; $OSR_BIN,
+ * which the launcher hands down, is the fallback, never a guess from argv[0].
  */
 static int self_path(Str *out) {
     char buf[OSR_PATH_MAX];
@@ -68,10 +53,9 @@ static int self_path(Str *out) {
     return 0;
 }
 
-/* tree_root -- the checkout this binary was built from, or "" when it stands
- * alone. nob.c rather than lib/: lib/ is present in the tree a released binary
- * CLONES for its data files, and that tree is not a thing to rebuild from
- * unless it also carries the build system. */
+/* tree_root -- append the checkout this binary was built from, nothing when
+ * it stands alone. Probed by nob.c, not lib/: a released binary clones a tree
+ * with lib/ for its data files, which is not a tree to rebuild from. */
 static void tree_root(Str *out) {
     Str probe;
     str_init(&probe);
@@ -81,9 +65,8 @@ static void tree_root(Str *out) {
     str_free(&probe);
 }
 
-/* asset_arch -- uname's spelling of the machine, in the release's spelling.
- * "" for an architecture nothing is built for, which is a clearer error than a
- * 404 on a plausible-looking name. */
+/* asset_arch -- $OSR_ARCH in the release's spelling; "" for an architecture
+ * nothing is built for, a clearer error than a 404. */
 static const char *asset_arch(void) {
     const char *a = env_str("OSR_ARCH", "");
     if (strcmp(a, "x86_64") == 0 || strcmp(a, "amd64") == 0) return "x86_64";
@@ -93,17 +76,10 @@ static const char *asset_arch(void) {
     return "";
 }
 
-/* asset_libc -- glibc or musl, by looking for musl's loader.
- *
- * The loader and not `ldd --version`: a musl box's ldd is the loader itself
- * and its version goes to stderr with a nonzero exit, which is exactly the
- * shape a probe misreads. The file either exists or it does not.
- *
- * Getting this wrong is not cosmetic. The glibc artifact is dynamically linked
- * and will not start on musl at all; the musl one is static, so it would start
- * on glibc and then resolve users out of /etc/passwd only -- an LDAP or SSSD
- * account, which §8 resolves OSR_USER through, would stop existing.
- */
+/* asset_libc -- "-musl" when musl's loader is here, else "-glibc". The loader,
+ * not `ldd --version`, whose musl form exits nonzero. Wrong either way is
+ * fatal: the glibc build will not start on musl, and the static musl build
+ * on glibc sees only /etc/passwd, losing the LDAP/SSSD accounts §8 needs. */
 static const char *asset_libc(void) {
     static const struct {
         const char *arch;
@@ -120,7 +96,8 @@ static const char *asset_libc(void) {
     return "-glibc";
 }
 
-/* asset_name -- osr-<tag>-<slug>, the filename release.yml uploads. */
+/* asset_name -- append osr-<tag>-linux-<arch>-<libc>, the file release.yml
+ * uploads; 0, with a warning, for an architecture nothing is built for. */
 static int asset_name(Str *out, const char *tag) {
     const char *a = asset_arch();
     if (*a == '\0') {
@@ -132,12 +109,10 @@ static int asset_name(Str *out, const char *tag) {
     return 1;
 }
 
-/* put_binary -- move `from` onto `to`, escalating only when the destination
- * needs it. Both halves matter: /usr/local/bin/osr is root's and must stay
- * root's, and a binary under $HOME must NOT come out owned by root because an
- * update happened to be run under sudo. `install` rather than cp + chmod
- * because it sets the mode in the same call and replaces a RUNNING executable
- * by unlinking it first -- a cp into a live binary is ETXTBSY. */
+/* put_binary -- install `from` as `to`, mode 0755, as root only when to's
+ * directory is not writable, so a binary under $HOME never ends up root's.
+ * `install`, not cp: it unlinks first, and a cp into a running binary fails
+ * with ETXTBSY. 1 on success. */
 static int put_binary(const char *from, const char *to) {
     char dir[OSR_PATH_MAX];
     char *argv[6];
@@ -156,6 +131,8 @@ static int put_binary(const char *from, const char *to) {
                        : osr_run_step_user("Installing the new osr", argv);
 }
 
+/* update_from_release -- the release route onto self; 1 on success. Refuses,
+ * with a warning naming --src, inside a checkout. */
 static int update_from_release(const char *self) {
     Str tree, tag, asset, url, tmp;
     int ok = 0;
@@ -176,12 +153,11 @@ static int update_from_release(const char *self) {
     str_addzz(&url, "https://github.com/Kseen715/dotfiles/releases/download/",
               str_text(&tag), "/", str_text(&asset), (const char *)NULL);
 
-    /* Downloaded beside nothing and installed in one move, rather than written
-     * over the live binary in place: a half-fetched osr that is still
-     * executable is the one failure mode worth spending a temp file on. */
+    /* To a temp file, then installed in one move: a half-fetched osr written
+     * over the live binary would still be executable. */
     str_addzz(&tmp, osr_tmpdir(), "/", str_text(&asset), (const char *)NULL);
     osr_infof("update: %s", str_text(&url));
-    if (osr_fetch_download(str_text(&url), str_text(&tmp), -1) != OSR_NET_OK) {
+    if (!osr_fetch_download(str_text(&url), str_text(&tmp), 0)) {
         osr_warnf("update: could not download %s", str_text(&url));
         goto out;
     }
@@ -194,14 +170,9 @@ out:
     return ok;
 }
 
-/* fetch_sources -- the tree to build from, ready to build.
- *
- * A CHECKOUT IS PULLED, NEVER RESET. osr_git_repo() throws a dirty tree away,
- * which is right for the clone os-rice made and owns and catastrophic for the
- * one somebody is working in -- so a checkout gets `git pull --ff-only`, which
- * refuses rather than destroys when there is local work, and the managed clone
- * gets the idempotent clone-or-update.
- */
+/* fetch_sources -- append the up-to-date tree to build from; 0 on failure.
+ * A checkout gets `git pull --ff-only`, which refuses rather than destroys
+ * local work; only the clone os-rice owns gets osr_git_repo, which resets. */
 static int fetch_sources(Str *root) {
     char dest[OSR_PATH_MAX];
     char *argv[6];
@@ -242,14 +213,31 @@ static int fetch_sources(Str *root) {
     return 1;
 }
 
-/* build_tree -- nob.c is the build system; this is its one-time bootstrap line
- * followed by the build, which is exactly what the launcher does on a fresh
- * checkout. chdir rather than `sh -c 'cd ... && ...'`: nob resolves its inputs
- * from the working directory, and a path pushed through a shell is a quoting
- * bug waiting for a checkout with a space in its name. */
+/* bootstrap_nob -- `cc -o build/nob nob.c` in root, the launcher's one-time
+ * bootstrap, unless build/nob is there. 1 on success. */
+static int bootstrap_nob(const char *root, char *nob, char *src) {
+    char *argv[5];
+    Str build;
+
+    if (file_exists(nob)) return 1;
+    str_init(&build);
+    str_addzz(&build, root, "/build", (const char *)NULL);
+    (void)osr_mkdir_p(str_text(&build));
+    str_free(&build);
+    argv[0] = (char *)env_str("CC", "cc");
+    argv[1] = (char *)"-o";
+    argv[2] = nob;
+    argv[3] = src;
+    argv[4] = NULL;
+    return osr_run_step_user("Bootstrapping nob", argv);
+}
+
+/* build_tree -- build root with nob, setting out_bin to the binary it makes;
+ * 1 on success. chdir, not `sh -c 'cd ...'`: nob reads its inputs from the
+ * working directory, and a path through a shell is a quoting bug. */
 static int build_tree(const char *root, Str *out_bin) {
     char cwd[OSR_PATH_MAX];
-    char *argv[5];
+    char *argv[3];
     Str nob, src;
     int ok = 0;
 
@@ -264,32 +252,20 @@ static int build_tree(const char *root, Str *out_bin) {
         goto out;
     }
 
-    if (!file_exists(str_text(&nob))) {
-        Str build;
-        str_init(&build);
-        str_addzz(&build, root, "/build", (const char *)NULL);
-        (void)osr_mkdir_p(str_text(&build));
-        str_free(&build);
-        argv[0] = (char *)env_str("CC", "cc");
-        argv[1] = (char *)"-o";
-        argv[2] = nob.p;
-        argv[3] = src.p;
-        argv[4] = NULL;
-        if (!osr_run_step_user("Bootstrapping nob", argv)) goto back;
+    if (bootstrap_nob(root, nob.p, src.p)) {
+        argv[0] = nob.p;
+        argv[1] = (char *)"static";
+        argv[2] = NULL;
+        ok = osr_run_step_user("Building osr", argv);
     }
 
-    argv[0] = nob.p;
-    argv[1] = (char *)"static";
-    argv[2] = NULL;
-    ok = osr_run_step_user("Building osr", argv);
-
-back:
     if (chdir(cwd) != 0) osr_warnf("could not return to %s", cwd);
 out:
     str_freev(&nob, &src, (Str *)NULL);
     return ok;
 }
 
+/* update_from_source -- the source route onto self; 1 on success. */
 static int update_from_source(const char *self) {
     Str root, built;
     int ok = 0;
@@ -298,10 +274,8 @@ static int update_from_source(const char *self) {
     if (!fetch_sources(&root)) goto out;
     if (!build_tree(str_text(&root), &built)) goto out;
 
-    /* Inside a checkout the build already wrote the file this process runs
-     * from; copying it onto itself would be a no-op at best and an ETXTBSY at
-     * worst. Standing alone, the freshly built binary has to be moved to where
-     * the old one is, which is the whole point of the route. */
+    /* In a checkout the build already wrote self, and copying it onto itself
+     * would be ETXTBSY at worst. */
     ok = 1;
     if (strcmp(str_text(&built), self) != 0)
         ok = put_binary(str_text(&built), self);
@@ -333,7 +307,7 @@ int osr_update_main(int argc, char **argv) {
         return 1;
     }
 
-    /* OSR_ARCH, which the asset name is built out of. */
+    /* OSR_ARCH, which the asset name is built from. */
     osr_detect_export("all");
     ok = src ? update_from_source(str_text(&self))
              : update_from_release(str_text(&self));

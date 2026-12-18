@@ -22,6 +22,38 @@
 #include <dirent.h>
 #include <string.h>
 
+/* install_scripts -- the .sh files of the dotfiles' polybar/scripts into
+ * <dir>/scripts, executable: a script that is not is a bar segment that
+ * silently stays empty. 0 when an install failed; no scripts dir is success. */
+static int install_scripts(const char *dir) {
+    Str src, sdir, from, to;
+    DIR *d;
+    struct dirent *e;
+    int ok = 1;
+
+    str_initv(&src, &sdir, &from, &to, (Str *)NULL);
+    str_addzz(&src, osr_mod_dotfiles(), "/polybar/scripts", (const char *)NULL);
+    if (!dir_exists(str_text(&src))) goto out;
+
+    str_addzz(&sdir, dir, "/scripts", (const char *)NULL);
+    ok = osr_mkdir_p(str_text(&sdir));
+    d = opendir(str_text(&src));
+    if (d == NULL) goto out;
+    while ((e = readdir(d)) != NULL) {
+        size_t n = strlen(e->d_name);
+        if (n < 4 || strcmp(e->d_name + n - 3, ".sh") != 0) continue;
+        str_setz(&from, str_text(&src), "/", e->d_name, (const char *)NULL);
+        str_setz(&to, str_text(&sdir), "/", e->d_name, (const char *)NULL);
+        if (!file_exists(str_text(&from))) continue;
+        ok = osr_install_layer(str_text(&from), str_text(&to)) && ok;
+        (void)osr_chmod("+x", to.p, 0);
+    }
+    closedir(d);
+out:
+    str_freev(&src, &sdir, &from, &to, (Str *)NULL);
+    return ok;
+}
+
 int osrm_polybar(void) {
     static const char *const pkgs[] = { "polybar",    "pamixer",    "playerctl",
                                         "lm_sensors", "gsimplecal", NULL };
@@ -38,50 +70,17 @@ int osrm_polybar(void) {
     ok = osr_mkdir_p(str_text(&dir)) && ok;
 
     for (i = 0; files[i] != NULL; i++) {
-        str_reset(&src);
-        str_reset(&dst);
-        str_addzz(&src, osr_mod_dotfiles(), "/polybar/", files[i],
-                  (const char *)NULL);
-        str_addzz(&dst, str_text(&dir), "/", files[i], (const char *)NULL);
+        str_setz(&src, osr_mod_dotfiles(), "/polybar/", files[i],
+                 (const char *)NULL);
+        str_setz(&dst, str_text(&dir), "/", files[i], (const char *)NULL);
         if (file_exists(str_text(&src)))
             ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
     }
     str_setz(&dst, str_text(&dir), "/launch.sh", (const char *)NULL);
-    if (file_exists(str_text(&dst))) { (void)osr_chmod("+x", dst.p, 0); }
+    if (file_exists(str_text(&dst))) (void)osr_chmod("+x", dst.p, 0);
 
-    /* The bar's own modules are scripts, and a script that is not executable is
-     * a bar segment that silently stays empty. */
-    str_setz(&src, osr_mod_dotfiles(), "/polybar/scripts", (const char *)NULL);
-    if (dir_exists(str_text(&src))) {
-        DIR *d;
-        struct dirent *e;
-        Str sdir;
+    ok = install_scripts(str_text(&dir)) && ok;
 
-        str_init(&sdir);
-        str_addzz(&sdir, str_text(&dir), "/scripts", (const char *)NULL);
-        ok = osr_mkdir_p(str_text(&sdir)) && ok;
-        d = opendir(str_text(&src));
-        if (d) {
-            while ((e = readdir(d)) != NULL) {
-                size_t n = strlen(e->d_name);
-                Str from, to;
-                if (n < 4 || strcmp(e->d_name + n - 3, ".sh") != 0) continue;
-                str_initv(&from, &to, (Str *)NULL);
-                str_addzz(&from, str_text(&src), "/", e->d_name,
-                          (const char *)NULL);
-                str_addzz(&to, str_text(&sdir), "/", e->d_name,
-                          (const char *)NULL);
-                if (file_exists(str_text(&from))) {
-                    ok =
-                        osr_install_layer(str_text(&from), str_text(&to)) && ok;
-                    (void)osr_chmod("+x", to.p, 0);
-                }
-                str_freev(&from, &to, (Str *)NULL);
-            }
-            closedir(d);
-        }
-        str_free(&sdir);
-    }
     str_setz(&dst, str_text(&dir), "/colors.ini", (const char *)NULL);
     (void)osr_install_theme_layer("polybar", "colors.ini", str_text(&dst));
 

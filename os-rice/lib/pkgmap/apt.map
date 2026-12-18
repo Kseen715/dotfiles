@@ -18,17 +18,21 @@ multilib = gcc-multilib libc6-dev-i386
 # qemu-arm when that step was not taken, so the row does not list it.
 arm-cross = gcc-arm-linux-gnueabihf qemu-user
 
-# Native-first (§1a G6): prefer the distro package so it updates via apt; fall
-# back to a downloaded binary / install script only on releases that lack it.
-# Availability was checked per release; a row exists ONLY where native is absent.
+# Native first: prefer the distro package so it updates via apt; then a
+# vendor apt repo; a downloaded binary or install script only on releases that
+# have neither. Availability was checked per release; a facet row (§1a) exists
+# only where native is absent.
 #
 #             lsd      starship   fastfetch
 #   bullseye  none     none       none        (Debian 11)
 #   bookworm  native   none       none        (Debian 12)
 #   trixie    native   native     native      (Debian 13)
-#   jammy     none     none       none        (Ubuntu 22.04)
-#   noble     native   none       none        (Ubuntu 24.04)
+#   jammy     none     none       PPA         (Ubuntu 22.04)
+#   noble     native   none       PPA         (Ubuntu 24.04)
 #   resolute  native   native     native      (Ubuntu 26.04)
+#
+# The fastfetch PPA is its maintainer's (ppa:zhangsongcui3371/fastfetch, named
+# in the upstream README); Debian gets the upstream .deb or tarball instead.
 
 # bullseye (Debian 11) has dpkg 1.20, which can't read modern zstd-compressed
 # .debs -> use the release tarball binary (-> /usr/local/bin) there instead.
@@ -37,8 +41,8 @@ lsd@jammy    = source:provide_lsd_deb
 
 fastfetch@bullseye = source:provide_fastfetch_tarball
 fastfetch@bookworm = source:provide_fastfetch_deb
-fastfetch@jammy    = source:provide_fastfetch_deb
-fastfetch@noble    = source:provide_fastfetch_deb
+fastfetch@jammy    = source:provide_fastfetch_ppa
+fastfetch@noble    = source:provide_fastfetch_ppa
 
 starship@bullseye = script:https://starship.rs/install.sh --yes
 starship@bookworm = script:https://starship.rs/install.sh --yes
@@ -46,15 +50,14 @@ starship@jammy    = script:https://starship.rs/install.sh --yes
 starship@noble    = script:https://starship.rs/install.sh --yes
 
 # chafa: yazi needs >= 1.16.0 (it passes --probe, added in that release) or the
-# image preview renders nothing at all - see CHAFA_MIN in lib/build.c. Same
-# native-first table as above, and here EVERY apt release except resolute is too
-# old, so the rows are the rule rather than the exception:
+# image preview renders nothing (CHAFA_MIN in lib/build.c). Every apt release
+# except resolute is too old:
 #
 #   bullseye 1.6.0   bookworm 1.12.4   trixie   1.14.5
 #   jammy    1.8.0   noble    1.14.0   resolute 1.18.1  <- the only native row
 #
 # Upstream publishes a source tarball only (no prebuilt binary for any distro),
-# so provide_chafa compiles it - the one build here that isn't a download.
+# so provide_chafa compiles it.
 chafa@bullseye = source:provide_chafa
 chafa@bookworm = source:provide_chafa
 chafa@trixie   = source:provide_chafa
@@ -64,21 +67,22 @@ chafa@noble    = source:provide_chafa
 # loaders worth having (PNG and GIF decode is built into chafa itself).
 chafa-build-deps = libglib2.0-dev libfreetype-dev libjpeg-dev libwebp-dev libtiff-dev pkg-config
 
-# Überzug++ is what yazi actually drives on a graphical session (X11 always,
-# Wayland under sway/Hyprland/niri/Wayfire), and no Debian/Ubuntu release
-# packages it - so the source build is the ONLY route here. chafa headers come
-# from provide_chafa's /usr/local install, which runs before this in the module.
+# Ueberzug++ is what yazi drives on a graphical session (X11 always, Wayland
+# under sway/Hyprland/niri/Wayfire), and no Debian/Ubuntu release packages it,
+# so the source build is the only route. chafa headers come from
+# provide_chafa's /usr/local install, which runs before this in the module.
 ueberzugpp = source:provide_ueberzugpp
 ueberzugpp-build-deps = libvips-dev libsixel-dev libssl-dev libtbb-dev libxcb1-dev libxcb-image0-dev libxcb-res0-dev libwayland-dev wayland-protocols extra-cmake-modules nlohmann-json3-dev libcli11-dev libfmt-dev libspdlog-dev librange-v3-dev pkg-config
 
-# fzf: the zsh ↑ history picker passes --gutter, added in fzf 0.66.0, and an
-# older fzf exits with `unknown option` instead of opening - see FZF_MIN in
-# lib/build.c. Packaged versions per release (repology):
+# fzf: the zsh Up-arrow history picker passes --gutter, added in fzf 0.66.0,
+# and an older fzf exits with `unknown option` instead of opening (FZF_MIN in
+# lib/build.c). Packaged versions per release (repology):
 #
 #   bullseye 0.24.3   bookworm 0.38.0   trixie   0.60.3
 #   jammy    0.29.0   noble    0.44.1   resolute 0.67.0  <- the only native row
 #
-# Upstream ships a static Go binary per arch, so this is a download, not a build.
+# Upstream ships a static Go binary per arch, so this is a download, not a
+# build.
 fzf@bullseye = source:provide_fzf
 fzf@bookworm = source:provide_fzf
 fzf@trixie   = source:provide_fzf
@@ -90,40 +94,45 @@ go = golang
 docker = docker.io
 serie = cargo:serie          # not packaged on Debian/Ubuntu
 
-# gh + btop are native on every release EXCEPT Debian 11 (bullseye) -> upstream
-# release tarball there (bullseye's old dpkg can't take modern .debs anyway).
-gh@bullseye   = source:provide_gh_tarball
+# gh + btop are native on every release EXCEPT Debian 11 (bullseye). gh comes
+# from GitHub's own apt repo there; btop has none, so the release tarball.
+gh@bullseye   = source:provide_gh_apt
 btop@bullseye = source:provide_btop_tarball
 
-# zig is native only on Ubuntu resolute; Debian + older Ubuntu build from
-# the official ziglang.org tarball. ghostty likewise: native on resolute, else
-# built from source (heavy). Build-dep name splits for the ghostty source path.
+# zig is native on Ubuntu resolute and later; Debian and older Ubuntu take
+# the official ziglang.org tarball.
 zig = source:provide_zig
 zig@resolute = zig
-# ghostty: native on resolute; community .deb on the releases the
+zig@stonking = zig
+# ghostty: native on resolute and later; community .deb on the releases the
 # ghostty-ubuntu installer supports (Ubuntu 24.04 noble, Debian 13 trixie); Zig
 # source build on the rest (jammy/bullseye/bookworm - no community binary).
 ghostty = source:provide_ghostty
 ghostty@resolute = ghostty
+ghostty@stonking = ghostty
 ghostty@noble = source:provide_ghostty_deb
 ghostty@trixie = source:provide_ghostty_deb
+# Build-dep name splits for the ghostty source build.
 xz = xz-utils
 gtk4-dev = libgtk-4-dev
 libadwaita-dev = libadwaita-1-dev
 
-# Yandex Browser is in no Debian/Ubuntu archive; the vendor runs its own apt repo
-# (modules/yandex-browser.c), which the builder adds before installing.
+# Yandex Browser is in no Debian/Ubuntu archive; the vendor runs its own apt
+# repo (modules/yandex-browser.c), which the builder adds before installing.
 yandex-browser = source:provide_yandex_browser
 
+# Zen Browser is in no Debian/Ubuntu archive and runs no apt repo: the upstream
+# release tarball, which updates itself, in /opt/zen (no flatpak).
+zen-browser = source:provide_zen_browser
 
 # zram-generator: Arch/Fedora/Void name it after the generator, Debian/Ubuntu
 # prefix it with systemd- (modules/swap.c).
 zram-generator = systemd-zram-generator
 
 # --- i3/X11 desktop (rices/i3-rosemary) ---------------------------------
-# The i3 rice is validated on Void; these rows are name mapping only, so the same
-# manifest resolves on Debian/Ubuntu too. Debian bundles most X client utilities
-# into two packages, which is exactly the one-to-many case pkgmap exists for (§1).
+# The i3 rice is validated on Void; these rows are name mapping only, so the
+# same manifest resolves on Debian/Ubuntu too. Debian bundles most X client
+# utilities into two packages (one-to-many, §1).
 xorg-xinit = xinit
 xorg-xrandr = x11-xserver-utils
 xorg-xset = x11-xserver-utils
@@ -167,22 +176,13 @@ lm_sensors = lm-sensors
 i3lock-color = i3lock
 gtk-dark-theme = gnome-themes-extra
 libva-utils = vainfo
-# Debian splits the Kvantum style plugin per Qt major version; there is no
-# `kvantum` package. Both, so Qt5 and Qt6 apps pick up the same style.
-kvantum = qt5-style-kvantum qt6-style-kvantum
 # Debian/Ubuntu package no Nerd Fonts symbols font, and there is no equivalent
 # (fonts-symbola is Unicode emoji, not the Powerline/devicon private-use range).
 # Empty RHS = skip: modules/theming.c downloads a full Nerd Font anyway, which
 # carries the same patched glyphs.
 nerd-fonts-symbols =
 
-# Soname-versioned Debian library packages (libpoppler-glib8, libjxl0.11, ...) are
-# never mapped to a versioned name: it changes every release and the thumbnailers
-# / pixbuf loaders pull the right one in as a dependency anyway. They still need a
-# row, because an unmapped name passes through and fails the whole apt-get batch -
-# see the empty-RHS block in the third pass below.
-
-# --- i3 desktop, second pass (name mapping only) ------------------------------
+# --- i3 desktop, more name mapping -------------------------------------------
 xorg-xmodmap = x11-xserver-utils
 p7zip = p7zip-full
 unrar = unrar-free
@@ -190,23 +190,18 @@ sane = sane-utils
 gutenprint = printer-driver-gutenprint
 cups-pdf = printer-driver-cups-pdf
 cpupower = linux-cpupower
-lm_sensors = lm-sensors
-gvfs-afc = gvfs-backends
-# vscode has no Debian-archive package (Microsoft ships its own apt repo), so
-# there is deliberately no row: osr_pkg_install would fail loudly rather than
-# install something that only looks like VS Code.
 
 # --- evolution (modules/evolution.c) -----------------------------------------
-# The evolution/evolution-data-server/evolution-ews trio keeps its upstream names
-# in Debian main (bullseye through trixie, jammy through resolute), so only the
-# two support packages need rows.
+# The evolution/evolution-data-server/evolution-ews trio keeps its upstream
+# names in Debian main (bullseye through trixie, jammy through resolute), so
+# only the two support packages need rows.
 #
-# There is no binary package called `dconf` on Debian - the source package splits
-# into dconf-cli (the tool) and dconf-gsettings-backend (the settings backend the
-# module's `gsettings set` calls need in order to persist anything).
+# There is no binary package called `dconf` on Debian: the source package
+# splits into dconf-cli (the tool) and dconf-gsettings-backend (the settings
+# backend the module's `gsettings set` calls need to persist anything).
 dconf = dconf-cli dconf-gsettings-backend
-# Debian keeps the GLib command-line tools out of the runtime library package, so
-# nothing pulls in `gsettings` implicitly the way glib2 does on Arch/Fedora.
+# Debian keeps the GLib command-line tools out of the runtime library package,
+# so nothing pulls in `gsettings` implicitly the way glib2 does on Arch/Fedora.
 glib2 = libglib2.0-bin
 
 # Thunderbird uses Mozilla's release channel and the system GTK runtime.
@@ -217,9 +212,9 @@ thunderbird-runtime@resolute = libgtk-3-0t64 libasound2t64 libstdc++6 desktop-fi
 thunderbird-runtime@trixie   = libgtk-3-0t64 libasound2t64 libstdc++6 desktop-file-utils
 
 # GPaste tracks GNOME Shell's version, and Debian/Ubuntu do not: resolute ships
-# 45.3-5 against Shell 50, patched only to CLAIM compatibility in metadata.json.
-# The mismatch costs the clipboard history, image support and a quiet panel all
-# at once - see provide_gpaste. So source is the only route here, not a fallback.
+# 45.3-5 against Shell 50, patched only to claim compatibility in
+# metadata.json, which breaks clipboard history and image support (see
+# provide_gpaste). So source is the only route here.
 gpaste = source:provide_gpaste
 # meson/ninja/gettext build the project; gcr-4, gtk4 (+ its x11 backend),
 # libadwaita and pango are the hard pkg-config deps in meson.build; the
@@ -231,23 +226,23 @@ gpaste-build-deps = meson ninja-build pkg-config gettext libgcr-4-dev libglib2.0
 # linux-perf the profiler. Neither is required by osr (see modules/benchmark.c).
 kernel-tools = linux-cpupower linux-perf
 
-# --- i3 desktop, third pass: what actually blocked the rice on apt ------------
+# --- i3 desktop: names apt rejects --------------------------------------------
 # Every row below was checked against the real binary index
 #   deb.debian.org/debian/dists/{bullseye,bookworm,trixie}/*/binary-amd64
 #   archive.ubuntu.com/ubuntu/dists/{jammy,noble}/*/binary-amd64
-# not from memory, the same discipline xbps.map documents for Void. Without
-# these the manifest does not merely lose a feature: lib/pkg.c batches the
-# whole step into ONE apt-get, so a single unknown name fails the module.
+# lib/pkg.c batches a step into one apt-get, so a single unknown name fails
+# the whole module.
 
 # X session core (modules/xorg.c, modules/input.c). Debian names the server
-# and the input driver after the source packages, and ships xkb data as xkb-data.
+# and the input driver after the source packages, and ships xkb data as
+# xkb-data.
 xorg-server = xserver-xorg
 mesa-dri = libgl1-mesa-dri
 xf86-input-libinput = xserver-xorg-input-libinput
 xkeyboard-config = xkb-data
 setxkbmap = x11-xkb-utils
-# libnotify4 is the library and arrives as a dependency; notify-send - which
-# every script in this rice calls - is in libnotify-bin, and only there.
+# libnotify4 is the library and arrives as a dependency; notify-send, which
+# every script in this rice calls, is in libnotify-bin only.
 libnotify = libnotify-bin
 # polkit was renamed policykit-1 -> polkitd in bookworm; bullseye has only the
 # old name (bookworm/jammy/noble carry both, so the new name covers them).
@@ -264,8 +259,8 @@ nfs-utils = nfs-common
 
 # Bluetooth + audio (modules/blueman.c, modules/audio.c). The codec libraries
 # are what make a headset sound like more than SBC, and Debian soname-suffixes
-# all three. sof-firmware lives in non-free-firmware as firmware-sof-signed -
-# without it a modern Intel laptop has no sound at all and no log line saying so.
+# all three. sof-firmware lives in non-free-firmware as firmware-sof-signed;
+# without it a modern Intel laptop has no sound and no log line saying why.
 bluez-obex = bluez-obexd
 sof-firmware = firmware-sof-signed
 alsa-firmware = alsa-firmware-loaders
@@ -274,14 +269,14 @@ libfreeaptx = libfreeaptx0
 libfreeaptx@bullseye =
 libldac = libldacbt-enc2 libldacbt-abr2
 # bullseye's PipeWire is 0.3.19 and predates WirePlumber (it used
-# pipewire-media-session); there is nothing to install, so skip rather than fail.
+# pipewire-media-session); there is nothing to install, so skip.
 wireplumber@bullseye =
 
 # Secrets + thumbnailers (modules/keyring.c, modules/thumbnails.c).
 # libsecret-tools carries secret-tool, which the CLI half of the stack uses.
 libsecret = libsecret-1-0 libsecret-tools
-# The pixbuf LOADER is the point of these two, not the codec library: without the
-# loader, HEIC/SVG icons are blank everywhere including the browser download panel.
+# The pixbuf loader is the point of these two, not the codec library: without
+# it, HEIC/SVG icons are blank everywhere, the browser download panel included.
 librsvg = librsvg2-common
 libheif = heif-gdk-pixbuf
 webp-pixbuf-loader@bullseye =
@@ -291,9 +286,10 @@ gnome-epub-thumbnailer@jammy =
 # Empty RHS = skip. These are soname-versioned in Debian (libpoppler-glib8,
 # libgsf-1-114, libavif16, libjxl0.11 - the number changes every release) and
 # tumbler/gdk-pixbuf pull the right one in as a dependency anyway, so naming a
-# version here would break on the next release for no gain. libopenraw and its
-# raw thumbnailer are in no Debian release at all; RAW previews are lost, which
-# is a missing preview, not a broken desktop.
+# version here would break on the next release for no gain. They still need a
+# row: an unmapped name passes through and fails the whole apt-get batch.
+# libopenraw and its raw thumbnailer are in no Debian release; only RAW
+# previews are lost.
 poppler-glib =
 libgsf =
 libavif =
@@ -321,20 +317,21 @@ fcitx5-qt@jammy = fcitx5-frontend-qt5
 fcitx5-configtool = fcitx5-config-qt
 
 # Firefox: Debian ships the ESR under its own name and no `firefox` at all.
-# Ubuntu's `firefox` IS a package - a snap stub - and modules/firefox.c follows
-# the snap's profile root rather than fighting it, so Ubuntu needs no row here.
+# Ubuntu's `firefox` package only installs the snap, so the other releases take
+# Mozilla's own apt repo (no snap, upgraded by apt).
+firefox = source:provide_firefox_mozilla
 firefox@bullseye = firefox-esr
 firefox@bookworm = firefox-esr
 firefox@trixie   = firefox-esr
 
 # Rust tools that Debian does not package. The rice lists `rust` before the
-# modules that need these (§4), so cargo: is a real route here, not a wish.
+# modules that need these (§4), so cargo: is a real route here.
 xcolor = cargo:xcolor
 ouch = cargo:ouch
-# betterlockscreen is a shell script published on GitHub, packaged by Void and by
-# no Debian/Ubuntu release. It is not optional: the i3 config's xss-lock target
-# and the $mod+Escape binding are both betterlockscreen, so without it the screen
-# never locks - including on lid close.
+# betterlockscreen is a shell script published on GitHub, packaged by Void and
+# by no Debian/Ubuntu release. It is not optional: the i3 config's xss-lock
+# target and the $mod+Escape binding are both betterlockscreen, so without it
+# the screen never locks, not even on lid close.
 betterlockscreen = source:provide_betterlockscreen
 # autotiling is a ~100-line Python script on top of python3-i3ipc (which every
 # release has); Debian packages it from trixie on.
@@ -345,12 +342,10 @@ autotiling@trixie = autotiling
 # equivalent (tray icon + low/critical notifications) and is in all of them.
 batsignal = cbatticon
 
-# Empty RHS = skip: not in any Debian/Ubuntu release, and the rice still works
-# without them. What is lost, in order: the rofi calc/emoji modes and the
-# $mod+period emoji picker (fcitx5's own picker still works), two extra mixers
-# on top of pavucontrol/pulsemixer, one of three MTP routes (gvfs-mtp and jmtpfs
-# remain), touchpad swipe gestures, and kernel-level key remapping (xcape, which
-# IS packaged, covers dual-role keys at the X level).
+# Empty RHS = skip: not in any Debian/Ubuntu release, and each is an extra the
+# rice works without. Covered elsewhere: emoji by fcitx5's own picker, mixing
+# by pavucontrol/pulsemixer, MTP by gvfs-mtp and jmtpfs, dual-role keys by
+# xcape (packaged) at the X level.
 rofimoji =
 ncpamixer =
 pwvucontrol =
@@ -369,15 +364,16 @@ qt6ct@jammy =
 # which modules/i3lock.c prefers anyway when a Rust toolchain is present.
 xautolock@trixie =
 
-# xidlehook: the idle daemon that honours --not-when-audio / --not-when-fullscreen
-# (i3-sugg §12 gotcha 14 - "screensaver kicks in during video"). Rust-only on
-# every target; the xcb screensaver extension is a separate -dev package here,
-# and libpulse-dev backs the audio inhibit.
+# xidlehook: the idle daemon that honours --not-when-audio and
+# --not-when-fullscreen (i3-sugg §12 gotcha 14, "screensaver kicks in during
+# video"). Rust-only on every target; the xcb screensaver extension is a
+# separate -dev package here, and libpulse-dev backs the audio inhibit.
 xidlehook = cargo:xidlehook
 xidlehook-build-deps = libxcb1-dev libxcb-screensaver0-dev libpulse-dev pkg-config
 
-# exo-open is what Thunar's "Open Terminal Here" shells out to (modules/thunar.c).
-# Debian splits the library from the tools; only the tools half is wanted here.
+# exo-open is what Thunar's "Open Terminal Here" shells out to
+# (modules/thunar.c). Debian splits the library from the tools; only the tools
+# half is wanted.
 exo = exo-utils
 
 # zramen is Void-only (a runit service). Debian/Ubuntu init is systemd, which
@@ -388,10 +384,10 @@ zramen =
 # Arch splits the GL/Vulkan stack per vendor (vulkan-radeon, vulkan-intel,
 # vulkan-swrast, ...); Debian ships every Mesa Vulkan driver in one package, so
 # all four vendor rows collapse onto mesa-vulkan-drivers. NVIDIA's proprietary
-# branches are NOT mapped here - Debian/Ubuntu version their driver packages
-# (nvidia-driver-<branch>) rather than carrying Arch's <branch>xx names, and the
-# right branch per release has not been verified; an NVIDIA host still fails
-# loudly on the first missing name, which is the documented behaviour (§1).
+# branches are not mapped: Debian/Ubuntu version their driver packages
+# (nvidia-driver-<branch>) rather than carrying Arch's <branch>xx names, and
+# the right branch per release has not been verified. An NVIDIA name passes
+# through (§1) and fails loudly.
 mesa = libgl1-mesa-dri libglx-mesa0
 # Amber (pre-shader R100/R200 and Intel gen3-5) is packaged as DRI+GLX vendor
 # libs here, with no standalone `mesa-amber`.
@@ -414,10 +410,10 @@ xf86-video-nouveau = xserver-xorg-video-nouveau
 xf86-video-intel = xserver-xorg-video-intel
 xf86-video-vmware = xserver-xorg-video-vmware
 
-# 32-bit GL/Vulkan needs `dpkg --add-architecture i386`, which is off on a stock
-# install - same call as any.map's `lib32-libnm =`. Empty RHS = skip, so the
-# 64-bit stack still installs and the module does not fail on a name apt cannot
-# see. Enable multilib by hand if you want 32-bit Steam/wine acceleration.
+# 32-bit GL/Vulkan needs `dpkg --add-architecture i386`, which is off on a
+# stock install. Empty RHS = skip, so the 64-bit stack still installs and the
+# module does not fail on a name apt cannot see. Enable multilib by hand for
+# 32-bit Steam/wine acceleration.
 lib32-mesa =
 lib32-mesa-amber =
 lib32-vulkan-icd-loader =
@@ -433,8 +429,8 @@ lib32-libva-intel-driver =
 libgtop = gir1.2-gtop-2.0
 
 # EasyEffects' plugin stack (modules/easyeffects.c) is named after the Arch
-# runtime libraries; Debian carries the same shared objects under SONAME-suffixed
-# binary package names.
+# runtime libraries; Debian carries the same shared objects under
+# SONAME-suffixed binary package names.
 libebur128 = libebur128-1
 zita-convolver = libzita-convolver4
 soundtouch = libsoundtouch1
@@ -452,8 +448,8 @@ onetbb@bullseye = libtbb2
 onetbb@jammy = libtbb2
 # Header-only library, so the -dev package is the whole thing.
 nlohmann-json = nlohmann-json3-dev
-# RNNoise is not in Debian at all: EasyEffects' noise reduction is optional and
-# degrades to "filter unavailable", so skipping beats failing the install.
+# RNNoise is not in Debian: EasyEffects' noise reduction is optional and
+# degrades to "filter unavailable", so skip rather than fail the install.
 rnnoise =
 
 jack2 = jackd2
@@ -519,11 +515,12 @@ gtklock-userinfo-module@bookworm =
 gtklock-userinfo-module@jammy =
 gtklock-userinfo-module@noble =
 
-# Kvantum's Qt6 style is packaged separately and only exists in trixie/resolute;
-# elsewhere the Qt5 style is the whole package.
+# Kvantum's Qt6 style is packaged separately and only exists from trixie and
+# resolute on; elsewhere the Qt5 style is the whole package.
 kvantum = qt5-style-kvantum
 kvantum@trixie = qt5-style-kvantum qt6-style-kvantum
 kvantum@resolute = qt5-style-kvantum qt6-style-kvantum
+kvantum@stonking = qt5-style-kvantum qt6-style-kvantum
 
 # PipeWire's split metapackages arrived in bookworm. On bullseye and jammy the
 # daemon is `pipewire` and the ALSA/JACK/Pulse shims all live in one package.

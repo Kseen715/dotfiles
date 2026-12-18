@@ -1,32 +1,45 @@
-/* lib/fonts.c -- install a Nerd Font.
+/* lib/fonts.c -- install a Nerd Font. See lib/fonts.h.
  *
- * Icons and glyphs are a shared cosmetic asset several modules need (foot,
- * starship, wezterm, oh-my-posh), so the logic lives here once rather than
- * being pasted per module. Best-effort by contract on both systems: a font is
- * cosmetic, so a failure warns and the module carries on rather than aborting
- * a rice or breaking the rerun contract (section 2).
+ * Two bodies, because installing a font is two different acts: on POSIX a
+ * directory of files plus the fontconfig index, on Windows a registered
+ * object, handed to a package manager that knows how to register one.
  *
- * ONE FILE, TWO BODIES, because "install a font" means two entirely different
- * acts. On POSIX it is: fetch the release zip from ryanoasis/nerd-fonts,
- * unpack it into the user's font directory, and re-run fc-cache -- the font
- * system is a directory of files plus an index. On Windows a font is a
- * REGISTERED object, not a file in a directory, so the work is handed to a
- * package manager (scoop's nerd-fonts bucket, else choco) that knows how to
- * register one.
- *
- * The idempotency probe differs with it: fontconfig on one side, the registry
- * on the other. Both answer the same question -- is a family whose name
- * contains this already here -- and both count "already installed" as success.
- *
- * NOT done on the Windows side: a manual fallback for a machine with neither
- * scoop nor choco, which would download the zip and register each .ttf
- * through the Shell.Application COM copy. That is a real feature on its own,
- * and it has no data source yet for "which asset for which font" beyond
- * scraping the release JSON -- a known, documented gap rather than a silent
- * omission. scoop and choco cover the realistic case.
+ * Not done on Windows: a fallback for a machine with neither scoop nor choco
+ * (download the zip, register each .ttf through Shell.Application). It has
+ * no data source for "which asset for which font" short of scraping the
+ * release JSON, and scoop and choco cover the realistic case.
  *
  * C89 + POSIX, and C89 + Win32.
  */
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
+
+#include <string.h>
+
+/* ci_find -- strstr, case-insensitively, over exactly n bytes of hay. */
+static const char *ci_find(const char *hay, size_t n, const char *needle) {
+    size_t need = strlen(needle);
+    size_t i;
+    size_t j;
+
+    if (need == 0) return hay;
+    if (n < need) return NULL;
+    for (i = 0; i + need <= n; i++) {
+        for (j = 0; j < need; j++) {
+            char a = hay[i + j];
+            char b = needle[j];
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != b) break;
+        }
+        if (j == need) return hay + i;
+    }
+    return NULL;
+}
+
 #ifdef _WIN32
 
 #include "fonts.h"
@@ -37,34 +50,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int ci_char_eq(char a, char b) {
-    if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-    if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
-    return a == b;
-}
-
-/* ci_substr -- 1 if needle occurs anywhere in haystack, case-insensitive. */
-static int ci_substr(const char *haystack, const char *needle) {
-    unsigned long h_len = (unsigned long)strlen(haystack);
-    unsigned long n_len = (unsigned long)strlen(needle);
-    unsigned long i, j;
-
-    if (n_len == 0) return 1;
-    if (n_len > h_len) return 0;
-
-    for (i = 0; i + n_len <= h_len; i++) {
-        int match = 1;
-        for (j = 0; j < n_len; j++) {
-            if (!ci_char_eq(haystack[i + j], needle[j])) {
-                match = 0;
-                break;
-            }
-        }
-        if (match) return 1;
-    }
-    return 0;
-}
-
+/* to_lower_bounded -- src in ASCII lower case into dst, cut to fit dst_sz. */
 static void to_lower_bounded(char *dst, unsigned long dst_sz, const char *src) {
     unsigned long i;
     unsigned long len = (unsigned long)strlen(src);
@@ -79,10 +65,8 @@ static void to_lower_bounded(char *dst, unsigned long dst_sz, const char *src) {
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-/* registry_has_font_substring -- scan every value name under the given
- * root's installed-fonts key for a case-insensitive match. Both HKLM
- * (machine-wide) and HKCU (per-user, Win10 1809+) are checked -- see
- * osr_font_installed. */
+/* registry_has_font_substring -- does a value name under root's installed
+ * fonts key contain name, case-insensitively? */
 static int registry_has_font_substring(HKEY root, const char *name) {
     HKEY hKey;
     DWORD index;
@@ -104,7 +88,7 @@ static int registry_has_font_substring(HKEY root, const char *name) {
             != ERROR_SUCCESS) {
             break;
         }
-        if (ci_substr(value_name, name)) {
+        if (ci_find(value_name, strlen(value_name), name) != NULL) {
             found = 1;
             break;
         }
@@ -114,6 +98,7 @@ static int registry_has_font_substring(HKEY root, const char *name) {
     return found;
 }
 
+/* HKCU holds the per-user fonts of Windows 10 1809 and later. */
 int osr_font_installed(const char *name) {
     return registry_has_font_substring(HKEY_LOCAL_MACHINE, name)
            || registry_has_font_substring(HKEY_CURRENT_USER, name);
@@ -163,10 +148,6 @@ int osr_fonts_main(int argc, char **argv) {
 
 #else /* !_WIN32 */
 
-#ifndef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 #include "archive.h"
 #include "fonts.h"
 #include "module.h"
@@ -181,30 +162,8 @@ int osr_fonts_main(int argc, char **argv) {
 #define NERD_FONT_RELEASES \
     "https://github.com/ryanoasis/nerd-fonts/releases/download/"
 
-/* ci_find -- strstr, case-insensitively, over exactly n bytes of haystack. */
-static const char *ci_find(const char *hay, size_t n, const char *needle) {
-    size_t need = strlen(needle);
-    size_t i;
-    size_t j;
-
-    if (need == 0) return hay;
-    if (n < need) return NULL;
-    for (i = 0; i + need <= n; i++) {
-        for (j = 0; j < need; j++) {
-            char a = hay[i + j];
-            char b = needle[j];
-            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
-            if (a != b) break;
-        }
-        if (j == need) return hay + i;
-    }
-    return NULL;
-}
-
-/* family_in -- the family name and then "Nerd" later in the same text, both
- * case-insensitive: `grep -qi "<name>.*Nerd"`, so per line. It reads a font
- * FILENAME (JetBrainsMonoNerdFont-Bold.ttf) the same way. */
+/* family_in -- `grep -qi "<name>.*Nerd"` over one line: an fc-list entry or a
+ * font filename (JetBrainsMonoNerdFont-Bold.ttf) alike. */
 static int family_in(const char *s, size_t len, const char *name) {
     const char *at = ci_find(s, len, name);
     if (at == NULL) return 0;
@@ -223,7 +182,7 @@ static int any_line_matches(const Str *text, const char *name) {
     return 0;
 }
 
-/* font_registered -- fontconfig already knows this family. */
+/* font_registered -- does fontconfig already know this family? */
 static int font_registered(const char *name) {
     char *argv[2];
     Str listing;
@@ -240,11 +199,8 @@ static int font_registered(const char *name) {
     return hit;
 }
 
-/* font_unpacked -- the files this function itself installed are already in the
- * font directory. fontconfig is the RIGHT answer, but it is not always there:
- * a headless box (a server riced over ssh) has no fc-list, and then the probe
- * above says "no" forever and every run re-downloads a 120 MiB zip. Looking at
- * what we unpacked needs nothing installed. */
+/* font_unpacked -- are this family's files already in dir? A headless box has
+ * no fc-list, and without this every run would re-download a 120 MiB zip. */
 static int font_unpacked(const char *name, const char *dir) {
     Str names;
     int hit;
@@ -256,40 +212,44 @@ static int font_unpacked(const char *name, const char *dir) {
     return hit;
 }
 
-/* termux_font -- Termux's terminal is an Android app, not an X client: it reads
- * exactly one file, $HOME/.termux/font.ttf, and never asks fontconfig. So the
- * unpacked directory above is invisible there and every glyph draws as a box
- * until one .ttf out of it is put at that path and the app is told to re-read
- * it. Mono-Regular first because the terminal is monospaced and that is the
- * variant whose advance widths are the cell; the plain Regular is the fallback
- * for the handful of families that ship no Mono cut.
- *
- * Best-effort like the rest of this unit: a missing file or a failed copy warns
- * and the module carries on. Runs on BOTH exits of the installer, the fresh
- * unpack and the already-installed skip, because the fonts being on disk is not
- * the same fact as the terminal pointing at one. */
-static void termux_font(const char *name, const char *dir) {
-    static const char *const want[] = { "NerdFontMono-Regular.ttf",
-                                        "NerdFont-Regular.ttf", NULL };
-    Str names, pick, dst;
-    char *argv[2];
+/* pick_ttf -- set pick to the family's first .ttf in dir, in the order of
+ * want; pick stays empty when there is none. */
+static void pick_ttf(Str *pick, const char *name, const char *dir,
+                     const char *const want[]) {
+    Str names;
     size_t i;
 
-    if (!osr_on_termux()) return;
-
-    str_initv(&names, &pick, &dst, (Str *)NULL);
+    str_init(&names);
     osr_list_dir(&names, dir, NULL, NULL);
-    for (i = 0; want[i] != NULL && pick.len == 0; i++) {
+    for (i = 0; want[i] != NULL && pick->len == 0; i++) {
         size_t pos = 0;
         Line line;
         while (next_line(str_text(&names), names.len, &pos, &line)) {
             if (ci_find(line.start, line.len, name) == NULL) continue;
             if (ci_find(line.start, line.len, want[i]) == NULL) continue;
-            str_setz(&pick, dir, "/", (const char *)NULL);
-            str_add(&pick, line.start, line.len);
+            str_setz(pick, dir, "/", (const char *)NULL);
+            str_add(pick, line.start, line.len);
             break;
         }
     }
+    str_free(&names);
+}
+
+/* termux_font -- on Termux, copy one .ttf of the family to ~/.termux/font.ttf,
+ * the only font its terminal reads (it never asks fontconfig), and reload the
+ * terminal. Best-effort; runs on both exits of the installer, because fonts
+ * on disk are not the terminal pointing at one. */
+static void termux_font(const char *name, const char *dir) {
+    /* Mono first: its advance widths are the terminal's cell. */
+    static const char *const want[] = { "NerdFontMono-Regular.ttf",
+                                        "NerdFont-Regular.ttf", NULL };
+    Str pick, dst;
+    char *argv[2];
+
+    if (!osr_on_termux()) return;
+
+    str_initv(&pick, &dst, (Str *)NULL);
+    pick_ttf(&pick, name, dir, want);
     if (pick.len == 0) {
         osr_warnf(
             "no %s Nerd Font .ttf in %s for ~/.termux/font.ttf - skipping",
@@ -297,28 +257,66 @@ static void termux_font(const char *name, const char *dir) {
     } else {
         str_addzz(&dst, osr_mod_home(), "/.termux/font.ttf",
                   (const char *)NULL);
-        /* An identical file is a skip, so a rerun does not reload the terminal
-         * (which redraws and clears the scrollback) for nothing. */
+        /* An identical file is a skip: a reload redraws the terminal and
+         * clears its scrollback. */
         if (!osr_files_equal(str_text(&pick), str_text(&dst))) {
             if (!osr_copy_file(str_text(&pick), str_text(&dst))) {
                 osr_warnf("failed to install %s - skipping", str_text(&dst));
             } else if (osr_have_cmd("termux-reload-settings")) {
-                /* Without this the running terminal keeps the old face until
-                 * the app is restarted. */
                 argv[0] = (char *)"termux-reload-settings";
                 argv[1] = NULL;
                 (void)osr_run_user_quiet(argv);
             }
         }
     }
-    str_freev(&names, &pick, &dst, (Str *)NULL);
+    str_freev(&pick, &dst, (Str *)NULL);
+}
+
+/* fetch_font -- download the family's release zip, unpack it into dir as the
+ * user and refresh fontconfig; a failure warns. The zip is always removed. */
+static void fetch_font(const char *name, const char *dir) {
+    Str url, zip;
+    char *argv[4];
+    OsrExtract ex;
+    int ok;
+
+    str_initv(&url, &zip, (Str *)NULL);
+    str_addzz(&url, NERD_FONT_RELEASES,
+              env_str("OSR_NERD_FONT_VERSION", "v3.4.0"), "/", name, ".zip",
+              (const char *)NULL);
+    str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", name, "-",
+              (const char *)NULL);
+    str_addl(&zip, (long)getpid());
+    str_addz(&zip, ".zip");
+    (void)osr_mkdir_p(dir);
+
+    ok = osr_fetch_download(str_text(&url), str_text(&zip), 0);
+    if (!ok) {
+        osr_warnf("failed to download %s Nerd Font (%s) - skipping", name,
+                  str_text(&url));
+    } else {
+        osr_extract_init(&ex);
+        ex.archive = str_text(&zip);
+        ex.dest_dir = dir;
+        ex.quiet = 1;
+        ex.as_user = 1;
+        ok = osr_extract(&ex);
+        if (!ok) osr_warnf("failed to unzip %s Nerd Font - skipping", name);
+    }
+    remove(str_text(&zip)); /* before fc-cache, the slow part */
+
+    if (ok && osr_have_cmd("fc-cache")) {
+        argv[0] = (char *)"fc-cache";
+        argv[1] = (char *)"-f";
+        argv[2] = (char *)dir;
+        argv[3] = NULL;
+        (void)osr_run_user_quiet(argv);
+    }
+    str_freev(&url, &zip, (Str *)NULL);
 }
 
 int osr_install_nerd_font(const char *name) {
-    Str url;
     Str dir;
-    Str zip;
-    char *argv[7];
 
     if (osr_theme_only()) return osr_theme_only_skip("install_nerd_font");
 
@@ -327,55 +325,13 @@ int osr_install_nerd_font(const char *name) {
     str_init(&dir);
     str_addzz(&dir, osr_mod_home(), "/.local/share/fonts", (const char *)NULL);
 
-    if (font_registered(name) || font_unpacked(name, str_text(&dir))) {
+    if (font_registered(name) || font_unpacked(name, str_text(&dir)))
         osr_infof("%s Nerd Font already installed - skipping", name);
-        termux_font(name, str_text(&dir));
-        str_free(&dir);
-        return 1;
-    }
-    str_init(&url);
-    str_addzz(&url, NERD_FONT_RELEASES,
-              env_str("OSR_NERD_FONT_VERSION", "v3.4.0"), "/", name, ".zip",
-              (const char *)NULL);
-
-    str_init(&zip);
-    str_addzz(&zip, env_str("TMPDIR", "/tmp"), "/", name, "-",
-              (const char *)NULL);
-    str_addl(&zip, (long)getpid());
-    str_addz(&zip, ".zip");
-
-    (void)osr_mkdir_p(str_text(&dir));
-
-    if (!osr_fetch_download(str_text(&url), str_text(&zip), 0)) {
-        osr_warnf("failed to download %s Nerd Font (%s) - skipping", name,
-                  str_text(&url));
-        remove(str_text(&zip));
-    } else {
-        OsrExtract ex;
-        osr_extract_init(&ex);
-        ex.archive = str_text(&zip);
-        ex.dest_dir = str_text(&dir);
-        ex.quiet = 1;
-        ex.as_user = 1;
-        if (!osr_extract(&ex)) {
-            osr_warnf("failed to unzip %s Nerd Font - skipping", name);
-            remove(str_text(&zip));
-        } else {
-            /* The zip goes before the cache refresh: fc-cache is the slow
-             * part and there is no reason to hold a scratch file across it. */
-            remove(str_text(&zip));
-            if (osr_have_cmd("fc-cache")) {
-                argv[0] = (char *)"fc-cache";
-                argv[1] = (char *)"-f";
-                argv[2] = (char *)str_text(&dir);
-                argv[3] = NULL;
-                (void)osr_run_user_quiet(argv);
-            }
-        }
-    }
+    else
+        fetch_font(name, str_text(&dir));
 
     termux_font(name, str_text(&dir));
-    str_freev(&url, &dir, &zip, (Str *)NULL);
+    str_free(&dir);
     return 1;
 }
 
@@ -390,3 +346,13 @@ int osr_fonts_main(int argc, char **argv) {
 }
 
 #endif /* _WIN32 */
+
+/* nerd_font -- osr_step's body: install the Nerd Font named by ctx. */
+static int nerd_font(void *ctx) {
+    return osr_install_nerd_font((const char *)ctx);
+}
+
+int osr_step_nerd_font(void) {
+    return osr_step("Installing JetBrains Mono Nerd Font", nerd_font,
+                    (void *)"JetBrainsMono");
+}
