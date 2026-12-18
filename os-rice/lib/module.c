@@ -104,9 +104,19 @@ static char **escalate(char *const argv[], const char *want_user) {
 static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
     pid_t pid;
     int rc;
+    /* Under the board, output nobody captured goes to the run log: written to
+     * the terminal it would land inside the block being repainted. */
+    int log_fd = out_fd < 0 || err_fd < 0 ? osr_board_log_fd() : -1;
 
+    if (log_fd >= 0) {
+        if (out_fd < 0) out_fd = log_fd;
+        if (err_fd < 0) err_fd = log_fd;
+    }
     pid = osr_fork();
-    if (pid < 0) return 127;
+    if (pid < 0) {
+        if (log_fd >= 0) close(log_fd);
+        return 127;
+    }
     if (pid == 0) {
         if (in_fd >= 0) dup2(in_fd, 0);
         if (out_fd >= 0) dup2(out_fd, 1);
@@ -115,6 +125,7 @@ static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
         _exit(127);
     }
     rc = osr_wait(pid);
+    if (log_fd >= 0) close(log_fd);
     return rc < 0 ? 127 : rc;
 }
 
@@ -485,7 +496,9 @@ int osr_run_step_user(const char *desc, char *const argv[]) {
 int osr_step_try(const char *desc, int (*fn)(void *ctx), void *ctx) {
     pid_t pid;
 
-    /* In a child of its own, so the osr_die of a failing step ends only it. */
+    /* In a child of its own, so the osr_die of a failing step ends only it.
+     * The child paints its own step window, below the board, not in it. */
+    osr_board_suspend();
     pid = osr_fork();
     if (pid < 0) return 0;
     if (pid == 0) _exit(osr_step(desc, fn, ctx) ? 0 : 1);

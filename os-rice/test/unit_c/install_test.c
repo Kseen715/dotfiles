@@ -23,7 +23,10 @@
  * one-package ones) install nothing and the runner never touches the real
  * home of whoever runs the suite.
  */
+#define _XOPEN_SOURCE 700 /* posix_openpt, for run_tty */
 #include "../harness.c"
+
+#include <fcntl.h>
 
 static OsrSandbox sb;
 
@@ -57,6 +60,66 @@ static int run(const char *a, const char *b, const char *c, const char *d,
     rc = h_run(&sb, argv);
     hs_free(&script);
     return rc;
+}
+
+/* run_tty -- run() with stdout on a pseudo-terminal, the one place the board
+ * is up; what the terminal received is the capture. No controlling terminal
+ * (setsid, O_NOCTTY), so nothing in the run can reach the suite's own. */
+static int run_tty(const char *a, const char *b, const char *c) {
+    /* Over 40 lines: the pty, the child, and the read loop that drains it. */
+    char *argv[6];
+    char buf[4096];
+    int n = 0, master, status;
+    ssize_t got;
+    pid_t pid;
+    FILE *out;
+    HStr script;
+
+    hs_init(&script);
+    hs_path(&script, hs_text(&sb.root), "tree/install.sh");
+    argv[n++] = (char *)"/bin/sh";
+    argv[n++] = (char *)hs_text(&script);
+    if (a != NULL) argv[n++] = (char *)a;
+    if (b != NULL) argv[n++] = (char *)b;
+    if (c != NULL) argv[n++] = (char *)c;
+    argv[n] = NULL;
+    osr_sb_rm(&sb, "home");
+    osr_sb_mkdir(&sb, "home");
+    osr_sb_reset(&sb);
+
+    master = posix_openpt(O_RDWR | O_NOCTTY);
+    if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0)
+        osr_fail("run_tty", "no pseudo-terminal");
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    if (pid < 0) osr_fail("run_tty", "fork");
+    if (pid == 0) {
+        int slave;
+        setsid();
+        slave = open(ptsname(master), O_RDWR | O_NOCTTY);
+        if (slave < 0) _exit(127);
+        dup2(slave, 1);
+        close(slave);
+        close(master);
+        if (freopen(hs_text(&sb.err), "wb", stderr) == NULL) _exit(127);
+        if (freopen("/dev/null", "rb", stdin) == NULL) _exit(127);
+        execve(argv[0], argv, sb.env);
+        _exit(127);
+    }
+    out = fopen(hs_text(&sb.out), "wb");
+    if (out == NULL) osr_fail("run_tty", hs_text(&sb.out));
+    /* EIO, not 0, is how a pty says the last writer closed it. */
+    while ((got = read(master, buf, sizeof(buf))) != 0) {
+        if (got < 0 && errno == EINTR) continue;
+        if (got < 0) break;
+        fwrite(buf, 1, (size_t)got, out);
+    }
+    fclose(out);
+    close(master);
+    hs_free(&script);
+    if (waitpid(pid, &status, 0) < 0) osr_fail("run_tty", "waitpid");
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }
 
 /* said -- assert the last run's output contains needle. */
@@ -370,6 +433,56 @@ int main(void) {
     osr_assert_rc(run("--module", "htop", NULL, NULL, NULL), 0,
                   "the same run succeeds again once the cause is gone");
     quiet_about("stopped at", "and a run that succeeds says nothing of it");
+
+    /* ================================================================
+     * 7. On a terminal, the board
+     *
+     * Everything above ran with stdout on a file, which is the plain form a
+     * log and a grep rely on. On a terminal the same run is one repainted
+     * block, and each finished module settles above it as one line.
+     * ================================================================ */
+    osr_sb_env(&sb, "OSR_LOG", at("run.log"));
+    osr_sb_env(&sb, "COLUMNS", "80");
+    osr_sb_env(&sb, "OSR_VERBOSE", "");
+    osr_sb_env(&sb, "TERM", "dumb");
+    osr_assert_rc(run_tty("--module", "htop", NULL), 0,
+                  "board: TERM=dumb on a terminal still runs");
+    quiet_about("\033[", "board: but plain, since a dumb terminal moves no "
+                         "cursor to repaint a block with");
+    osr_sb_env(&sb, "TERM", "xterm");
+    osr_assert_rc(run_tty("--module", "htop", "ncdu"), 0,
+                  "board: a run on a terminal succeeds");
+    said(" => [1/2] htop", "board: a finished module settles as its line");
+    said(" => [2/2] ncdu", "board: and so does the next one");
+    said("[+] module(s) installed",
+         "board: the closing line is the board's own, with its time");
+    quiet_about("[01/02] module: htop",
+                "board: the plain step line is not printed beside it");
+    said("\033[?25h", "board: the cursor is given back at the end");
+    {
+        char *log = h_slurp(at("run.log"));
+        osr_assert_true(strstr(log, "[01/02] module: htop") != NULL,
+                        "board: the run log still has every line the board "
+                        "stopped showing, in the plain form");
+        osr_assert_true(strstr(log, "[DONE]") != NULL,
+                        "board: and the closing one");
+        free(log);
+    }
+
+    osr_sb_stub(&sb, "apt-get", 1);
+    osr_assert_rc(run_tty("--module", "htop", NULL), 1,
+                  "board: a failing module fails the run on a terminal too");
+    said("    => ERROR ",
+         "board: the failed step stays on screen, under its module");
+    said(" > ", "board: with the tail of its output framed below it");
+    said("stopped at [01/01] module htop",
+         "board: and the hint after it, once the board is down");
+    said("\033[?25h", "board: the cursor is given back after a failure too");
+    osr_sb_stub(&sb, "apt-get", 0);
+    osr_sb_env(&sb, "OSR_LOG", "");
+    osr_sb_env(&sb, "COLUMNS", "");
+    osr_sb_env(&sb, "OSR_VERBOSE", "1");
+    osr_sb_env(&sb, "TERM", "dumb");
 
     hs_free(&p);
     osr_sb_free(&sb);

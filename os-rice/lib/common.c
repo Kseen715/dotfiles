@@ -316,6 +316,8 @@ void log_line(Str *out, const char *color_env, const char *tag,
     str_addzz(out, msg, "\n", (const char *)NULL);
 }
 
+int (*osr_log_hook)(const char *tag, const char *msg) = NULL;
+
 /* log_now -- one whole log line on stream (stdout or stderr), printed now.
  * prefix may be NULL. A CLASSIC console is painted through the console API,
  * which interleaves system calls with the writes; ANSI and NONE share the
@@ -324,6 +326,7 @@ static void log_now(FILE *stream, const char *color_env, const char *tag,
                     const char *prefix, const char *msg) {
     Str out;
 
+    if (osr_log_hook != NULL && osr_log_hook(tag, msg)) return;
     if (osr_color_mode(stream == stdout ? 1 : 2) == OSR_COLOR_CLASSIC) {
         osr_paint_tagged(stream, color_env, tag, prefix, msg);
         return;

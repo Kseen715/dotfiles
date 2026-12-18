@@ -11,12 +11,42 @@
 #ifndef OSR_UI_H
 #define OSR_UI_H
 
+/* The board (§3): while an install runs on a live terminal, one block at the
+ * bottom of the screen repainted in place: the run's elapsed time, the module
+ * running now with its rows and its step, and that step's tail. A finished
+ * module settles above it as one line with its time, keeping its warnings.
+ * Only the process that began it paints it; everywhere else, and on Windows,
+ * every call below is a no-op that returns 0 and the step window and the log
+ * lines print as they always have. */
+
+/* osr_board_begin -- put the board up for a run of total modules, under
+ * title. Returns 1 when it is up, 0 when the output is not live. */
+int osr_board_begin(const char *title, long total);
+
+/* osr_board_module -- module n of the run starts: the one before it settles
+ * as its line. Returns 0 when there is no board. */
+int osr_board_module(long n, const char *name);
+
+/* osr_board_end -- the run finished: settle the last module, print the
+ * closing `[+] <sentence>` line and every warning again, take the board down.
+ * Returns 0 when there is no board, for the caller to print its own line. */
+int osr_board_end(const char *sentence);
+
+/* osr_board_suspend -- erase the block, for a child about to write to the
+ * terminal itself; the next paint redraws it below what the child wrote. */
+void osr_board_suspend(void);
+
+/* osr_board_log_fd -- a new write fd on the run log for a child's output
+ * that nothing captures, -1 when there is no board or stdout is not the
+ * terminal. The caller closes it. */
+int osr_board_log_fd(void);
+
 #ifndef _WIN32
 
 #include <sys/types.h>
 
-/* osr_ui_live -- 1 when the live window applies: stdout is a TTY and
- * OSR_VERBOSE is unset (§3 auto-degrade). */
+/* osr_ui_live -- 1 when the live window applies: stdout is a TTY, OSR_VERBOSE
+ * is unset and TERM names a terminal that is not dumb (§3 auto-degrade). */
 int osr_ui_live(void);
 
 /* osr_ui_spin_child -- repaint the window, tailing log_path, until pid (a

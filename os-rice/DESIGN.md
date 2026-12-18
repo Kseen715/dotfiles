@@ -301,9 +301,20 @@ dimmed tail of the step's own output, repainted in place, collapsing to one
 `[ok]` or `[!!]` line when the step ends. The full output goes to a per-run
 log, and its tail is shown on failure.
 
-**Auto-degrade** keys off a TTY on stdout. TTY -> spinners and hidden
-output. Piped, CI or `--verbose` -> plain streamed lines, no escape junk in
-logs.
+An install run on a live terminal is one **board**: a block at the bottom
+of the screen, repainted in place, with the run's elapsed time and module
+count, the module running now with its newest rows, the running step with
+its time, and that step's tail. A finished module settles above the block
+as one line with its time, and its warnings stay under it; the closing line
+repeats every warning. Each frame is built whole, then written over the last
+one in one write, so the block never blinks empty. Log lines the board
+stopped showing, and the output of commands nothing captures, go to the run
+log. A failed step leaves its module on screen whole, with the failed row
+and the framed tail. Windows keeps the step window above for now.
+
+**Auto-degrade** keys off a TTY on stdout. TTY -> the board, spinners and
+hidden output. Piped, CI, `--verbose`, or `TERM` unset or `dumb` (no cursor
+to move) -> plain streamed lines, no escape junk in logs.
 
 > [!note] Honest caveat
 > Hidden output means a hang shows a spinner, not the tool's live output.

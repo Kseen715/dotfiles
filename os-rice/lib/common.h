@@ -166,6 +166,10 @@ void tag_pad(Str *out, size_t tag_len);
  * step counter or NULL. The message is a plain `%s`: log text is data. */
 void log_line(Str *out, const char *color_env, const char *tag,
               const char *prefix, const char *msg);
+/* osr_log_hook -- when set, every log line is offered to it first (tag and
+ * message, no prefix); a nonzero return means it was shown, and the line is
+ * not printed. lib/ui.c's board sets it while it is up. */
+extern int (*osr_log_hook)(const char *tag, const char *msg);
 /* osr_info -- an [INFO] line on stdout, printed now. */
 void osr_info(const char *msg);
 /* osr_warn -- a [WARN] line on stderr, printed now. */

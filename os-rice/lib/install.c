@@ -35,6 +35,7 @@
 #include "preflight.h"
 #include "reload.h"
 #include "elevate.h"
+#include "ui.h"
 
 #include <time.h>
 
@@ -579,8 +580,10 @@ static void final_line(const char *module_mode, const char *modules,
     }
 
     str_init(&out);
-    log_line(&out, "OSR_GREEN", "[DONE]", NULL, str_text(&l));
-    out_flush(&out);
+    if (!osr_board_end(str_text(&l))) {
+        log_line(&out, "OSR_GREEN", "[DONE]", NULL, str_text(&l));
+        out_flush(&out);
+    }
     str_freev(&out, &l, (Str *)NULL);
 }
 
@@ -739,10 +742,12 @@ static void run_one(const char *mod, long *n) {
         sprintf(num, "%ld", *n);
         osr_setenv("OSR_STEP_N", num);
     }
-    str_init(&msg);
-    str_addzz(&msg, "module: ", mod, (const char *)NULL);
-    osr_log_step(str_text(&msg));
-    str_free(&msg);
+    if (!osr_board_module(*n, mod)) {
+        str_init(&msg);
+        str_addzz(&msg, "module: ", mod, (const char *)NULL);
+        osr_log_step(str_text(&msg));
+        str_free(&msg);
+    }
 
     if (!osr_module_has(mod)) osr_die("module not found: %s", mod);
     running_mod = mod;
@@ -1025,16 +1030,21 @@ static void resolve_rice(const Args *a, Str *modules, Str *requires_,
     if (requires_->len > 0) check_requires(str_text(requires_));
 }
 
-/* run_modules -- every module in the list, counted as steps 1..n. */
-static void run_modules(const char *modules) {
+/* run_modules -- every module in the list, counted as steps 1..n, under the
+ * board titled title when the output is live. */
+static void run_modules(const char *modules, const char *title) {
     long n = 0;
+    long total = count_words(modules);
     char num[32];
 
-    sprintf(num, "%ld", count_words(modules));
+    sprintf(num, "%ld", total);
     osr_setenv("OSR_STEP_TOTAL", num);
     osr_setenv("OSR_STEP_N", "0");
     running_pid = osr_pid();
     atexit(stopped_hint);
+    /* After stopped_hint: exit handlers run last-registered first, and the
+     * board must be down before the hint prints. */
+    (void)osr_board_begin(title, total);
     each_word(modules, run_word, &n);
 }
 
@@ -1093,7 +1103,20 @@ static int cmd_run(int argc, char **argv) {
     install_self_shim();
 #endif
 
-    run_modules(str_text(&modules));
+    {
+        Str title;
+        str_init(&title);
+        if (a.module_mode[0] != '\0')
+            str_addz(&title, "Installing modules");
+        else
+            str_addzz(&title,
+                      strcmp(env_str("OSR_MODE", "install"), "switch") == 0
+                          ? "Switching to rice '"
+                          : "Ricing '",
+                      str_text(&rice), "'", (const char *)NULL);
+        run_modules(str_text(&modules), str_text(&title));
+        str_free(&title);
+    }
     if (a.module_mode[0] == '\0') finish_rice(str_text(&rice));
 
     final_line(a.module_mode, str_text(&modules),
