@@ -265,6 +265,9 @@ static void startup_env(void) {
         osr_setenv("OSR_LOG", str_text(&log));
         str_free(&log);
     }
+    /* Decided once, so an elevated child appends to this run's file rather
+     * than picking one of its own. */
+    osr_setenv("OSR_ACTION_LOG", osr_action_log());
 
     /* Floors for the step counter, so `osr log info` prints no "[0/0] "
      * prefix when no installer set it, and the live window's height. */

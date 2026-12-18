@@ -1524,6 +1524,7 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
 int osr_run_step_cmd(const char *desc, const char *cmd) {
     HANDLE out_handle = GetStdHandle(STD_OUTPUT_HANDLE);
 
+    osr_log_action("[RUN]", cmd);
     if (!stream_is_console(out_handle) || env_is_set("OSR_VERBOSE")) {
         return run_step_plain(desc, cmd);
     }

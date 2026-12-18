@@ -103,7 +103,13 @@ int main(void) {
             "case \"$_url\" in\n"
             "  *apt.llvm.org/stonking/*) exit 22 ;;\n"
             "  *api.github.com*/releases/latest)\n"
-            "    _json=\"{\\\"tag_name\\\": \\\"${TAG:-v1.2.3}\\\"}\" ;;\n"
+            "    _json=\"{\\\"tag_name\\\": \\\"${TAG:-v1.2.3}\\\"}\" ;;\n",
+            /* Newest first, as GitHub lists them, with a branch tag and a
+             * release candidate on top that an LLVM 23 lookup must skip. */
+            "  *llvm-project/tags*) _json='[{\"name\": \"llvmorg-24-init\"}, "
+            "{\"name\": \"llvmorg-23.1.9-rc1\"}, "
+            "{\"name\": \"llvmorg-23.1.8\"}, "
+            "{\"name\": \"llvmorg-23.1.7\"}]' ;;\n"
             "  *api.github.com*) _json='[{\"name\": \"v1.2.3\"}]' ;;\n"
             /* Both asset namings upstream has used -- zig-<arch>-linux on
              * 0.15+, zig-linux-<arch> on 0.14 and older -- newest first, which
@@ -432,6 +438,41 @@ int main(void) {
         said("found no llvm-toolchain-stonking-23 on apt.llvm.org",
              "clang-format: naming the suite it looked for");
         did_not("apt-get", "clang-format: and nothing is installed");
+        osr_sb_env(&sb, "OSR_CODENAME", "noble");
+
+        build("provide_llvm");
+        ran("apt-get install -y -q clang-23",
+            "llvm: apt.llvm.org's versioned clang is installed");
+        ran("apt-get install -y -q lld-23", "llvm: and its linker");
+        ran("ln -sf /usr/bin/clang++-23 /usr/local/bin/clang++",
+            "llvm: each tool goes on PATH under its plain name");
+        ran("ln -sf /usr/bin/ld.lld-23 /usr/local/bin/ld.lld",
+            "llvm: the linker too");
+
+        /* stonking: apt.llvm.org has no suite, so LLVM's own release. */
+        osr_sb_env(&sb, "OSR_CODENAME", "stonking");
+        osr_sb_env(&sb, "OSR_LLVM_PREFIX", osr_sb_at(&sb, "opt/llvm-23"));
+        osr_sb_write(&sb, "opt/llvm-23/bin/clang", "#!/bin/sh\n", 0755);
+        osr_sb_write(&sb, "opt/llvm-23/.osr-version", "23.1.8\n", 0644);
+        build("provide_clang_format_23");
+        said("LLVM 23.1.8 is already installed",
+             "llvm: the newest 23.x final is picked, not 24-init or an rc");
+        did_not(".tar.zst", "llvm: and a current tree downloads nothing");
+        ran("ln -sf ROOT/opt/llvm-23/bin/clang-format "
+            "/usr/local/bin/clang-format",
+            "llvm: clang-format is linked out of the release tree");
+        did_not("/usr/local/bin/clang++",
+                "llvm: and clang-format-23 links nothing else");
+
+        osr_sb_write(&sb, "opt/llvm-23/.osr-version", "23.1.7\n", 0644);
+        build("provide_llvm");
+        said("upgrading LLVM 23.1.7 -> 23.1.8",
+             "llvm: an older tree in the major is upgraded, naming both");
+        ran("https://github.com/llvm/llvm-project/releases/download/"
+            "llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.zst",
+            "llvm: from LLVM's own release asset for this arch");
+        osr_sb_rm(&sb, "opt");
+        osr_sb_env(&sb, "OSR_LLVM_PREFIX", "");
         osr_sb_env(&sb, "OSR_CODENAME", "noble");
     }
     osr_sb_env(&sb, "OSR_APT_DIR", "");

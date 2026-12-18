@@ -31,6 +31,7 @@
 static void emit(FILE *stream, const char *color_env, const char *tag,
                  const char *prefix, const char *msg) {
     Str out;
+    osr_log_action(tag, msg);
     str_init(&out);
     log_line(&out, color_env, tag, prefix, msg);
     if (out.len > 0) fwrite(str_text(&out), 1, out.len, stream);
@@ -94,6 +95,8 @@ int osr_log_main(int argc, char **argv) {
          * bury the few lines that say what changed. */
         if (env_is_set("OSR_DEBUG"))
             emit(stderr, "OSR_DIM", "[DEBUG]", NULL, msg);
+        else
+            osr_log_action("[DEBUG]", msg);
         return 0;
     }
     if (strcmp(level, "warn") == 0) {

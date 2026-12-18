@@ -120,6 +120,11 @@ os-rice/osr benchmark cpu
 `--verbose` streams command output instead of spinners; that is automatic
 when stdout is not a TTY, so piping to a logfile stays clean.
 
+Every log line and every command run is also appended, with its time and pid,
+to the action log: `/var/log/os-rice.log` when osr may write there (a root
+run), else `os-rice-uid<uid>.log` in `$TMPDIR` or `/tmp`, one per user. Set
+`$OSR_ACTION_LOG` to choose the file.
+
 On a barebone box with no clone yet:
 
 ```sh

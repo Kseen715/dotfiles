@@ -91,7 +91,9 @@ typedef struct {
     X("btop", btop, "x11+wayland", 1)                       \
     X("celluloid", celluloid, "x11+wayland", 0)             \
     X("clang", clang, "x11+wayland", 0)                     \
+    X("clang-23", clang_23, "x11+wayland", 0)               \
     X("clang-format", clang_format, "x11+wayland", 0)       \
+    X("clang-format-23", clang_format_23, "x11+wayland", 0) \
     X("cliphist", cliphist, "wayland", 1)                   \
     X("codecs", codecs, "x11+wayland", 0)                   \
     X("copyq", copyq, "x11", 1)                             \

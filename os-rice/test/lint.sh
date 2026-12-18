@@ -68,17 +68,37 @@ C_FILES="$C_FILES $(find "$OSR_ROOT/lib" "$OSR_ROOT/modules" "$OSR_ROOT/test" \
     -path "$OSR_ROOT/modules/src" -prune -o \
     \( -name '*.c' -o -name '*.h' \) -print)"
 
-if command -v clang-format >/dev/null 2>&1; then
-    sec "clang-format (.clang-format):"
+# Other majors lay out some constructs differently, so only the one the tree
+# is formatted with may judge it: clang-format-<N>, else a plain clang-format
+# of that major.
+CF_MAJOR=$(sed -n 's/^#define OSR_LLVM_MAJOR "\(.*\)"$/\1/p' \
+    "$OSR_ROOT/lib/build.h")
+CF=
+for cand in "clang-format-$CF_MAJOR" clang-format; do
+    command -v "$cand" >/dev/null 2>&1 || continue
+    cf_ver=$("$cand" --version 2>/dev/null |
+        sed -n 's/.*version \([0-9]*\)\..*/\1/p')
+    if [ "$cf_ver" = "$CF_MAJOR" ]; then
+        CF=$cand
+        break
+    fi
+done
+
+if [ -n "$CF" ]; then
+    sec "clang-format $CF_MAJOR (.clang-format):"
     # shellcheck disable=SC2086  # intentional word-split into a file list
-    if clang-format --dry-run --Werror $C_FILES; then
+    if "$CF" --dry-run --Werror $C_FILES; then
         p_ok "(C sources match .clang-format)"
     else
-        p_fail "unformatted C above: clang-format -i <file>"
+        p_fail "unformatted C above: $CF -i <file>"
         FAILED=1
     fi
+elif command -v clang-format >/dev/null 2>&1; then
+    p_warn "clang-format: found major ${cf_ver:-unknown}, not $CF_MAJOR -" \
+        "formatting NOT checked (./osr module clang-format-23)"
 else
-    p_warn "clang-format: not installed - skipping"
+    p_warn "clang-format: not installed - formatting NOT checked" \
+        "(./osr module clang-format-23)"
 fi
 
 # The formatter keeps code within 80 columns but leaves comments and string

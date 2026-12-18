@@ -190,6 +190,19 @@ void osr_success_line(const char *msg);
  * fatal form. */
 void osr_error_line(const char *msg);
 
+/* osr_action_log -- the file every action is recorded in, kept across runs:
+ * $OSR_ACTION_LOG, else /var/log/os-rice.log when this process may append to
+ * it, else os-rice-uid<uid>.log under osr_tmpdir() (os-rice.log on Windows,
+ * whose %TEMP% is per user). Resolved once per process. */
+const char *osr_action_log(void);
+/* osr_log_action -- append "<date> <time> [<pid>] <tag> <msg>" to the action
+ * log. Every log line and every command run passes through it. A log that
+ * cannot be written is skipped: recording never fails the caller. */
+void osr_log_action(const char *tag, const char *msg);
+/* osr_log_argv -- osr_log_action("[RUN]", ...) of argv, each word that a
+ * shell would split sh-quoted, so the line can be pasted back. */
+void osr_log_argv(char *const argv[]);
+
 /* OSR_LOG_MSG_MAX -- how much of one formatted log line is kept. Log text is
  * a message, not a document: everything printed through these is a status
  * line, a path, or a package name. */

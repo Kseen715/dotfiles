@@ -112,6 +112,7 @@ static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
     int log_fd = out_fd < 0 || err_fd < 0 ? osr_board_log_fd() : -1;
     int null_in = -1;
 
+    osr_log_argv(argv);
     if (log_fd >= 0) {
         if (out_fd < 0) out_fd = log_fd;
         if (err_fd < 0) err_fd = log_fd;
@@ -355,6 +356,7 @@ static int capture(char *const argv[], Str *out, int merge_err) {
     int fds[2];
     pid_t pid;
 
+    osr_log_argv(argv);
     if (pipe(fds) != 0) return 0;
     pid = osr_fork();
     if (pid < 0) {
@@ -466,6 +468,7 @@ static int run_step(const char *desc, char *const argv[], int (*fn)(void *ctx),
         return 1;
     }
 
+    if (argv != NULL) osr_log_argv(argv);
     pid = osr_fork();
     if (pid == 0) {
         detach_stdin();
@@ -836,6 +839,7 @@ static int spawn_redirected(char *const argv[], int in_fd, int out_fd,
     int log_fd = out_fd < 0 || err_fd < 0 ? osr_board_log_fd() : -1;
     int null_in = -1;
 
+    osr_log_argv(argv);
     if (log_fd >= 0) {
         if (out_fd < 0) out_fd = log_fd;
         if (err_fd < 0) err_fd = log_fd;
@@ -930,6 +934,7 @@ static int capture(char *const argv[], Str *out, int merge_err) {
     FILE *fp;
     int rc;
 
+    osr_log_argv(argv);
     if (!win_cmdline(cmd, sizeof(cmd), argv)) return 0;
     if (merge_err) {
         if (strlen(cmd) + 6 >= sizeof(cmd)) return 0;

@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -49,6 +50,13 @@
 
 #define OSR_COLS_FLOOR    20 /* below this, fall back to 80 */
 #define OSR_COLS_FALLBACK 80
+
+/* The action log's first choice; the fallback lives under osr_tmpdir(). */
+#define OSR_SYSTEM_LOG "/var/log/os-rice.log"
+/* The bytes a shell word may hold without quoting. */
+static const char sh_plain[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                               "abcdefghijklmnopqrstuvwxyz"
+                               "0123456789_@%+=:,./-";
 
 /* --- Str ------------------------------------------------------------- */
 
@@ -318,6 +326,86 @@ void log_line(Str *out, const char *color_env, const char *tag,
 
 int (*osr_log_hook)(const char *tag, const char *msg) = NULL;
 
+/* --- the action log -------------------------------------------------- */
+
+/* append_text -- len bytes onto the end of path, created 0600 when missing;
+ * 1 on success. One write, so lines from forked children never interleave,
+ * and a symlink is refused: the fallback sits in a shared /tmp. */
+static int append_text(const char *path, const char *text, size_t len) {
+    int fd;
+    long n;
+
+#ifdef _WIN32
+    fd = _open(path, _O_WRONLY | _O_APPEND | _O_CREAT | _O_BINARY,
+               _S_IREAD | _S_IWRITE);
+    if (fd < 0) return 0;
+    n = (long)_write(fd, text, (unsigned)len);
+    _close(fd);
+#else
+    fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0600);
+    if (fd < 0) return 0;
+    n = (long)write(fd, text, len);
+    close(fd);
+#endif
+    return n == (long)len;
+}
+
+const char *osr_action_log(void) {
+    static char path[OSR_PATH_MAX];
+
+    if (env_is_set("OSR_ACTION_LOG")) return env_str("OSR_ACTION_LOG", "");
+    if (path[0] != '\0') return path;
+    if (append_text(OSR_SYSTEM_LOG, "", 0)) {
+        osr_copy_bounded(path, sizeof(path), OSR_SYSTEM_LOG);
+        return path;
+    }
+#ifdef _WIN32
+    osr_path_join(path, sizeof(path), osr_tmpdir(), "os-rice.log");
+#else
+    {
+        /* /tmp is shared, and another user's 0600 file would refuse ours. */
+        char name[48];
+        sprintf(name, "os-rice-uid%ld.log", (long)getuid());
+        osr_path_join(path, sizeof(path), osr_tmpdir(), name);
+    }
+#endif
+    return path;
+}
+
+void osr_log_action(const char *tag, const char *msg) {
+    char stamp[32];
+    time_t now = time(NULL);
+    struct tm *tm = localtime(&now);
+    Str line;
+
+    if (tm == NULL
+        || strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", tm) == 0)
+        strcpy(stamp, "unknown-time");
+
+    str_init(&line);
+    str_addzz(&line, stamp, " [", (const char *)NULL);
+    str_addl(&line, osr_pid());
+    str_addzz(&line, "] ", tag, " ", msg, "\n", (const char *)NULL);
+    append_text(osr_action_log(), str_text(&line), line.len);
+    str_free(&line);
+}
+
+void osr_log_argv(char *const argv[]) {
+    Str line;
+    size_t i;
+
+    str_init(&line);
+    for (i = 0; argv[i] != NULL; i++) {
+        if (i > 0) str_addc(&line, ' ');
+        if (argv[i][0] != '\0' && argv[i][strspn(argv[i], sh_plain)] == '\0')
+            str_addz(&line, argv[i]);
+        else
+            sh_quote(&line, argv[i]);
+    }
+    osr_log_action("[RUN]", str_text(&line));
+    str_free(&line);
+}
+
 /* log_now -- one whole log line on stream (stdout or stderr), printed now.
  * prefix may be NULL. A CLASSIC console is painted through the console API,
  * which interleaves system calls with the writes; ANSI and NONE share the
@@ -326,6 +414,7 @@ static void log_now(FILE *stream, const char *color_env, const char *tag,
                     const char *prefix, const char *msg) {
     Str out;
 
+    osr_log_action(tag, msg);
     if (osr_log_hook != NULL && osr_log_hook(tag, msg)) return;
     if (osr_color_mode(stream == stdout ? 1 : 2) == OSR_COLOR_CLASSIC) {
         osr_paint_tagged(stream, color_env, tag, prefix, msg);
@@ -428,6 +517,8 @@ void osr_warn(const char *msg) {
 void osr_debug_line(const char *msg) {
     if (env_is_set("OSR_DEBUG"))
         log_now(stderr, "OSR_DIM", "[DEBUG]", NULL, msg);
+    else
+        osr_log_action("[DEBUG]", msg);
 }
 
 void osr_error_line(const char *msg) {
@@ -700,6 +791,7 @@ int osr_run_quiet(char *const argv[]) {
     pid_t pid;
     int rc;
 
+    osr_log_argv(argv);
     pid = osr_fork();
     if (pid < 0) return 127;
     if (pid == 0) {
@@ -850,6 +942,7 @@ int osr_run_quiet(char *const argv[]) {
 
     /* _spawnvp: there is no fork, and it takes the same argv as the POSIX
      * body. NUL is the /dev/null. */
+    osr_log_argv(argv);
     fflush(stdout);
     fflush(stderr);
 

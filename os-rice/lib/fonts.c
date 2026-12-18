@@ -104,6 +104,12 @@ int osr_font_installed(const char *name) {
            || registry_has_font_substring(HKEY_CURRENT_USER, name);
 }
 
+/* run_line -- system(cmd), recorded in the action log first. */
+static int run_line(const char *cmd) {
+    osr_log_action("[RUN]", cmd);
+    return system(cmd);
+}
+
 int osr_install_nerd_font(const char *name) {
     char cmd[300];
     char lower[128];
@@ -112,17 +118,18 @@ int osr_install_nerd_font(const char *name) {
     if (osr_font_installed(name)) return 1;
 
     if (osr_have_cmd("scoop")) {
-        system("scoop bucket add nerd-fonts");
+        run_line("scoop bucket add nerd-fonts");
         if (osr_copy_bounded(cmd, sizeof(cmd), "scoop install nerd-fonts/")
             && osr_append_bounded(cmd, sizeof(cmd), name)
-            && osr_append_bounded(cmd, sizeof(cmd), "-NF") && system(cmd) == 0)
+            && osr_append_bounded(cmd, sizeof(cmd), "-NF")
+            && run_line(cmd) == 0)
             return 1;
     }
 
     if (osr_have_cmd("choco")) {
         to_lower_bounded(lower, sizeof(lower), name);
         sprintf(cmd, "choco install nerd-fonts-%s -y", lower);
-        if (system(cmd) == 0) return 1;
+        if (run_line(cmd) == 0) return 1;
     }
 
     return 0;

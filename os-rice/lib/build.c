@@ -602,6 +602,16 @@ static int version_ge(const char *have, const char *want) {
     return hmin >= wmin;
 }
 
+/* tool_at_least -- is `<tool> --version` at least MAJOR.MINOR want? */
+static int tool_at_least(const char *tool, const char *want) {
+    Str have;
+    int ok;
+    str_init(&have);
+    ok = tool_version_2(&have, tool) && version_ge(str_text(&have), want);
+    str_free(&have);
+    return ok;
+}
+
 /* tag_newer -- `sort -V | tail -n 1` over two vN.N.N tags: is a the later
  * release? Dotted numeric compare, leading v ignored. */
 static int tag_newer(const char *a, const char *b) {
@@ -799,6 +809,45 @@ static void gh_asset(Str *out, const char *repo, const Str *tag,
              str_text(tag), "/", asset, (const char *)NULL);
 }
 
+/* newest_tag -- the newest of repo's latest 100 tags that start with want
+ * ("v50.", "llvmorg-23.") and carry no prerelease suffix after it, into out;
+ * 0 when none does. GitHub lists the newest first, so an old major drops off
+ * the page only years after its last release. */
+static int newest_tag(Str *out, const char *repo, const char *want) {
+    Str json, url, tag;
+    size_t wlen = strlen(want);
+    const char *p;
+
+    str_initv(&json, &url, &tag, (Str *)NULL);
+    str_setz(&url, "https://api.github.com/repos/", repo, "/tags?per_page=100",
+             (const char *)NULL);
+    (void)osr_fetch_buffer(&json, url.p);
+    str_reset(out);
+
+    /* Every `"name": "..."` in the payload, not just the first. */
+    p = str_text(&json);
+    while ((p = strstr(p, "\"name\"")) != NULL) {
+        const char *q = p + 6;
+        p = q;
+        while (*q != '\0' && is_space(*q)) q++;
+        if (*q != ':') continue;
+        q++;
+        while (*q != '\0' && is_space(*q)) q++;
+        if (*q != '"') continue;
+        q++;
+        str_reset(&tag);
+        while (*q != '\0' && *q != '"') str_addc(&tag, *q++);
+        if (strncmp(str_text(&tag), want, wlen) != 0
+            || strchr(str_text(&tag) + wlen, '-') != NULL)
+            continue;
+        if (out->len == 0
+            || tag_newer(str_text(&tag) + wlen, str_text(out) + wlen))
+            str_setz(out, str_text(&tag), (const char *)NULL);
+    }
+    str_freev(&json, &url, &tag, (Str *)NULL);
+    return out->len > 0;
+}
+
 /* arch_map -- translate this machine's uname arch into what one vendor calls
  * it, from a NULL-terminated {uname, theirs, ...} table. An arch with no entry
  * ends the run HERE, named, rather than becoming a 404 later. */
@@ -881,15 +930,7 @@ static int provide_yazi_bin(void) {
 
 /* --- chafa ---------------------------------------------------------------- */
 
-int osr_chafa_ok(void) {
-    Str have;
-    int ok;
-    str_init(&have);
-    ok = tool_version_2(&have, "chafa")
-         && version_ge(str_text(&have), OSR_CHAFA_MIN);
-    str_free(&have);
-    return ok;
-}
+int osr_chafa_ok(void) { return tool_at_least("chafa", OSR_CHAFA_MIN); }
 
 /* provide_chafa -- build chafa from the upstream release tarball, for the
  * targets whose chafa is older than OSR_CHAFA_MIN (yazi runs `chafa --probe
@@ -1608,24 +1649,14 @@ static int provide_lsd_tarball(void) {
 
 /* --- fzf ------------------------------------------------------------------ */
 
-int osr_fzf_ok(void) {
-    Str have;
-    int ok;
-    str_init(&have);
-    ok = tool_version_2(&have, "fzf")
-         && version_ge(str_text(&have), OSR_FZF_MIN);
-    str_free(&have);
-    return ok;
-}
+int osr_fzf_ok(void) { return tool_at_least("fzf", OSR_FZF_MIN); }
 
 int osr_clang_format_ok(void) {
-    Str have;
-    int ok;
-    str_init(&have);
-    ok = tool_version_2(&have, "clang-format")
-         && version_ge(str_text(&have), OSR_CLANG_FORMAT_MIN);
-    str_free(&have);
-    return ok;
+    return tool_at_least("clang-format", OSR_LLVM_MAJOR);
+}
+
+int osr_llvm_ok(void) {
+    return tool_at_least("clang", OSR_LLVM_MAJOR) && osr_clang_format_ok();
 }
 
 /* provide_fzf -- fzf from its upstream release tarball, for the releases
@@ -1938,43 +1969,6 @@ static int provide_firefox_mozilla(void) {
     return 1;
 }
 
-/* provide_clang_format -- clang-format OSR_CLANG_FORMAT_MIN from apt.llvm.org,
- * LLVM's own apt repository, for an apt release whose clang-format is older.
- * clang-format-<N> is put on PATH as clang-format through /usr/local/bin,
- * which precedes the distro's /usr/bin. Only warns when apt.llvm.org carries
- * no llvm-toolchain-<codename>-<N> for this release, or cannot be reached:
- * the older clang-format still works. */
-static int provide_clang_format(void) {
-    const char *codename = env_str("OSR_CODENAME", "");
-    Str base, suite, probe, source, pkg_name, exe;
-
-    str_initv(&base, &suite, &probe, &source, &pkg_name, &exe, (Str *)NULL);
-    str_setz(&base, "https://apt.llvm.org/", codename, "/", (const char *)NULL);
-    str_setz(&suite, "llvm-toolchain-", codename, "-", OSR_CLANG_FORMAT_MIN,
-             (const char *)NULL);
-    str_setz(&probe, base.p, "dists/", suite.p, "/Release", (const char *)NULL);
-    if (*codename == '\0' || !osr_fetch_buffer(&source, probe.p)) {
-        osr_warnf("found no %s on apt.llvm.org - clang-format %s is not "
-                  "available for this release",
-                  str_text(&suite), OSR_CLANG_FORMAT_MIN);
-    } else {
-        osr_infof("installing clang-format %s from apt.llvm.org",
-                  OSR_CLANG_FORMAT_MIN);
-        str_setz(&source, base.p, " ", suite.p, " main", (const char *)NULL);
-        str_setz(&probe, "apt.llvm.org/", codename, (const char *)NULL);
-        apt_vendor_repo("apt.llvm.org",
-                        "https://apt.llvm.org/llvm-snapshot.gpg.key", probe.p,
-                        "", str_text(&source));
-        str_setz(&pkg_name, "clang-format-", OSR_CLANG_FORMAT_MIN,
-                 (const char *)NULL);
-        apt_install_from(pkg_name.p);
-        str_setz(&exe, "/usr/bin/", pkg_name.p, (const char *)NULL);
-        link_bin(exe.p, "clang-format");
-    }
-    str_freev(&base, &suite, &probe, &source, &pkg_name, &exe, (Str *)NULL);
-    return 1;
-}
-
 /* provide_betterlockscreen -- the lock screen the i3 config calls for both
  * xss-lock and $mod+Escape, on the distros that do not package it
  * (Debian/Ubuntu). Upstream is a shell script, so the install is a copy from
@@ -2271,6 +2265,188 @@ static void opt_install_tree(const char *prefix, const char *url, long size,
     rm_rf_root(str_text(&tmp));
     if (!ok) osr_die("failed to install %s into %s", what, prefix);
     str_freev(&tmp, &archive, &src, &probe, (Str *)NULL);
+}
+
+/* --- LLVM (apt.llvm.org, else the upstream release) ----------------------
+ * Many releases ship an LLVM older than OSR_LLVM_MAJOR. apt.llvm.org comes
+ * first, so apt keeps it current; else LLVM's own release tarball, a glibc
+ * build for x86_64 and aarch64, in osr_llvm_prefix(). Either way the plain
+ * names are linked into /usr/local/bin, which precedes the distro's /usr/bin.
+ */
+#define LLVM_REPO     "llvm/llvm-project"
+#define LLVM_TAG_STEM "llvmorg-"
+
+/* The tools put on PATH; apt.llvm.org ships each as /usr/bin/<tool>-<N>. */
+static const char *const llvm_tools[] = {
+    "clang", "clang++", "clang-format", "clang-tidy", "clangd", "ld.lld", NULL
+};
+/* The apt.llvm.org packages (each <name>-<N>) that carry llvm_tools. */
+static const char *const llvm_debs[] = { "clang",  "clang-format", "clang-tidy",
+                                         "clangd", "lld",          NULL };
+
+const char *osr_llvm_prefix(void) {
+    return env_str("OSR_LLVM_PREFIX", "/opt/llvm-" OSR_LLVM_MAJOR);
+}
+
+int osr_llvm_release_installed(void) {
+    char stamp[OSR_PATH_MAX];
+    return osr_path_join(stamp, sizeof(stamp), osr_llvm_prefix(),
+                         ".osr-version")
+           && file_exists(stamp);
+}
+
+/* llvm_apt_repo -- add apt.llvm.org's llvm-toolchain-<codename>-<N>; 0 when
+ * this is no apt system, or apt.llvm.org carries no such suite for this
+ * release or cannot be reached. */
+static int llvm_apt_repo(void) {
+    const char *codename = env_str("OSR_CODENAME", "");
+    Str base, suite, probe, source;
+    int ok;
+
+    if (strcmp(osr_mod_pkg(), "apt") != 0 || *codename == '\0') return 0;
+    str_initv(&base, &suite, &probe, &source, (Str *)NULL);
+    str_setz(&base, "https://apt.llvm.org/", codename, "/", (const char *)NULL);
+    str_setz(&suite, "llvm-toolchain-", codename, "-", OSR_LLVM_MAJOR,
+             (const char *)NULL);
+    str_setz(&probe, base.p, "dists/", suite.p, "/Release", (const char *)NULL);
+    ok = osr_fetch_buffer(&source, probe.p);
+    if (ok) {
+        str_setz(&source, base.p, " ", suite.p, " main", (const char *)NULL);
+        str_setz(&probe, "apt.llvm.org/", codename, (const char *)NULL);
+        apt_vendor_repo("apt.llvm.org",
+                        "https://apt.llvm.org/llvm-snapshot.gpg.key", probe.p,
+                        "", str_text(&source));
+    }
+    str_freev(&base, &suite, &probe, &source, (Str *)NULL);
+    return ok;
+}
+
+/* llvm_apt_install -- debs from apt.llvm.org, each as <name>-<N>. Dies on a
+ * failed install. */
+static void llvm_apt_install(const char *const debs[]) {
+    Str name;
+    size_t i;
+
+    str_init(&name);
+    for (i = 0; debs[i] != NULL; i++) {
+        str_setz(&name, debs[i], "-", OSR_LLVM_MAJOR, (const char *)NULL);
+        apt_install_from(name.p);
+    }
+    str_free(&name);
+}
+
+/* llvm_link -- each of tools, found as <dir>/<tool><suffix>, linked onto PATH
+ * under its plain name. */
+static void llvm_link(const char *dir, const char *suffix,
+                      const char *const tools[]) {
+    Str exe;
+    size_t i;
+
+    str_init(&exe);
+    for (i = 0; tools[i] != NULL; i++) {
+        str_setz(&exe, dir, "/", tools[i], suffix, (const char *)NULL);
+        link_bin(exe.p, tools[i]);
+    }
+    str_free(&exe);
+}
+
+/* provide_clang_format -- clang-format OSR_LLVM_MAJOR from apt.llvm.org, for
+ * an apt release whose clang-format is older. Only warns when apt.llvm.org
+ * carries no suite for this release, or cannot be reached: the older
+ * clang-format still works. */
+static int provide_clang_format(void) {
+    static const char *const one[] = { "clang-format", NULL };
+
+    if (!llvm_apt_repo()) {
+        osr_warnf("found no llvm-toolchain-%s-%s on apt.llvm.org - "
+                  "clang-format %s is not available for this release",
+                  env_str("OSR_CODENAME", ""), OSR_LLVM_MAJOR, OSR_LLVM_MAJOR);
+        return 1;
+    }
+    osr_infof("installing clang-format %s from apt.llvm.org", OSR_LLVM_MAJOR);
+    llvm_apt_install(one);
+    llvm_link("/usr/bin", "-" OSR_LLVM_MAJOR, one);
+    return 1;
+}
+
+/* llvm_has_glibc -- is the glibc loader LLVM's release binaries ask for
+ * here? Asked of glibc rather than of musl: a glibc box may carry musl's
+ * loader too. */
+static int llvm_has_glibc(void) {
+    return file_exists(strcmp(arch(), "aarch64") == 0
+                           ? "/lib/ld-linux-aarch64.so.1"
+                           : "/lib64/ld-linux-x86-64.so.2");
+}
+
+/* llvm_release -- LLVM's newest OSR_LLVM_MAJOR.x release into the prefix,
+ * stamped with its version so a rerun upgrades within the major. The tree is
+ * root's: a compiler a root build runs must not be writable by the user. */
+static void llvm_release(const char *prefix) {
+    static const char *const arches[] = { "x86_64", "X64", "aarch64", "ARM64",
+                                          NULL };
+    Str tag, url, stamp, have, file;
+    const char *ver;
+
+    if (!llvm_has_glibc())
+        osr_die("LLVM publishes glibc builds only, and this release ships no "
+                "LLVM %s",
+                OSR_LLVM_MAJOR);
+    str_initv(&tag, &url, &stamp, &have, &file, (Str *)NULL);
+    str_setz(&stamp, prefix, "/.osr-version", (const char *)NULL);
+    str_setz(&file, prefix, "/bin/clang", (const char *)NULL);
+    if (access(str_text(&file), X_OK) == 0) read_stamp(&have, stamp.p);
+    if (!newest_tag(&tag, LLVM_REPO, LLVM_TAG_STEM OSR_LLVM_MAJOR ".")) {
+        if (have.len == 0)
+            osr_die("failed to resolve the latest LLVM %s release",
+                    OSR_LLVM_MAJOR);
+        osr_warnf("could not look up the latest LLVM %s release - keeping %s",
+                  OSR_LLVM_MAJOR, str_text(&have));
+        str_setz(&tag, LLVM_TAG_STEM, str_text(&have), (const char *)NULL);
+    }
+    ver = str_text(&tag) + strlen(LLVM_TAG_STEM);
+
+    if (version_plan("LLVM", str_text(&have), ver)) {
+        str_setz(&file, "LLVM-", ver, "-Linux-", arch_map(arches, "LLVM"),
+                 ".tar.zst", (const char *)NULL);
+        gh_asset(&url, LLVM_REPO, &tag, str_text(&file));
+        opt_install_tree(prefix, str_text(&url), 0, "bin/clang", "llvm");
+        str_setz(&have, ver, "\n", (const char *)NULL);
+        (void)osr_write_root(stamp.p, str_text(&have));
+        (void)osr_chown_r("root:root", prefix);
+    }
+    str_freev(&tag, &url, &stamp, &have, &file, (Str *)NULL);
+}
+
+/* llvm_provide -- what (for the log) at OSR_LLVM_MAJOR: debs from apt.llvm.org
+ * where it carries this release, else LLVM's own release; then tools linked
+ * onto PATH. */
+static int llvm_provide(const char *what, const char *const debs[],
+                        const char *const tools[]) {
+    char bin[OSR_PATH_MAX];
+
+    if (llvm_apt_repo()) {
+        osr_infof("installing %s %s from apt.llvm.org", what, OSR_LLVM_MAJOR);
+        llvm_apt_install(debs);
+        llvm_link("/usr/bin", "-" OSR_LLVM_MAJOR, tools);
+        return 1;
+    }
+    llvm_release(osr_llvm_prefix());
+    if (!osr_path_join(bin, sizeof(bin), osr_llvm_prefix(), "bin"))
+        osr_die("the LLVM prefix is too long: %s", osr_llvm_prefix());
+    llvm_link(bin, "", tools);
+    return 1;
+}
+
+/* provide_llvm -- clang, clang-format and their tools at OSR_LLVM_MAJOR. */
+static int provide_llvm(void) {
+    return llvm_provide("LLVM", llvm_debs, llvm_tools);
+}
+
+/* provide_clang_format_23 -- clang-format alone at OSR_LLVM_MAJOR: from
+ * apt.llvm.org it is one package; LLVM's own release ships the whole tree. */
+static int provide_clang_format_23(void) {
+    static const char *const one[] = { "clang-format", NULL };
+    return llvm_provide("clang-format", one, one);
 }
 
 /* --- Thunderbird (Mozilla release tarball) -------------------------------- */
@@ -3795,40 +3971,15 @@ static int gpaste_typelib_ok(void) {
  * to the newest tag overall if the major is not covered yet. 0 when neither
  * resolves. */
 static int gpaste_tag(Str *out, const char *major) {
-    Str json, want;
-    const char *p;
+    Str want;
+    int ok;
 
-    str_init(&json);
-    (void)osr_fetch_buffer(&json, "https://api.github.com/repos/" GPASTE_REPO
-                                  "/tags?per_page=100");
     str_init(&want);
-    str_addzz(&want, "v", major, ".", (const char *)NULL);
-    str_reset(out);
-
-    /* Every `"name": "v..."` in the payload, not just the first. */
-    p = str_text(&json);
-    while ((p = strstr(p, "\"name\"")) != NULL) {
-        Str tag;
-        const char *q = p + 6;
-        p = q;
-        while (*q != '\0' && is_space(*q)) q++;
-        if (*q != ':') continue;
-        q++;
-        while (*q != '\0' && is_space(*q)) q++;
-        if (*q != '"') continue;
-        q++;
-        if (*q != 'v') continue;
-        str_init(&tag);
-        while (*q != '\0' && *q != '"') str_addc(&tag, *q++);
-        if (strncmp(str_text(&tag), str_text(&want), want.len) == 0
-            && (out->len == 0 || tag_newer(str_text(&tag), str_text(out)))) {
-            str_reset(out);
-            str_addz(out, str_text(&tag));
-        }
-        str_free(&tag);
-    }
-    str_freev(&json, &want, (Str *)NULL);
-    return out->len > 0 || osr_github_latest_quiet(out, GPASTE_REPO);
+    str_setz(&want, "v", major, ".", (const char *)NULL);
+    ok = newest_tag(out, GPASTE_REPO, want.p)
+         || osr_github_latest_quiet(out, GPASTE_REPO);
+    str_free(&want);
+    return ok;
 }
 
 /* gpaste_remove_distro -- apt-get remove the installed distro GPaste
@@ -4104,6 +4255,8 @@ static const Builder builders[] = {
     { "provide_yandex_browser_deb", provide_yandex_browser_deb, 1, 0 },
     { "provide_zen_browser", provide_zen_browser, 1, 0 },
     { "provide_clang_format", provide_clang_format, 0, 0 },
+    { "provide_llvm", provide_llvm, 1, 0 },
+    { "provide_clang_format_23", provide_clang_format_23, 1, 0 },
     { "provide_amneziavpn", provide_amneziavpn, 0, 0 },
     { "provide_gpaste", provide_gpaste, 1, 0 }
 };

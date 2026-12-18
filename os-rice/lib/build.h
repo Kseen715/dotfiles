@@ -106,12 +106,23 @@ int osr_chafa_ok(void);
  * there is no fzf. */
 int osr_fzf_ok(void);
 
-/* OSR_CLANG_FORMAT_MIN -- the clang-format major test/lint.sh formats with:
- * other majors lay out some constructs differently. */
-#define OSR_CLANG_FORMAT_MIN "23"
+/* OSR_LLVM_MAJOR -- the LLVM major modules/clang-23.c installs and the
+ * clang-format major test/lint.sh formats with: other majors lay out some
+ * constructs differently. */
+#define OSR_LLVM_MAJOR "23"
 /* osr_clang_format_ok -- is the clang-format on PATH at least
- * OSR_CLANG_FORMAT_MIN? */
+ * OSR_LLVM_MAJOR? */
 int osr_clang_format_ok(void);
+/* osr_llvm_ok -- are clang and clang-format on PATH both at least
+ * OSR_LLVM_MAJOR? */
+int osr_llvm_ok(void);
+/* osr_llvm_prefix -- where LLVM's own release is installed:
+ * $OSR_LLVM_PREFIX, else /opt/llvm-<OSR_LLVM_MAJOR>. */
+const char *osr_llvm_prefix(void);
+/* osr_llvm_release_installed -- did os-rice install LLVM's own release there?
+ * Then a rerun goes to the builder, which upgrades it within the major, even
+ * though the tools on PATH already meet it. */
+int osr_llvm_release_installed(void);
 
 /* osr_lsd_ok -- does the lsd on PATH run at all? A distro lsd links libgit2
  * and libssh2, and when one goes missing it stops at the dynamic loader

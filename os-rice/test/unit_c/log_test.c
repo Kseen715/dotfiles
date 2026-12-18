@@ -212,6 +212,27 @@ static void test_step_counter(void) {
         "with no total known, the counter is omitted rather than shown as 00/00");
 }
 
+/* test_action_log -- every line, printed or not, lands in the action log with
+ * its time and pid, appended across runs. */
+static void test_action_log(void) {
+    char *text;
+
+    remove(osr_sb_at(&sb, "actions.log"));
+    say("info", "first");
+    say("debug", "hidden");
+    say("error", "last");
+    text = osr_sb_slurp(&sb, "actions.log");
+    osr_assert_true(strstr(text, "] [INFO] first\n") != NULL,
+                    "an info line is recorded in the action log");
+    osr_assert_true(strstr(text, "] [DEBUG] hidden\n") != NULL,
+                    "a debug line is recorded even when it is not printed");
+    osr_assert_true(strstr(text, "] [ERROR] last\n") != NULL,
+                    "the next run appends rather than truncating");
+    osr_assert_true(text[0] >= '0' && text[0] <= '9' && text[10] == ' ',
+                    "each record starts with its date and time");
+    free(text);
+}
+
 int main(void) {
     osr_sb_init(&sb);
     palette(0);
@@ -225,6 +246,7 @@ int main(void) {
     test_all_ascii();
     palette(0);
     test_step_counter();
+    test_action_log();
 
     osr_sb_free(&sb);
     return osr_finish();

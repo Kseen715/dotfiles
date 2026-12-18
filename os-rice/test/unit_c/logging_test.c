@@ -75,6 +75,12 @@ int main(void) {
         &sb, "nanoklogd",
         "runit: and the KERNEL ring reader -- the one that carries the GPU and "
         "ACPI lines a crash investigation needs");
+    {
+        char *actions = osr_sb_slurp(&sb, "actions.log");
+        osr_assert_true(strstr(actions, "] [RUN] sudo xbps-install ") != NULL,
+                        "the package install is recorded in the action log");
+        free(actions);
+    }
 
     /* ================================================================
      * 2. systemd: journald is running, it is just not persistent

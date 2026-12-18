@@ -378,6 +378,7 @@ pid_t osr_fetch_child(const char *backend, const char *url, int write_fd) {
     char *argv[5];
 
     fetch_argv(backend, url, argv);
+    osr_log_argv(argv);
     pid = osr_fork();
     if (pid < 0) return -1;
     if (pid == 0) {
@@ -681,6 +682,7 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
      * percentage in the live window says nothing about which. */
     osr_url_filename(url, name, sizeof(name));
 
+    osr_log_argv(argv);
     fflush(stdout);
     pid = fork();
     if (pid < 0) return osr_run(argv) == 0;

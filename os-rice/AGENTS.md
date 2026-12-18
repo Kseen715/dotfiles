@@ -74,8 +74,12 @@ Configured to the rules above; `sh test/lint.sh` fails on unformatted code.
   headers). `clang-format -i <files>`. `.clang-format-ignore` lists the
   vendored and upstream-shaped files, which keep their own style. Other
   clang-format versions lay out some constructs differently. It does not
-  reflow comments or split strings: wrap those by hand. `./osr module
-  clang-format` installs it (the distro package, else apt.llvm.org).
+  reflow comments or split strings: wrap those by hand. `test/lint.sh` runs
+  `clang-format-23`, else a `clang-format` of major 23, and with neither it
+  says formatting was NOT checked. `./osr module clang-format-23` installs
+  it (apt.llvm.org, else LLVM's own release in `/opt/llvm-23`); `./osr
+  module clang-23` adds clang, clangd, clang-tidy and lld from the same
+  source.
 - Python: ruff with `ruff.toml` (80 columns, target py38: `modules/src/*.py`
   runs on the riced machine's Python). `ruff format .`, `ruff check --fix .`.
   E501 is off: the long lines are patch text matched byte for byte.
