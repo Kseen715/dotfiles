@@ -2,11 +2,13 @@
  * a spinner line under it, repainted in place, collapsing to one [ok]/[!!]
  * line when the step finishes.
  *
- * Two bodies sharing no code: the POSIX one moves the cursor with ANSI
- * escapes, the Windows one with the console API, because an XP or Windows 7
- * console interprets no escape sequence, and unlike color a block that
- * repaints itself has nothing to degrade to. The tag column, the palette and
- * the log lines are lib/common.c's.
+ * Two bodies: the POSIX one moves the cursor with ANSI escapes, the Windows
+ * one with the console API, because an XP or Windows 7 console interprets no
+ * escape sequence, and unlike color a block that repaints itself has nothing
+ * to degrade to. What they share is above the split: the tail window and the
+ * board (ui.h), an install run's one repainted block, whose frames each body
+ * only puts on screen. The tag column, the palette and the log lines are
+ * lib/common.c's.
  *
  * test/unit_c/ui_test.c states what the POSIX window must do. Load-bearing
  * details that look like quirks:
@@ -28,18 +30,29 @@
  * C89 + POSIX, and C89 + Win32.
  */
 #ifndef _WIN32
-
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
 #define _DEFAULT_SOURCE  1
 #define _BSD_SOURCE      1
 #define _DARWIN_C_SOURCE 1
+#endif
 
 #include "common.h"
 #include "cmds.h"
 #include "ui.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/ioctl.h>
@@ -47,6 +60,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <time.h>
+#endif
 
 #define OSR_TAIL_LINES_DEFAULT 5
 #define OSR_SPIN_INTERVAL_NS   200000000L
@@ -251,6 +265,406 @@ static void tail_window(Lines *out, const char *path, long tail_lines,
 }
 
 /* ---------------------------------------------------------------------
+ * the board (ui.h): one core for both bodies
+ *
+ * A frame is built as rows of "<palette name>\t<text>\n", the text already
+ * cut and padded to cols - 1 (tail_window's reason: the rows painted are the
+ * lines written, so the next rewind lands on the block's top). board_put is
+ * the one part each body writes its own way: ANSI escapes, or the console
+ * API that an XP or Windows 7 console needs.
+ *
+ * A module's rows are kept as "<kind><text>\t<right>\n": kind d (a finished
+ * step), i (a log line) or w (a warning), right the step's time or empty.
+ * ------------------------------------------------------------------ */
+
+typedef struct {
+    int on;
+    long pid;   /* the process that began it, the only one that paints it */
+    int failed; /* a step failed: board_fail_tail frames the tail */
+    int painted;
+    char title[128];
+    char mod[128]; /* the module running now, "" between modules */
+    long n, total;
+    double t0, mt0, st0; /* run, module and step start */
+    Str rows;
+    size_t nrows;
+    Str warns; /* "<module>: <message>\n", repeated at the end */
+} Board;
+
+static Board board;
+
+/* The parts each body supplies, below. */
+/* board_live -- may the board go up: stdout is a terminal that repaints. */
+static int board_live(void);
+/* board_put -- write frame over the block painted last, clearing what is left
+ * of it; the frame's rows stay the block when live, else they are output and
+ * the next frame starts under them. */
+static void board_put(const Str *frame, int live);
+/* cursor_show -- show (1) or hide (0) the cursor; hiding also makes sure an
+ * interrupt gives it back. */
+static void cursor_show(int on);
+
+/* mine -- is the board up, and is this the process that paints it. */
+static int mine(void) { return board.on && board.pid == osr_pid(); }
+
+/* now_s -- wall-clock seconds, to a tenth at least. */
+static double now_s(void) {
+#ifdef _WIN32
+    return (double)GetTickCount() / 1000.0;
+#else
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
+#endif
+}
+
+/* fmt_dur -- s as "8.7s", "4m12s" or "1h05m" into buf (at least 16). */
+static void fmt_dur(char *buf, double s) {
+    long t = s > 0 ? (long)(s * 10 + 0.5) : 0;
+    if (t < 600)
+        sprintf(buf, "%ld.%lds", t / 10, t % 10);
+    else if (t < 36000)
+        sprintf(buf, "%ldm%02lds", t / 600, t / 10 % 60);
+    else
+        sprintf(buf, "%ldh%02ldm", t / 36000, t / 600 % 60);
+}
+
+/* frame_row -- one row of left (len bytes) and right flush to the last
+ * column but one, in palette color col ("" for none), onto frame f. */
+static void frame_row(Str *f, const char *col, const char *left, size_t len,
+                      const char *right) {
+    size_t w = (size_t)term_cols() - 1;
+    size_t rl = strlen(right);
+    size_t room, i;
+
+    if (w <= rl + 1) rl = 0; /* too narrow for both: the text wins */
+    room = rl > 0 ? w - rl - 1 : w;
+    if (len > room) len = room;
+    str_addzz(f, col, "\t", (const char *)NULL);
+    str_add(f, left, len);
+    if (rl > 0) {
+        for (i = len; i + rl < w; i++) str_addc(f, ' ');
+        str_addz(f, right);
+    }
+    str_addc(f, '\n');
+}
+
+/* frame_rowz -- frame_row of the whole of a NUL-terminated left. */
+static void frame_rowz(Str *f, const char *col, const char *left,
+                       const char *right) {
+    frame_row(f, col, left, strlen(left), right);
+}
+
+/* frame_module -- " => [n/total] name", right beside it. */
+static void frame_module(Str *f, const char *right) {
+    char head[64];
+    Str l;
+
+    sprintf(head, " => [%ld/%ld] ", board.n, board.total);
+    str_init(&l);
+    str_addzz(&l, head, board.mod, (const char *)NULL);
+    frame_rowz(f, "", str_text(&l), right);
+    str_free(&l);
+}
+
+/* frame_rows -- the module's rows from the first-th on (only the warnings
+ * when warn_only), each in its kind's color. */
+static void frame_rows(Str *f, size_t first, int warn_only) {
+    const char *p = str_text(&board.rows);
+    size_t i = 0;
+
+    while (*p != '\0') {
+        const char *tab = strchr(p, '\t');
+        const char *nl = strchr(tab, '\n');
+        char kind = p[0];
+        if (i++ >= first && (!warn_only || kind == 'w')) {
+            Str left, right;
+            str_initv(&left, &right, (Str *)NULL);
+            str_addz(&left, "    => ");
+            str_add(&left, p + 1, (size_t)(tab - p - 1));
+            str_add(&right, tab + 1, (size_t)(nl - tab - 1));
+            frame_row(f, kind == 'w' ? "OSR_YELLOW" : "OSR_DIM", left.p,
+                      left.len, str_text(&right));
+            str_freev(&left, &right, (Str *)NULL);
+        }
+        p = nl + 1;
+    }
+}
+
+/* rows_add -- one row of kind, its text made one line: log text is data,
+ * and a newline, tab or control byte in it would break the frame. */
+static void rows_add(char kind, const char *text, const char *right) {
+    const char *p;
+    str_addc(&board.rows, kind);
+    for (p = text; *p != '\0'; p++) {
+        unsigned char c = (unsigned char)*p;
+        str_addc(&board.rows, c < 0x20 || c == 0x7f ? ' ' : (char)c);
+    }
+    str_addzz(&board.rows, "\t", right, "\n", (const char *)NULL);
+    board.nrows++;
+}
+
+/* board_paint -- the live frame: the run's line, the module's, its newest
+ * rows, and the running step with its tail when step is not NULL. */
+static void board_paint(const char *step, const char *log) {
+    char t[16], right[64];
+    Str f, l;
+
+    str_initv(&f, &l, (Str *)NULL);
+    fmt_dur(t, now_s() - board.t0);
+    sprintf(right, "%s  (%ld/%ld)", t, board.n > 0 ? board.n - 1 : 0,
+            board.total);
+    str_addzz(&l, "[+] ", board.title, (const char *)NULL);
+    frame_rowz(&f, "", str_text(&l), right);
+    frame_module(&f, "");
+    frame_rows(
+        &f, board.nrows > OSR_BOARD_ROWS ? board.nrows - OSR_BOARD_ROWS : 0, 0);
+    if (step != NULL) {
+        Lines tail;
+        size_t i;
+        str_reset(&l);
+        str_addzz(&l, "    => ", step, (const char *)NULL);
+        fmt_dur(t, now_s() - board.st0);
+        frame_rowz(&f, "OSR_CYAN", str_text(&l), t);
+        tail_window(&tail, log,
+                    env_long("OSR_TAIL_LINES", OSR_TAIL_LINES_DEFAULT),
+                    term_cols() - 7);
+        for (i = 0; i < tail.count; i++) {
+            str_reset(&l);
+            str_addzz(&l, "       ", str_text(&tail.items[i]),
+                      (const char *)NULL);
+            frame_rowz(&f, "OSR_DIM", str_text(&l), "");
+        }
+        lines_free(&tail);
+    }
+    board_put(&f, 1);
+    str_freev(&f, &l, (Str *)NULL);
+}
+
+/* board_settle -- take the board down, leaving the module running now on
+ * screen whole: its line and every row it had, then a failed step's row in
+ * red when failed_step is not NULL. */
+static void board_settle(const char *failed_step) {
+    Str f;
+
+    str_init(&f);
+    if (board.mod[0] != '\0') {
+        frame_module(&f, "");
+        frame_rows(&f, 0, 0);
+    }
+    if (failed_step != NULL) {
+        Str l;
+        char t[16];
+        str_init(&l);
+        str_addzz(&l, "    => ERROR ", failed_step, (const char *)NULL);
+        fmt_dur(t, now_s() - board.st0);
+        frame_rowz(&f, "OSR_RED", str_text(&l), t);
+        str_free(&l);
+    }
+    board_put(&f, 0);
+    str_free(&f);
+    cursor_show(1);
+    board.on = 0;
+}
+
+/* board_close_module -- the module that just ended settles as its line with
+ * its time, and its warnings stay under it. */
+static void board_close_module(void) {
+    char t[16];
+    Str f;
+
+    if (board.mod[0] == '\0') return;
+    str_init(&f);
+    fmt_dur(t, now_s() - board.mt0);
+    frame_module(&f, t);
+    frame_rows(&f, 0, 1);
+    board_put(&f, 0);
+    str_free(&f);
+    str_reset(&board.rows);
+    board.nrows = 0;
+    board.mod[0] = '\0';
+}
+
+/* run_log -- one log line appended to $OSR_LOG, the record of what the
+ * board stopped showing. */
+static void run_log(const char *tag, const char *msg) {
+    FILE *fp =
+        env_is_set("OSR_LOG") ? fopen(env_str("OSR_LOG", ""), "ab") : NULL;
+    if (fp == NULL) return;
+    fprintf(fp, "%-*s%s\n", OSR_TAG_WIDTH, tag, msg);
+    fclose(fp);
+}
+
+/* board_log -- common.c's osr_log_hook: a log line becomes a row of the
+ * module running now. An error takes the board down first and prints as it
+ * always has: it ends the run, and what led to it must stay on screen. */
+static int board_log(const char *tag, const char *msg) {
+    if (!mine()) return 0;
+    run_log(tag, msg);
+    if (strcmp(tag, "[ERROR]") == 0) {
+        board_settle(NULL);
+        return 0;
+    }
+    if (board.mod[0] == '\0') {
+        osr_board_suspend();
+        return 0;
+    }
+    if (strcmp(tag, "[WARN]") == 0) {
+        Str l;
+        str_init(&l);
+        str_addzz(&l, "WARN ", msg, (const char *)NULL);
+        rows_add('w', str_text(&l), "");
+        str_addzz(&board.warns, board.mod, ": ", msg, "\n", (const char *)NULL);
+        str_free(&l);
+    } else {
+        rows_add('i', msg, "");
+    }
+    board_paint(NULL, NULL);
+    return 1;
+}
+
+/* board_atexit -- a run that exits under the board leaves its module on
+ * screen and the cursor visible. */
+static void board_atexit(void) {
+    if (mine()) board_settle(NULL);
+}
+
+/* board_step_end -- a step this process ran under the board finished: a
+ * row with its time, or the board down with the step's row in red. */
+static void board_step_end(int ok, const char *desc) {
+    char t[16];
+    if (!ok) {
+        board.failed = 1;
+        board_settle(desc);
+        return;
+    }
+    fmt_dur(t, now_s() - board.st0);
+    rows_add('d', desc, t);
+    board_paint(NULL, NULL);
+}
+
+/* board_fail_tail -- the last n lines of a failed step's log, framed, to
+ * stderr: the output that explains the red row above it. */
+static void board_fail_tail(long n, const char *log_path) {
+    Lines tail;
+    size_t i;
+    Str o;
+
+    tail_window(&tail, log_path, n, 0);
+    str_init(&o);
+    str_addz(&o, "------\n");
+    for (i = 0; i < tail.count; i++)
+        str_addzz(&o, " > ", str_text(&tail.items[i]), "\n",
+                  (const char *)NULL);
+    str_addz(&o, "------\n");
+    err_flush(&o);
+    str_free(&o);
+    lines_free(&tail);
+}
+
+int osr_board_begin(const char *title, long total) {
+    static int registered = 0;
+
+    if (!board_live()) return 0;
+    memset(&board, 0, sizeof(board));
+    str_initv(&board.rows, &board.warns, (Str *)NULL);
+    strncpy(board.title, title, sizeof(board.title) - 1);
+    board.total = total;
+    board.pid = osr_pid();
+    board.t0 = now_s();
+    board.on = 1;
+    osr_log_hook = board_log;
+    if (!registered) atexit(board_atexit);
+    registered = 1;
+    cursor_show(0);
+    return 1;
+}
+
+int osr_board_module(long n, const char *name) {
+    char head[48];
+    Str l;
+
+    if (!mine()) return 0;
+    board_close_module();
+    board.n = n;
+    strncpy(board.mod, name, sizeof(board.mod) - 1);
+    board.mod[sizeof(board.mod) - 1] = '\0';
+    board.mt0 = now_s();
+    sprintf(head, "[%02ld/%02ld] module: ", n, board.total);
+    str_init(&l);
+    str_addzz(&l, head, name, (const char *)NULL);
+    run_log("[INFO]", str_text(&l));
+    str_free(&l);
+    board_paint(NULL, NULL);
+    return 1;
+}
+
+int osr_board_end(const char *sentence) {
+    char t[16], right[64];
+    const char *p;
+    Str f, l;
+
+    if (!mine()) return 0;
+    board_close_module();
+    str_initv(&f, &l, (Str *)NULL);
+    fmt_dur(t, now_s() - board.t0);
+    sprintf(right, "%s  (%ld/%ld)", t, board.n, board.total);
+    str_addzz(&l, "[+] ", sentence, (const char *)NULL);
+    frame_rowz(&f, "OSR_GREEN", str_text(&l), right);
+    for (p = str_text(&board.warns); *p != '\0';) {
+        const char *nl = strchr(p, '\n');
+        str_reset(&l);
+        str_addz(&l, "WARN ");
+        str_add(&l, p, (size_t)(nl - p));
+        frame_rowz(&f, "OSR_YELLOW", str_text(&l), "");
+        p = nl + 1;
+    }
+    board_put(&f, 0);
+    str_freev(&f, &l, (Str *)NULL);
+    cursor_show(1);
+    run_log("[DONE]", sentence);
+    board.on = 0;
+    return 1;
+}
+
+void osr_board_suspend(void) {
+    Str f;
+    if (!mine() || board.painted == 0) return;
+    str_init(&f);
+    board_put(&f, 0);
+    str_free(&f);
+}
+
+int osr_board_log_fd(void) {
+    if (!board.on || !env_is_set("OSR_LOG")) return -1;
+#ifdef _WIN32
+    if (!_isatty(1)) return -1;
+    return _open(env_str("OSR_LOG", ""), _O_WRONLY | _O_APPEND | _O_CREAT,
+                 _S_IREAD | _S_IWRITE);
+#else
+    if (!isatty(1)) return -1;
+    return open(env_str("OSR_LOG", ""), O_WRONLY | O_APPEND | O_CREAT, 0600);
+#endif
+}
+
+void osr_ui_append_log(const char *step_log) {
+    char *buf;
+    size_t len;
+    FILE *fp;
+
+    buf = slurp(step_log, &len);
+    if (buf == NULL) return;
+    fp = fopen(env_str("OSR_LOG", "/dev/null"), "ab");
+    if (fp != NULL) {
+        if (len > 0) fwrite(buf, 1, len, fp);
+        fclose(fp);
+    }
+    free(buf);
+}
+
+#ifndef _WIN32
+
+/* ---------------------------------------------------------------------
  * the block: paint / erase / final line
  * ------------------------------------------------------------------ */
 
@@ -362,358 +776,63 @@ static void cmd_step_prefix(void) {
     printf("[%02ld/%02ld] ", n, total);
 }
 
-/* ---------------------------------------------------------------------
- * the board (ui.h)
- *
- * A module's rows are kept as "<kind><text>\t<right>\n": kind d (a finished
- * step), i (a log line) or w (a warning), right the step's time or empty.
- * Every row is cut to cols - 1 for tail_window's reason, so the rows painted
- * are the lines written and the next rewind lands on the block's top.
- * ------------------------------------------------------------------ */
+/* --- the board's POSIX half --------------------------------------------- */
 
-typedef struct {
-    int on;
-    long pid;   /* the process that began it, the only one that paints it */
-    int failed; /* a step failed: osr_ui_fail_tail frames the tail */
-    int painted;
-    char title[128];
-    char mod[128]; /* the module running now, "" between modules */
-    long n, total;
-    double t0, mt0, st0; /* run, module and step start */
-    Str rows;
-    size_t nrows;
-    Str warns; /* "<module>: <message>\n", repeated at the end */
-} Board;
+static int board_live(void) { return osr_ui_live(); }
 
-static Board board;
-
-/* mine -- is the board up, and is this the process that paints it. */
-static int mine(void) { return board.on && board.pid == osr_pid(); }
-
-/* now_s -- wall-clock seconds, to a tenth. */
-static double now_s(void) {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (double)tv.tv_sec + (double)tv.tv_usec / 1e6;
-}
-
-/* fmt_dur -- s as "8.7s", "4m12s" or "1h05m" into buf (at least 16). */
-static void fmt_dur(char *buf, double s) {
-    long t = s > 0 ? (long)(s * 10 + 0.5) : 0;
-    if (t < 600)
-        sprintf(buf, "%ld.%lds", t / 10, t % 10);
-    else if (t < 36000)
-        sprintf(buf, "%ldm%02lds", t / 600, t / 10 % 60);
-    else
-        sprintf(buf, "%ldh%02ldm", t / 36000, t / 600 % 60);
-}
-
-/* board_row -- one row of left (len bytes) and right flush to the last
- * column but one, in palette color col (NULL: none), ending the line. */
-static void board_row(Str *o, const char *col, const char *left, size_t len,
-                      const char *right) {
-    size_t w = (size_t)term_cols() - 1;
-    size_t rl = strlen(right);
-    size_t room, i;
-
-    if (w <= rl + 1) rl = 0; /* too narrow for both: the text wins */
-    room = rl > 0 ? w - rl - 1 : w;
-    if (len > room) len = room;
-    str_addc(o, '\r');
-    if (col != NULL) (void)expand_b(o, color(col));
-    str_add(o, left, len);
-    if (rl > 0) {
-        for (i = len; i + rl < w; i++) str_addc(o, ' ');
-        str_addz(o, right);
+/* board_on_signal -- an interrupt while the cursor is hidden: give it back
+ * with write(2), the one output call a handler may make, then die of the
+ * signal as if it had not been caught. */
+static void board_on_signal(int sig) {
+    static const char show[] = "\r\n\033[?25h";
+    if (write(1, show, sizeof(show) - 1) < 0) {
+        /* nothing else is safe to try here */
     }
-    if (col != NULL) (void)expand_b(o, color("OSR_NC"));
-    str_addz(o, "\033[K\n");
+    signal(sig, SIG_DFL);
+    raise(sig);
 }
 
-/* board_rowz -- board_row of the whole of a NUL-terminated left. */
-static void board_rowz(Str *o, const char *col, const char *left,
-                       const char *right) {
-    board_row(o, col, left, strlen(left), right);
+static void cursor_show(int on) {
+    static int guarded = 0;
+
+    if (!isatty(1)) return;
+    if (!on && !guarded) {
+        signal(SIGINT, board_on_signal);
+        signal(SIGTERM, board_on_signal);
+        signal(SIGHUP, board_on_signal);
+        guarded = 1;
+    }
+    fputs(on ? "\033[?25h" : "\033[?25l", stdout);
+    fflush(stdout);
 }
 
-/* module_row -- " => [n/total] name", right beside it. */
-static void module_row(Str *o, const char *right) {
-    char head[64];
-    Str l;
+static void board_put(const Str *frame, int live) {
+    const char *p = str_text(frame);
+    int rows = 0;
+    Str o;
 
-    sprintf(head, " => [%ld/%ld] ", board.n, board.total);
-    str_init(&l);
-    str_addzz(&l, head, board.mod, (const char *)NULL);
-    board_rowz(o, NULL, str_text(&l), right);
-    str_free(&l);
-}
-
-/* rows_paint -- the module's rows from the first-th on (only the warnings
- * when warn_only), each under its kind's color. */
-static void rows_paint(Str *o, size_t first, int warn_only) {
-    const char *p = str_text(&board.rows);
-    size_t i = 0;
-
+    str_init(&o);
+    if (board.painted > 0) emit_cursor_up(&o, board.painted);
     while (*p != '\0') {
         const char *tab = strchr(p, '\t');
         const char *nl = strchr(tab, '\n');
-        char kind = p[0];
-        if (i++ >= first && (!warn_only || kind == 'w')) {
-            Str left, right;
-            str_initv(&left, &right, (Str *)NULL);
-            str_addz(&left, "    => ");
-            str_add(&left, p + 1, (size_t)(tab - p - 1));
-            str_add(&right, tab + 1, (size_t)(nl - tab - 1));
-            board_row(o, kind == 'w' ? "OSR_YELLOW" : "OSR_DIM", left.p,
-                      left.len, str_text(&right));
-            str_freev(&left, &right, (Str *)NULL);
-        }
+        char col[16];
+        size_t cl = (size_t)(tab - p);
+        if (cl >= sizeof(col)) cl = sizeof(col) - 1;
+        memcpy(col, p, cl);
+        col[cl] = '\0';
+        str_addc(&o, '\r');
+        if (cl > 0) (void)expand_b(&o, color(col));
+        str_add(&o, tab + 1, (size_t)(nl - tab - 1));
+        if (cl > 0) (void)expand_b(&o, color("OSR_NC"));
+        str_addz(&o, "\033[K\n");
+        rows++;
         p = nl + 1;
-    }
-}
-
-/* rows_add -- one row of kind, its text made one line: log text is data,
- * and a newline or a control byte in it would break the row count. */
-static void rows_add(char kind, const char *text, const char *right) {
-    const char *p;
-    str_addc(&board.rows, kind);
-    for (p = text; *p != '\0'; p++) {
-        unsigned char c = (unsigned char)*p;
-        str_addc(&board.rows, c < 0x20 || c == 0x7f ? ' ' : (char)c);
-    }
-    str_addzz(&board.rows, "\t", right, "\n", (const char *)NULL);
-    board.nrows++;
-}
-
-/* board_erase -- rewind over the block and clear to the end of the screen. */
-static void board_erase(Str *o) {
-    if (board.painted > 0) {
-        emit_cursor_up(o, board.painted);
-        str_addz(o, "\r\033[J");
-    }
-    board.painted = 0;
-}
-
-/* board_paint -- one frame, built whole and then written over the last one
- * in one write: erasing first would show an empty block while it is built.
- * step and log are the running step's description and log, or NULL. */
-static void board_paint(const char *step, const char *log) {
-    char t[16], right[64];
-    int drawn = 2;
-    Str o, l;
-
-    str_initv(&o, &l, (Str *)NULL);
-    if (board.painted > 0) emit_cursor_up(&o, board.painted);
-    fmt_dur(t, now_s() - board.t0);
-    sprintf(right, "%s  (%ld/%ld)", t, board.n > 0 ? board.n - 1 : 0,
-            board.total);
-    str_addzz(&l, "[+] ", board.title, (const char *)NULL);
-    board_rowz(&o, NULL, str_text(&l), right);
-    module_row(&o, "");
-    if (board.nrows > OSR_BOARD_ROWS) {
-        rows_paint(&o, board.nrows - OSR_BOARD_ROWS, 0);
-        drawn += OSR_BOARD_ROWS;
-    } else {
-        rows_paint(&o, 0, 0);
-        drawn += (int)board.nrows;
-    }
-    if (step != NULL) {
-        Lines tail;
-        size_t i;
-        str_reset(&l);
-        str_addzz(&l, "    => ", step, (const char *)NULL);
-        fmt_dur(t, now_s() - board.st0);
-        board_rowz(&o, "OSR_CYAN", str_text(&l), t);
-        drawn++;
-        tail_window(&tail, log,
-                    env_long("OSR_TAIL_LINES", OSR_TAIL_LINES_DEFAULT),
-                    term_cols() - 7);
-        for (i = 0; i < tail.count; i++) {
-            str_addz(&o, "\r       ");
-            (void)expand_b(&o, color("OSR_DIM"));
-            str_addz(&o, str_text(&tail.items[i]));
-            (void)expand_b(&o, color("OSR_NC"));
-            str_addz(&o, "\033[K\n");
-            drawn++;
-        }
-        lines_free(&tail);
     }
     str_addz(&o, "\033[J");
     out_flush(&o);
-    str_freev(&o, &l, (Str *)NULL);
-    board.painted = drawn;
-}
-
-/* board_settle -- take the board down, leaving the module running now on
- * screen whole: its line and every row it had, then a failed step's row in
- * red when failed_step is not NULL. */
-static void board_settle(const char *failed_step) {
-    Str o;
-
-    str_init(&o);
-    board_erase(&o);
-    if (board.mod[0] != '\0') {
-        module_row(&o, "");
-        rows_paint(&o, 0, 0);
-    }
-    if (failed_step != NULL) {
-        Str l;
-        char t[16];
-        str_init(&l);
-        str_addzz(&l, "    => ERROR ", failed_step, (const char *)NULL);
-        fmt_dur(t, now_s() - board.st0);
-        board_rowz(&o, "OSR_RED", str_text(&l), t);
-        str_free(&l);
-    }
-    str_addz(&o, "\033[?25h");
-    out_flush(&o);
     str_free(&o);
-    board.on = 0;
-}
-
-/* board_close_module -- the module that just ended settles as its line with
- * its time, and its warnings stay under it. */
-static void board_close_module(void) {
-    char t[16];
-    Str o;
-
-    if (board.mod[0] == '\0') return;
-    str_init(&o);
-    board_erase(&o);
-    fmt_dur(t, now_s() - board.mt0);
-    module_row(&o, t);
-    rows_paint(&o, 0, 1);
-    out_flush(&o);
-    str_free(&o);
-    str_reset(&board.rows);
-    board.nrows = 0;
-    board.mod[0] = '\0';
-}
-
-/* run_log -- one log line appended to $OSR_LOG, the record of what the
- * board stopped showing. */
-static void run_log(const char *tag, const char *msg) {
-    FILE *fp =
-        env_is_set("OSR_LOG") ? fopen(env_str("OSR_LOG", ""), "ab") : NULL;
-    if (fp == NULL) return;
-    fprintf(fp, "%-*s%s\n", OSR_TAG_WIDTH, tag, msg);
-    fclose(fp);
-}
-
-/* board_log -- common.c's osr_log_hook: a log line becomes a row of the
- * module running now. An error takes the board down first and prints as it
- * always has: it ends the run, and what led to it must stay on screen. */
-static int board_log(const char *tag, const char *msg) {
-    if (!mine()) return 0;
-    run_log(tag, msg);
-    if (strcmp(tag, "[ERROR]") == 0) {
-        board_settle(NULL);
-        return 0;
-    }
-    if (board.mod[0] == '\0') {
-        osr_board_suspend();
-        return 0;
-    }
-    if (strcmp(tag, "[WARN]") == 0) {
-        Str l;
-        str_init(&l);
-        str_addzz(&l, "WARN ", msg, (const char *)NULL);
-        rows_add('w', str_text(&l), "");
-        str_addzz(&board.warns, board.mod, ": ", msg, "\n", (const char *)NULL);
-        str_free(&l);
-    } else {
-        rows_add('i', msg, "");
-    }
-    board_paint(NULL, NULL);
-    return 1;
-}
-
-/* board_atexit -- a run that exits under the board leaves its module on
- * screen and the cursor visible. */
-static void board_atexit(void) {
-    if (mine()) board_settle(NULL);
-}
-
-int osr_board_begin(const char *title, long total) {
-    static int registered = 0;
-
-    if (!osr_ui_live()) return 0;
-    memset(&board, 0, sizeof(board));
-    str_initv(&board.rows, &board.warns, (Str *)NULL);
-    strncpy(board.title, title, sizeof(board.title) - 1);
-    board.total = total;
-    board.pid = osr_pid();
-    board.t0 = now_s();
-    board.on = 1;
-    osr_log_hook = board_log;
-    if (!registered) atexit(board_atexit);
-    registered = 1;
-    fputs("\033[?25l", stdout);
-    fflush(stdout);
-    return 1;
-}
-
-int osr_board_module(long n, const char *name) {
-    char head[48];
-
-    if (!mine()) return 0;
-    board_close_module();
-    board.n = n;
-    strncpy(board.mod, name, sizeof(board.mod) - 1);
-    board.mod[sizeof(board.mod) - 1] = '\0';
-    board.mt0 = now_s();
-    sprintf(head, "[%02ld/%02ld] module: ", n, board.total);
-    {
-        Str l;
-        str_init(&l);
-        str_addzz(&l, head, name, (const char *)NULL);
-        run_log("[INFO]", str_text(&l));
-        str_free(&l);
-    }
-    board_paint(NULL, NULL);
-    return 1;
-}
-
-int osr_board_end(const char *sentence) {
-    char t[16], right[64];
-    const char *p;
-    Str o, l;
-
-    if (!mine()) return 0;
-    board_close_module();
-    str_initv(&o, &l, (Str *)NULL);
-    fmt_dur(t, now_s() - board.t0);
-    sprintf(right, "%s  (%ld/%ld)", t, board.n, board.total);
-    str_addzz(&l, "[+] ", sentence, (const char *)NULL);
-    board_rowz(&o, "OSR_GREEN", str_text(&l), right);
-    for (p = str_text(&board.warns); *p != '\0';) {
-        const char *nl = strchr(p, '\n');
-        str_reset(&l);
-        str_addz(&l, "WARN ");
-        str_add(&l, p, (size_t)(nl - p));
-        board_rowz(&o, "OSR_YELLOW", str_text(&l), "");
-        p = nl + 1;
-    }
-    str_addz(&o, "\033[?25h");
-    out_flush(&o);
-    str_freev(&o, &l, (Str *)NULL);
-    run_log("[DONE]", sentence);
-    board.on = 0;
-    return 1;
-}
-
-void osr_board_suspend(void) {
-    Str o;
-    if (!mine() || board.painted == 0) return;
-    str_init(&o);
-    board_erase(&o);
-    out_flush(&o);
-    str_free(&o);
-}
-
-int osr_board_log_fd(void) {
-    if (!board.on || !isatty(1) || !env_is_set("OSR_LOG")) return -1;
-    return open(env_str("OSR_LOG", ""), O_WRONLY | O_APPEND | O_CREAT, 0600);
+    board.painted = live ? rows : 0;
 }
 
 /* --- the same loop, for callers inside the core (ui.h) ------------------- */
@@ -758,12 +877,7 @@ static void spin_sleep(void) {
 }
 
 /* cursor_hide_if_tty -- hide the cursor while the block repaints. */
-static void cursor_hide_if_tty(void) {
-    if (isatty(1)) {
-        fputs("\033[?25l", stdout);
-        fflush(stdout);
-    }
-}
+static void cursor_hide_if_tty(void) { cursor_show(0); }
 
 /* spin_until_gone -- spin beside a process this program did not fork, so it
  * cannot be waited for: kill(pid, 0) is the only "still alive?" POSIX offers a
@@ -830,15 +944,7 @@ static void result_block(int painted, const char *tag, const char *col,
 
 void osr_ui_result(int painted, int ok, const char *desc) {
     if (mine()) {
-        char t[16];
-        if (!ok) {
-            board.failed = 1;
-            board_settle(desc);
-            return;
-        }
-        fmt_dur(t, now_s() - board.st0);
-        rows_add('d', desc, t);
-        board_paint(NULL, NULL);
+        board_step_end(ok, desc);
         return;
     }
     result_block(painted, ok ? "[ok]" : "[!!]", ok ? "OSR_GREEN" : "OSR_RED",
@@ -850,40 +956,13 @@ void osr_ui_fail_tail(long n, const char *log_path) {
     char *buf;
 
     if (board.failed && board.pid == osr_pid()) {
-        Lines tail;
-        size_t i;
-        Str o;
-        tail_window(&tail, log_path, n, 0);
-        str_init(&o);
-        str_addz(&o, "------\n");
-        for (i = 0; i < tail.count; i++)
-            str_addzz(&o, " > ", str_text(&tail.items[i]), "\n",
-                      (const char *)NULL);
-        str_addz(&o, "------\n");
-        err_flush(&o);
-        str_free(&o);
-        lines_free(&tail);
+        board_fail_tail(n, log_path);
         return;
     }
     buf = read_tail(log_path, n, &len);
     if (buf == NULL) return;
     fwrite(buf, 1, len, stderr);
     fflush(stderr);
-    free(buf);
-}
-
-void osr_ui_append_log(const char *step_log) {
-    char *buf;
-    size_t len;
-    FILE *fp;
-
-    buf = slurp(step_log, &len);
-    if (buf == NULL) return;
-    fp = fopen(env_str("OSR_LOG", "/dev/null"), "ab");
-    if (fp != NULL) {
-        if (len > 0) fwrite(buf, 1, len, fp);
-        fclose(fp);
-    }
     free(buf);
 }
 
@@ -1039,17 +1118,6 @@ int osr_ui_main(int argc, char **argv) {
  * is spawned with CreateProcess, its output redirected into a temp file that
  * the paint loop tails while it runs.
  */
-
-#include "common.h"
-#include "cmds.h"
-#include "ui.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 
 #define OSR_STEP_TAIL_LINES 5
 #define OSR_STEP_LINE_LEN   300
@@ -1282,6 +1350,117 @@ static int spawn_logged(const char *cmd, const char *log_path,
     return ok != 0;
 }
 
+/* --- the board's Windows half ------------------------------------------- */
+
+static int board_live(void) {
+    return stream_is_console(GetStdHandle(STD_OUTPUT_HANDLE))
+           && !env_is_set("OSR_VERBOSE");
+}
+
+/* board_on_ctrl -- Ctrl+C or a closed console while the cursor is hidden:
+ * give it back, then let the default handler end the process. */
+static BOOL WINAPI board_on_ctrl(DWORD type) {
+    (void)type;
+    cursor_show(1);
+    return FALSE;
+}
+
+static void cursor_show(int on) {
+    static int guarded = 0;
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_CURSOR_INFO ci;
+
+    if (!on && !guarded) {
+        SetConsoleCtrlHandler(board_on_ctrl, TRUE);
+        guarded = 1;
+    }
+    if (GetConsoleCursorInfo(h, &ci)) {
+        ci.bVisible = on ? TRUE : FALSE;
+        SetConsoleCursorInfo(h, &ci);
+    }
+}
+
+/* blank_below -- clear n console rows under the cursor, leaving it where it
+ * is: what is left of a taller block painted last time. */
+static void blank_below(HANDLE h, int n) {
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    COORD at;
+    DWORD written;
+    int k;
+
+    if (n <= 0 || !GetConsoleScreenBufferInfo(h, &csbi)) return;
+    for (k = 0; k < n; k++) {
+        at.X = 0;
+        at.Y = (SHORT)(csbi.dwCursorPosition.Y + k);
+        if (at.Y >= csbi.dwSize.Y) break;
+        FillConsoleOutputCharacterA(h, ' ', (DWORD)csbi.dwSize.X, at, &written);
+    }
+}
+
+static void board_put(const Str *frame, int live) {
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    const char *p = str_text(frame);
+    int rows = 0;
+
+    fflush(stdout);
+    if (!GetConsoleScreenBufferInfo(h, &csbi)) return;
+    if (board.painted > 0) {
+        COORD top;
+        top.X = 0;
+        top.Y = (SHORT)(csbi.dwCursorPosition.Y - board.painted);
+        if (top.Y < 0) top.Y = 0;
+        SetConsoleCursorPosition(h, top);
+    }
+    while (*p != '\0') {
+        const char *tab = strchr(p, '\t');
+        const char *nl = strchr(tab, '\n');
+        char col[16], text[OSR_STEP_LINE_LEN];
+        size_t cl = (size_t)(tab - p);
+        size_t tl = (size_t)(nl - tab - 1);
+        if (cl >= sizeof(col)) cl = sizeof(col) - 1;
+        if (tl >= sizeof(text)) tl = sizeof(text) - 1;
+        memcpy(col, p, cl);
+        col[cl] = '\0';
+        memcpy(text, tab + 1, tl);
+        text[tl] = '\0';
+        step_write_line(h, text,
+                        cl > 0 ? osr_classic_attr(col) : csbi.wAttributes);
+        rows++;
+        p = nl + 1;
+    }
+    blank_below(h, board.painted - rows);
+    board.painted = live ? rows : 0;
+}
+
+/* run_step_board -- run_step_tty under the board: the step is a row of the
+ * module's block while it runs, then a row with its time, or the board down
+ * with the step in red and its tail framed below. Returns cmd's exit code. */
+static int run_step_board(const char *desc, const char *cmd, char *log_path) {
+    PROCESS_INFORMATION pi;
+    DWORD exit_code;
+
+    if (!spawn_logged(cmd, log_path, &pi)) {
+        osr_board_suspend();
+        return run_step_plain(desc, cmd);
+    }
+    board.st0 = now_s();
+    for (;;) {
+        DWORD wait_result = WaitForSingleObject(pi.hProcess, 200);
+        board_paint(desc, log_path);
+        if (wait_result == WAIT_OBJECT_0) break;
+    }
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+
+    osr_ui_append_log(log_path);
+    board_step_end(exit_code == 0, desc);
+    if (exit_code != 0) board_fail_tail(20, log_path);
+    remove(log_path);
+    return (int)exit_code;
+}
+
 /* run_step_tty -- the live spinner path: TTY attached, OSR_VERBOSE unset.
  * Returns cmd's exit code; runs it plain when it cannot be spawned. */
 static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
@@ -1297,14 +1476,12 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
     char status[OSR_STEP_LINE_LEN];
     char result[OSR_STEP_LINE_LEN];
 
+    if (mine()) return run_step_board(desc, cmd, log_path);
     if (!spawn_logged(cmd, log_path, &pi)) return run_step_plain(desc, cmd);
 
-    cursor_was_visible = FALSE;
-    if (GetConsoleCursorInfo(h, &cursor_info)) {
-        cursor_was_visible = cursor_info.bVisible;
-        cursor_info.bVisible = FALSE;
-        SetConsoleCursorInfo(h, &cursor_info);
-    }
+    cursor_was_visible =
+        GetConsoleCursorInfo(h, &cursor_info) && cursor_info.bVisible;
+    cursor_show(0);
 
     painted = 0;
     frame = 0;
@@ -1329,10 +1506,7 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
                     exit_code == 0 ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
                                    : (FOREGROUND_RED | FOREGROUND_INTENSITY));
 
-    if (cursor_was_visible) {
-        cursor_info.bVisible = TRUE;
-        SetConsoleCursorInfo(h, &cursor_info);
-    }
+    if (cursor_was_visible) cursor_show(1);
 
     if (exit_code != 0) {
         char tail[OSR_STEP_TAIL_LINES][OSR_STEP_LINE_LEN];
@@ -1342,6 +1516,7 @@ static int run_step_tty(HANDLE h, const char *desc, const char *cmd,
         for (i = 0; i < tail_count; i++) fprintf(stderr, "%s\n", tail[i]);
     }
 
+    osr_ui_append_log(log_path);
     remove(log_path);
     return (int)exit_code;
 }
@@ -1360,28 +1535,6 @@ int osr_run_step_cmd(const char *desc, const char *cmd) {
         return run_step_tty(out_handle, desc, cmd, log_path);
     }
 }
-
-/* The board is POSIX-only for now: a Windows run keeps the step window. */
-int osr_board_begin(const char *title, long total) {
-    (void)title;
-    (void)total;
-    return 0;
-}
-
-int osr_board_module(long n, const char *name) {
-    (void)n;
-    (void)name;
-    return 0;
-}
-
-int osr_board_end(const char *sentence) {
-    (void)sentence;
-    return 0;
-}
-
-void osr_board_suspend(void) {}
-
-int osr_board_log_fd(void) { return -1; }
 
 int osr_ui_main(int argc, char **argv) {
     /* `osr ui` is a shell-facing surface, and no shell drives this core. */

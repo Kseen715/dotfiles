@@ -105,16 +105,22 @@ static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
     pid_t pid;
     int rc;
     /* Under the board, output nobody captured goes to the run log: written to
-     * the terminal it would land inside the block being repainted. */
+     * the terminal it would land inside the block being repainted. Its prompt
+     * would go there too, so stdin is /dev/null, as for a captured step
+     * (detach_stdin): a command that asks fails at once rather than waiting
+     * on a question nobody can see. sudo asks on /dev/tty, not here. */
     int log_fd = out_fd < 0 || err_fd < 0 ? osr_board_log_fd() : -1;
+    int null_in = -1;
 
     if (log_fd >= 0) {
         if (out_fd < 0) out_fd = log_fd;
         if (err_fd < 0) err_fd = log_fd;
+        if (in_fd < 0) in_fd = null_in = open("/dev/null", O_RDONLY);
     }
     pid = osr_fork();
     if (pid < 0) {
         if (log_fd >= 0) close(log_fd);
+        if (null_in >= 0) close(null_in);
         return 127;
     }
     if (pid == 0) {
@@ -126,6 +132,7 @@ static int spawn_io(char *const argv[], int in_fd, int out_fd, int err_fd) {
     }
     rc = osr_wait(pid);
     if (log_fd >= 0) close(log_fd);
+    if (null_in >= 0) close(null_in);
     return rc < 0 ? 127 : rc;
 }
 
@@ -824,7 +831,16 @@ static int spawn_redirected(char *const argv[], int in_fd, int out_fd,
     int wants[3];
     intptr_t rc;
     int i;
+    /* Under the board, as spawn_io on POSIX: uncaptured output to the run
+     * log, and no console to read a prompt nobody can see from. */
+    int log_fd = out_fd < 0 || err_fd < 0 ? osr_board_log_fd() : -1;
+    int null_in = -1;
 
+    if (log_fd >= 0) {
+        if (out_fd < 0) out_fd = log_fd;
+        if (err_fd < 0) err_fd = log_fd;
+        if (in_fd < 0) in_fd = null_in = _open("NUL", _O_RDONLY);
+    }
     wants[0] = in_fd;
     wants[1] = out_fd;
     wants[2] = err_fd;
@@ -846,6 +862,8 @@ static int spawn_redirected(char *const argv[], int in_fd, int out_fd,
         _dup2(saved[i], i);
         _close(saved[i]);
     }
+    if (log_fd >= 0) _close(log_fd);
+    if (null_in >= 0) _close(null_in);
 
     return (rc < 0) ? 127 : (int)rc;
 }

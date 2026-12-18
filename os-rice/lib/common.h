@@ -126,6 +126,12 @@ int osr_color_mode(int fd);
  * log_line. */
 void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
                       const char *prefix, const char *msg);
+#ifdef _WIN32
+/* osr_classic_attr -- the console attribute (a WORD) standing in for one
+ * palette color, for an old console that takes no escapes. Keyed by the
+ * palette variable rather than by the tag, so a new tag needs no entry. */
+unsigned short osr_classic_attr(const char *color_env);
+#endif
 
 /* osr_term_cols_raw -- the terminal's own width, 0 when nothing can say. The
  * kernel/console half of term_cols; the $COLUMNS override and the floor are

@@ -309,8 +309,11 @@ as one line with its time, and its warnings stay under it; the closing line
 repeats every warning. Each frame is built whole, then written over the last
 one in one write, so the block never blinks empty. Log lines the board
 stopped showing, and the output of commands nothing captures, go to the run
-log. A failed step leaves its module on screen whole, with the failed row
-and the framed tail. Windows keeps the step window above for now.
+log, and such a command reads `/dev/null`, as a captured step does: a
+prompt nobody can see fails at once instead of hanging the run (`sudo` asks
+on `/dev/tty` and is unaffected). A failed step leaves its module on screen
+whole, with the failed row and the framed tail. An interrupt gives the
+hidden cursor back. Windows paints the same frames through the console API.
 
 **Auto-degrade** keys off a TTY on stdout. TTY -> the board, spinners and
 hidden output. Piped, CI, `--verbose`, or `TERM` unset or `dumb` (no cursor

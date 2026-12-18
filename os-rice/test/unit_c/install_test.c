@@ -27,6 +27,7 @@
 #include "../harness.c"
 
 #include <fcntl.h>
+#include <signal.h>
 
 static OsrSandbox sb;
 
@@ -64,13 +65,17 @@ static int run(const char *a, const char *b, const char *c, const char *d,
 
 /* run_tty -- run() with stdout on a pseudo-terminal, the one place the board
  * is up; what the terminal received is the capture. No controlling terminal
- * (setsid, O_NOCTTY), so nothing in the run can reach the suite's own. */
-static int run_tty(const char *a, const char *b, const char *c) {
+ * (setsid, O_NOCTTY), so nothing in the run can reach the suite's own. When
+ * interrupt_at is not NULL, the run's whole process group gets SIGINT once
+ * that text has been painted, as a Ctrl-C would. */
+static int run_tty(const char *a, const char *b, const char *c,
+                   const char *interrupt_at) {
     /* Over 40 lines: the pty, the child, and the read loop that drains it. */
     char *argv[6];
     char buf[4096];
-    int n = 0, master, status;
+    int n = 0, master, status, sent = 0;
     ssize_t got;
+    HStr seen;
     pid_t pid;
     FILE *out;
     HStr script;
@@ -99,27 +104,57 @@ static int run_tty(const char *a, const char *b, const char *c) {
         setsid();
         slave = open(ptsname(master), O_RDWR | O_NOCTTY);
         if (slave < 0) _exit(127);
+        /* stdin too, as a terminal would: what a command under the board
+         * reads instead of it is part of what is checked. */
+        dup2(slave, 0);
         dup2(slave, 1);
         close(slave);
         close(master);
         if (freopen(hs_text(&sb.err), "wb", stderr) == NULL) _exit(127);
-        if (freopen("/dev/null", "rb", stdin) == NULL) _exit(127);
         execve(argv[0], argv, sb.env);
         _exit(127);
     }
     out = fopen(hs_text(&sb.out), "wb");
     if (out == NULL) osr_fail("run_tty", hs_text(&sb.out));
+    hs_init(&seen);
     /* EIO, not 0, is how a pty says the last writer closed it. */
-    while ((got = read(master, buf, sizeof(buf))) != 0) {
+    while ((got = read(master, buf, sizeof(buf) - 1)) != 0) {
         if (got < 0 && errno == EINTR) continue;
         if (got < 0) break;
         fwrite(buf, 1, (size_t)got, out);
+        buf[got] = '\0';
+        hs_add(&seen, buf);
+        if (interrupt_at != NULL && !sent
+            && strstr(hs_text(&seen), interrupt_at) != NULL) {
+            kill(-pid, SIGINT); /* setsid made the child its group's leader */
+            sent = 1;
+        }
     }
+    hs_free(&seen);
     fclose(out);
     close(master);
     hs_free(&script);
     if (waitpid(pid, &status, 0) < 0) osr_fail("run_tty", "waitpid");
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+/* settled_warn -- did a module settle with row right under its line: the
+ * settled line is the one with a time ("<digit>s") at its end, which a live
+ * frame's module line never has. */
+static int settled_warn(const char *row) {
+    const char *p = osr_sb_capture(&sb);
+    HStr tail;
+    int found = 0;
+
+    hs_init(&tail);
+    hs_add(&tail, "s\033[K\r\n\r    => ");
+    hs_add(&tail, row);
+    while ((p = strstr(p, hs_text(&tail))) != NULL && !found) {
+        if (p > osr_sb_capture(&sb) && p[-1] >= '0' && p[-1] <= '9') found = 1;
+        p++;
+    }
+    hs_free(&tail);
+    return found;
 }
 
 /* said -- assert the last run's output contains needle. */
@@ -445,12 +480,12 @@ int main(void) {
     osr_sb_env(&sb, "COLUMNS", "80");
     osr_sb_env(&sb, "OSR_VERBOSE", "");
     osr_sb_env(&sb, "TERM", "dumb");
-    osr_assert_rc(run_tty("--module", "htop", NULL), 0,
+    osr_assert_rc(run_tty("--module", "htop", NULL, NULL), 0,
                   "board: TERM=dumb on a terminal still runs");
     quiet_about("\033[", "board: but plain, since a dumb terminal moves no "
                          "cursor to repaint a block with");
     osr_sb_env(&sb, "TERM", "xterm");
-    osr_assert_rc(run_tty("--module", "htop", "ncdu"), 0,
+    osr_assert_rc(run_tty("--module", "htop", "ncdu", NULL), 0,
                   "board: a run on a terminal succeeds");
     said(" => [1/2] htop", "board: a finished module settles as its line");
     said(" => [2/2] ncdu", "board: and so does the next one");
@@ -470,7 +505,7 @@ int main(void) {
     }
 
     osr_sb_stub(&sb, "apt-get", 1);
-    osr_assert_rc(run_tty("--module", "htop", NULL), 1,
+    osr_assert_rc(run_tty("--module", "htop", NULL, NULL), 1,
                   "board: a failing module fails the run on a terminal too");
     said("    => ERROR ",
          "board: the failed step stays on screen, under its module");
@@ -479,6 +514,52 @@ int main(void) {
          "board: and the hint after it, once the board is down");
     said("\033[?25h", "board: the cursor is given back after a failure too");
     osr_sb_stub(&sb, "apt-get", 0);
+
+    /* A warning stays: under its module once the module settles, and again
+     * at the end. With no lscpu the vendor is unknown, which this module
+     * warns about and carries on from. */
+    osr_sb_stub(&sb, "lscpu", 0);
+    osr_assert_rc(run_tty("--module", "cpu-microcodes", NULL, NULL), 0,
+                  "board: a module that warns still succeeds");
+    osr_assert_true(settled_warn("WARN unknown CPU vendor"),
+                    "board: its warning stays under the module's settled line, "
+                    "where the rows that only said what it was doing are gone");
+    said("WARN cpu-microcodes: unknown CPU vendor",
+         "board: and the closing lines repeat it, with the module's name");
+
+    /* Ctrl-C while the cursor is hidden gives it back: the board's handler
+     * shows it, then the signal ends the run as it would have. */
+    osr_sb_real(&sb, "sleep");
+    osr_sb_stub_body(&sb, "apt-get", "sleep 5\n");
+    run_tty("--module", "htop", NULL, "[+] ");
+    {
+        const char *out = osr_sb_capture(&sb);
+        const char *hid = strstr(out, "\033[?25l");
+        const char *shown = hid != NULL ? strstr(hid, "\033[?25h") : NULL;
+        osr_assert_true(hid != NULL && shown != NULL,
+                        "board: an interrupt gives the hidden cursor back");
+    }
+    osr_sb_stub(&sb, "apt-get", 0);
+
+    /* A command the module runs itself, outside a step, under the board: its
+     * output goes to the run log, and it reads /dev/null, never the
+     * terminal, since a prompt in the run log is one nobody sees ask. ufw's
+     * first policy is three such commands. */
+    osr_sb_stub_body(&sb, "ufw",
+                     "echo ufw-ran\n"
+                     "if [ -t 0 ]; then echo STDIN-IS-A-TTY; fi\n");
+    osr_sb_write(&sb, "run.log", "", 0644);
+    osr_assert_rc(run_tty("--module", "ufw", NULL, NULL), 0,
+                  "board: a module running its own commands succeeds");
+    quiet_about("ufw-ran", "board: their output is not written over it");
+    {
+        char *log = h_slurp(at("run.log"));
+        osr_assert_true(strstr(log, "ufw-ran") != NULL,
+                        "board: it is in the run log instead");
+        osr_assert_true(strstr(log, "STDIN-IS-A-TTY") == NULL,
+                        "board: and none of them had the terminal on stdin");
+        free(log);
+    }
     osr_sb_env(&sb, "OSR_LOG", "");
     osr_sb_env(&sb, "COLUMNS", "");
     osr_sb_env(&sb, "OSR_VERBOSE", "1");

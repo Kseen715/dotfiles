@@ -758,10 +758,7 @@ int osr_color_mode(int fd) {
     return cached[slot];
 }
 
-/* classic_attr -- the console attribute standing in for one palette color.
- * Keyed by the palette variable rather than by the tag, so a new tag needs no
- * entry here. */
-static WORD classic_attr(const char *color_env) {
+unsigned short osr_classic_attr(const char *color_env) {
     if (strcmp(color_env, "OSR_RED") == 0)
         return FOREGROUND_RED | FOREGROUND_INTENSITY;
     if (strcmp(color_env, "OSR_GREEN") == 0)
@@ -782,7 +779,7 @@ void osr_paint_tagged(FILE *stream, const char *color_env, const char *tag,
         (h != INVALID_HANDLE_VALUE) && GetConsoleScreenBufferInfo(h, &csbi);
 
     fflush(stream);
-    if (restore) SetConsoleTextAttribute(h, classic_attr(color_env));
+    if (restore) SetConsoleTextAttribute(h, osr_classic_attr(color_env));
     fprintf(stream, "%-*s", OSR_TAG_WIDTH, tag);
     fflush(stream);
     if (restore) SetConsoleTextAttribute(h, csbi.wAttributes);

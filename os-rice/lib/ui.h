@@ -15,9 +15,10 @@
  * bottom of the screen repainted in place: the run's elapsed time, the module
  * running now with its rows and its step, and that step's tail. A finished
  * module settles above it as one line with its time, keeping its warnings.
- * Only the process that began it paints it; everywhere else, and on Windows,
- * every call below is a no-op that returns 0 and the step window and the log
- * lines print as they always have. */
+ * Only the process that began it paints it; everywhere else every call below
+ * is a no-op that returns 0, and the step window and the log lines print as
+ * they always have. POSIX paints it with ANSI escapes, Windows (down to XP)
+ * with the console API. */
 
 /* osr_board_begin -- put the board up for a run of total modules, under
  * title. Returns 1 when it is up, 0 when the output is not live. */
@@ -41,6 +42,10 @@ void osr_board_suspend(void);
  * terminal. The caller closes it. */
 int osr_board_log_fd(void);
 
+/* osr_ui_append_log -- append the per-step log to $OSR_LOG, so the run log
+ * stays complete. */
+void osr_ui_append_log(const char *step_log);
+
 #ifndef _WIN32
 
 #include <sys/types.h>
@@ -63,10 +68,6 @@ void osr_ui_result(int painted, int ok, const char *desc);
 /* osr_ui_fail_tail -- the last n lines of a failed step's log, raw, to
  * stderr. Nothing when the log is missing or empty. */
 void osr_ui_fail_tail(long n, const char *log_path);
-
-/* osr_ui_append_log -- append the per-step log to $OSR_LOG, so the run log
- * stays complete. */
-void osr_ui_append_log(const char *step_log);
 
 #else /* _WIN32 */
 
