@@ -131,7 +131,7 @@ int main(void) {
             "--max-time 20 -D - -o /dev/null "
             "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/"
             "JetBrainsMono.zip\n",
-            "curl -fsSL -o ROOT/tmp/JetBrainsMono-X --connect-timeout 5 --retry 3 "
+            "curl -fsSL -o ROOT/tmp/JetBrainsMono-X --connect-timeout 5 --retry 3 -C - "
             "https://github.com/ryanoasis/"
             "nerd-fonts/releases/download/v3.4.0/JetBrainsMono.zip\n"
             "sudo -u tester unzip -q -o ROOT/tmp/JetBrainsMono-X -d "
@@ -283,7 +283,7 @@ int main(void) {
             "--max-time 20 -D - -o /dev/null "
             "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/"
             "JetBrainsMono.zip\n",
-            "curl -fsSL -o ROOT/tmp/JetBrainsMono-X --connect-timeout 5 --retry 3 "
+            "curl -fsSL -o ROOT/tmp/JetBrainsMono-X --connect-timeout 5 --retry 3 -C - "
             "https://github.com/ryanoasis/"
             "nerd-fonts/releases/download/v3.4.0/JetBrainsMono.zip\n"
             "sudo -u tester unzip -q -o ROOT/tmp/JetBrainsMono-X -d "

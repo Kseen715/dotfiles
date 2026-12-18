@@ -291,6 +291,10 @@ static int tls_to_file(const char *url, const char *dest) {
 #define POLL_SLICE_NS       100000000L /* 0.1s */
 #define POLL_SLICES_PER_SEC 10
 
+/* DOWNLOAD_ATTEMPTS -- how many runs osr_fetch_download gives a transfer that
+ * keeps dropping while it still makes progress. */
+#define DOWNLOAD_ATTEMPTS 3
+
 /* external_backend -- the downloader program this box has, "" for none. The
  * in-process one (lib/tls.c) is not one of these: it needs no program and is
  * chosen by use_own_tls below. */
@@ -475,7 +479,7 @@ int osr_fetch_buffer(Str *out, const char *url) {
 /* download_argv -- the backend's "write this URL to dest" argv, into argv
  * and NULL-terminated. */
 static void download_argv(const char *backend, const char *url,
-                          const char *dest, char *argv[10]) {
+                          const char *dest, char *argv[12]) {
     size_t n = 0;
     if (strcmp(backend, "curl") == 0) {
         argv[n++] = (char *)"curl";
@@ -488,6 +492,10 @@ static void download_argv(const char *backend, const char *url,
         argv[n++] = (char *)"5";
         argv[n++] = (char *)"--retry";
         argv[n++] = (char *)"3";
+        /* --retry restarts a dropped transfer from byte 0; the next attempt
+         * of osr_fetch_download resumes it from the partial file instead. */
+        argv[n++] = (char *)"-C";
+        argv[n++] = (char *)"-";
         argv[n++] = (char *)url;
     } else if (strcmp(backend, "wget") == 0) {
         argv[n++] = (char *)"wget";
@@ -673,36 +681,16 @@ static long report_progress(const char *name, const char *dest, long total,
     return pct;
 }
 
-int osr_fetch_download(const char *url, const char *dest, long expected) {
-    /* Over 40 lines: the plain run, then the forked one polled for progress. */
-    const char *backend;
-    char *argv[10];
-    long total = expected;
-    long min_bytes = env_long("OSR_PROGRESS_MIN_BYTES", PROGRESS_MIN_DEFAULT);
+/* download_run -- one run of the downloader argv into dest, a progress line
+ * under name per poll when total reaches min_bytes. Returns 1 on exit 0. */
+static int download_run(char *argv[], const char *name, const char *dest,
+                        long total, long min_bytes) {
     long slices = env_long("OSR_DOWNLOAD_POLL", 3) * POLL_SLICES_PER_SEC;
     long last = -1;
-    char name[512];
     pid_t pid, done;
     int status;
 
-    if (osr_theme_only()) return !osr_theme_only_skip("osr_download");
-    /* shortcut: no progress meter over lib/tls.c, whose transfer is blocking
-     * and in process; fork like the argv path if a big one ever looks hung. */
-    if (use_own_tls(url)) return tls_to_file(url, dest) == OSR_NET_OK;
-    backend = osr_fetch_ensure();
-
-    if (*backend == '\0') {
-        osr_warn("no downloader found (need curl, wget, or busybox)");
-        return 0;
-    }
-    download_argv(backend, url, dest, argv);
-    if (total <= 0) total = osr_fetch_remote_size(url);
-    if (total < 0) total = 0;
     if (total < min_bytes) return osr_run(argv) == 0;
-
-    /* Each line names the file: several steps download something, and a bare
-     * percentage in the live window says nothing about which. */
-    osr_url_filename(url, name, sizeof(name));
 
     osr_log_argv(argv);
     fflush(stdout);
@@ -725,6 +713,44 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
      * install that stopped halfway. */
     (void)report_progress(name, dest, total, last);
     return 1;
+}
+
+int osr_fetch_download(const char *url, const char *dest, long expected) {
+    const char *backend;
+    char *argv[12];
+    long total = expected, before;
+    long min_bytes = env_long("OSR_PROGRESS_MIN_BYTES", PROGRESS_MIN_DEFAULT);
+    char name[512];
+    int attempt;
+
+    if (osr_theme_only()) return !osr_theme_only_skip("osr_download");
+    /* shortcut: no progress meter over lib/tls.c, whose transfer is blocking
+     * and in process; fork like the argv path if a big one ever looks hung. */
+    if (use_own_tls(url)) return tls_to_file(url, dest) == OSR_NET_OK;
+    backend = osr_fetch_ensure();
+
+    if (*backend == '\0') {
+        osr_warn("no downloader found (need curl, wget, or busybox)");
+        return 0;
+    }
+    download_argv(backend, url, dest, argv);
+    if (total <= 0) total = osr_fetch_remote_size(url);
+    if (total < 0) total = 0;
+    /* Each line names the file: several steps download something, and a bare
+     * percentage in the live window says nothing about which. */
+    osr_url_filename(url, name, sizeof(name));
+
+    /* A leftover from an older run is not this file's start: -C - would
+     * resume onto it. Only a run that added bytes earns another: a 404
+     * writes nothing and fails once. */
+    (void)unlink(dest);
+    for (attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+        before = file_size(dest);
+        if (download_run(argv, name, dest, total, min_bytes)) return 1;
+        if (file_size(dest) <= before || attempt == DOWNLOAD_ATTEMPTS) break;
+        osr_warnf("%s dropped at %ld bytes - retrying", name, file_size(dest));
+    }
+    return 0;
 }
 
 /* net_usage -- the `osr net` help, to stderr. Returns 2. */

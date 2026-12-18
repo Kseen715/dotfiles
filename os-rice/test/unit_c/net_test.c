@@ -152,7 +152,7 @@ int main(void) {
          "1024");
     osr_assert_log_is(
         &sb,
-        "curl -fsSL -o ROOT/small.tar --connect-timeout 5 --retry 3 "
+        "curl -fsSL -o ROOT/small.tar --connect-timeout 5 --retry 3 -C - "
         "https://example.invalid/small.tar\n",
         "download: one curl -o, and no HEAD probe when the caller gave a size");
     osr_assert_silent(&sb,
@@ -234,6 +234,37 @@ int main(void) {
         net2("download", "https://example.invalid/gone.tar", hs_text(&dest),
              "4194304"),
         1, "download: the fetch's failure survives the progress wrapper");
+    osr_assert_log_is(
+        &sb,
+        "curl -fsSL -o ROOT/gone.tar --connect-timeout 5 --retry 3 -C - "
+        "https://example.invalid/gone.tar\n",
+        "download: a failure that wrote nothing is not retried");
+
+    /* A connection dropped mid-transfer (curl 56 on a 1 GiB LLVM tarball)
+     * gets another run, and -C - makes that run resume, not start over. */
+    curl_stub(
+        "_next=; _dest=\n"
+        "for a in \"$@\"; do\n"
+        "  [ \"$_next\" = dest ] && { _dest=$a; _next=; }\n"
+        "  [ \"$a\" = \"-o\" ] && _next=dest\n"
+        "done\n"
+        "[ -s \"$_dest\" ] && { printf 'TAIL\\n' >>\"$_dest\"; exit 0; }\n"
+        "printf 'HEAD\\n' >\"$_dest\"\n"
+        "exit 56\n");
+    hs_path(&dest, hs_text(&sb.root), "flaky.tar");
+    osr_assert_rc(net2("download", "https://example.invalid/flaky.tar",
+                       hs_text(&dest), "1024"),
+                  0,
+                  "download: a dropped transfer that made progress is retried");
+    osr_assert_log_is(
+        &sb,
+        "curl -fsSL -o ROOT/flaky.tar --connect-timeout 5 --retry 3 -C - "
+        "https://example.invalid/flaky.tar\n"
+        "curl -fsSL -o ROOT/flaky.tar --connect-timeout 5 --retry 3 -C - "
+        "https://example.invalid/flaky.tar\n",
+        "download: the retry is the same resumable curl");
+    osr_assert_file(&sb, "flaky.tar", "HEAD\nTAIL\n",
+                    "download: the retry appends to the partial file");
 
     /* No size from the caller: a Content-Length probe supplies one, so a
      * builder that does not know how big its asset is still gets a meter. */
