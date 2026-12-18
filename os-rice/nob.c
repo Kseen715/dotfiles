@@ -1832,6 +1832,20 @@ static const char *c_red(void) { return use_color() ? "\033[0;31m" : ""; }
 static const char *c_dim(void) { return use_color() ? "\033[2m" : ""; }
 static const char *c_nc(void) { return use_color() ? "\033[0m" : ""; }
 
+/* export_action_log -- point every test's action log (lib/common.h) at one
+ * file under build/, so a suite run never appends to the machine's own. Must
+ * run before the chdir: the path is made absolute from here. */
+static void export_action_log(void) {
+    static char var[4096];
+    snprintf(var, sizeof(var), "OSR_ACTION_LOG=%s/" TEST_BIN_DIR "/actions.log",
+             nob_get_current_dir_temp());
+#ifdef _WIN32
+    _putenv(var);
+#else
+    putenv(var);
+#endif
+}
+
 /* export_readout_env -- the two knobs the test binaries read. Set once in this
  * process so every child inherits them; there is no per-command environment
  * in the subset of nob this file builds against, and no test needs a
@@ -2180,6 +2194,7 @@ static bool run_all_tests(void) {
         export_readout_env();
         readout_active = true;
     }
+    export_action_log();
     failed_count = 0;
     asserts_pass = asserts_fail = 0;
     tests_done = 0;

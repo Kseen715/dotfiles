@@ -525,6 +525,45 @@ void osr_error_line(const char *msg) {
     log_now(stderr, "OSR_RED", "[ERROR]", NULL, msg);
 }
 
+/* fit_left -- text appended to out, cut to width with a "..." marker (D-2:
+ * ASCII, no unicode ellipsis), so the byte counts after it on the line are
+ * never what falls off the right edge. Nothing when width cannot hold even
+ * the marker: on a very narrow terminal the numbers are what matter. */
+static void fit_left(Str *out, const char *text, long width) {
+    size_t len = strlen(text);
+
+    if (width < 4) return;
+    if ((long)len <= width) {
+        str_addz(out, text);
+    } else {
+        str_add(out, text, (size_t)(width - 3));
+        str_addz(out, "...");
+    }
+}
+
+void osr_meter_line(const char *label, long done, long total) {
+    Str line, num;
+    long pct = total > 0 ? done * 100 / total : 100;
+    long cols = env_long("OSR_COLS", term_cols());
+
+    if (pct > 100) pct = 100;
+    str_initv(&line, &num, (Str *)NULL);
+    str_addl(&num, done / 1048576);
+    str_addz(&num, " MiB / ");
+    str_addl(&num, total / 1048576);
+    str_addz(&num, " MiB (");
+    str_addl(&num, pct);
+    str_addz(&num, "%)");
+
+    str_addz(&line, "  ");
+    fit_left(&line, label, cols - (long)num.len - 3);
+    str_addc(&line, ' ');
+    str_add(&line, str_text(&num), num.len);
+    str_addc(&line, '\n');
+    out_flush(&line);
+    str_freev(&line, &num, (Str *)NULL);
+}
+
 /* --- small file helpers ---------------------------------------------- */
 
 char *slurp(const char *path, size_t *len) {

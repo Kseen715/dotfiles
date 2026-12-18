@@ -151,7 +151,9 @@ int main(void) {
     net2("download", "https://example.invalid/small.tar", hs_text(&dest),
          "1024");
     osr_assert_log_is(
-        &sb, "curl -fsSL -o ROOT/small.tar https://example.invalid/small.tar\n",
+        &sb,
+        "curl -fsSL -o ROOT/small.tar --connect-timeout 5 --retry 3 "
+        "https://example.invalid/small.tar\n",
         "download: one curl -o, and no HEAD probe when the caller gave a size");
     osr_assert_silent(&sb,
                       "download: a file under the threshold prints nothing");
@@ -239,7 +241,8 @@ int main(void) {
         &sb, "MiB / 4 MiB",
         "download: a call with no size takes its total from a Content-Length probe");
     osr_assert_log(
-        &sb, "curl -fsSLI --max-time 20 https://example.invalid/probed.tar",
+        &sb,
+        "curl -fsSLI --connect-timeout 5 --retry 2 --max-time 20 https://example.invalid/probed.tar",
         "download: the probe is a HEAD with a timeout, not a second full fetch");
 
     /* A response that will not say how big it is (chunked) falls back to the
@@ -281,6 +284,25 @@ int main(void) {
     osr_assert_out_is(
         &sb, "4194304\n",
         "size: the LAST Content-Length wins -- a redirect hop reports its own");
+    /* GitHub's release-assets CDN stalls on HEAD, leaving only the redirect
+     * hop's own Content-Length: 0. A one-byte ranged GET answers at once. */
+    curl_stub("case \"$*\" in\n"
+              "  *-fsSLI*) printf 'HTTP/1.1 302 Found\\r\\n"
+              "Content-Length: 0\\r\\n\\r\\n' ;;\n"
+              "  *'-r 0-0'*) printf 'HTTP/1.1 302 Found\\r\\n\\r\\n"
+              "HTTP/1.1 206 Partial Content\\r\\n"
+              "Content-Range: bytes 0-0/1196156092\\r\\n\\r\\n' ;;\n"
+              "esac\n");
+    net1("size", "https://example.invalid/x");
+    osr_assert_out_is(&sb, "1196156092\n",
+                      "size: a HEAD with no size falls back to the total in "
+                      "a ranged GET's Content-Range");
+    curl_stub(
+        "case \"$*\" in *-fsSLI*)\n"
+        "  printf 'HTTP/1.1 302 Found\\r\\nContent-Length: 12\\r\\n"
+        "Location: https://cdn.example.invalid/final/tsetup.7.0.9.tar.xz\\r\\n\\r\\n'\n"
+        "  printf 'HTTP/1.1 200 OK\\r\\nContent-Length: 4194304\\r\\n\\r\\n' ;;\n"
+        "esac\n");
     net1("final-url", "https://example.invalid/x");
     osr_assert_out_is(
         &sb, "https://cdn.example.invalid/final/tsetup.7.0.9.tar.xz\n",

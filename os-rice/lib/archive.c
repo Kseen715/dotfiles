@@ -32,9 +32,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifndef _WIN32
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -73,6 +75,64 @@ static const char *const fmt_names[] = { "",     "tar", "gzip", "bzip2", "xz",
  * follow. A .tar.gz is two; a file that claims more than four is a bomb aimed
  * at the recursion, not an archive. */
 #define MAX_DEPTH 4
+
+/* PUMP_MIN -- from this size up ($OSR_PUMP_MIN), a system tar reads the
+ * archive through a metering pump on its stdin rather than by name, so it
+ * shows progress. */
+#define PUMP_MIN (16L * 1048576L)
+
+/* METER_EVERY -- seconds between two progress lines of a vendored
+ * extraction ($OSR_METER_EVERY); one that finishes sooner prints none. */
+#define METER_EVERY 3
+
+/* The progress meter of the vendored path: one archive at a time, named after
+ * the file osr_extract was given, not the scratch file a layer decodes to. */
+static struct {
+    FILE *in;      /* the stream whose position is the progress */
+    long total;    /* its size in bytes */
+    time_t at;     /* when the last line was printed */
+    int shown;     /* a line was printed, so the finished one is owed */
+    int quiet;     /* the caller asked for no progress */
+    char name[96]; /* the archive's file name */
+    char label[128];
+} meter;
+
+/* ------------------------------------------------------------------
+ * the progress meter
+ * --------------------------------------------------------------- */
+
+/* meter_start -- watch in, the open file at path, as phase ("unpacking")
+ * of the archive. */
+static void meter_start(const char *phase, FILE *in, const char *path) {
+    struct stat st;
+
+    if (meter.quiet) return;
+    meter.in = in;
+    meter.total = stat(path, &st) == 0 ? (long)st.st_size : 0;
+    meter.at = time(NULL);
+    meter.shown = 0;
+    sprintf(meter.label, "%.20s %.95s", phase, meter.name);
+}
+
+/* meter_tick -- a progress line, at most every METER_EVERY seconds. */
+static void meter_tick(void) {
+    time_t now;
+
+    if (meter.in == NULL) return;
+    now = time(NULL);
+    if (now - meter.at < env_long("OSR_METER_EVERY", METER_EVERY)) return;
+    meter.at = now;
+    meter.shown = 1;
+    osr_meter_line(meter.label, ftell(meter.in), meter.total);
+}
+
+/* meter_stop -- the finished line when any was shown: a meter that never
+ * closes reads as an install that stopped halfway. */
+static void meter_stop(void) {
+    if (meter.in != NULL && meter.shown)
+        osr_meter_line(meter.label, meter.total, meter.total);
+    meter.in = NULL;
+}
 
 /* ------------------------------------------------------------------
  * sniffing
@@ -308,6 +368,7 @@ static int copy_stream(FILE *in, FILE *out, int64_t bytes) {
         if (got == 0) return 0;
         if (fwrite(buf, 1, got, out) != got) return 0;
         bytes -= (int64_t)got;
+        meter_tick();
     }
     return 1;
 }
@@ -540,18 +601,21 @@ static int tar_member(FILE *f, const TarHdr *h, int64_t size, const char *name,
 
 /* extract_tar -- every member of the tar stream f into o->dest_dir. Returns 0
  * on a bad header or a failed write. */
-static int extract_tar(const OsrExtract *o, FILE *f) {
+static int extract_tar(const OsrExtract *o, FILE *f, const char *first) {
     TarHdr h;
     Str next_name, next_link, pax;
     char name[OSR_PATH_MAX], link[OSR_PATH_MAX], dest[OSR_PATH_MAX];
     int empty = 0, ok = 1;
 
     str_initv(&next_name, &next_link, &pax, (Str *)NULL);
+    if (first != NULL) memcpy(&h, first, TAR_BLK);
 
-    while (ok && fread(&h, 1, TAR_BLK, f) == TAR_BLK) {
+    while (ok && (first != NULL || fread(&h, 1, TAR_BLK, f) == TAR_BLK)) {
         int64_t size;
         int meta;
 
+        first = NULL;
+        meter_tick();
         if (h.name[0] == '\0' && h.chksum[0] == '\0') {
             /* Two zero blocks end the archive; one alone is padding. */
             if (++empty >= 2) break;
@@ -709,6 +773,7 @@ static int decode_gzip(FILE *in, FILE *out) {
         if (in_avail == 0) {
             in_avail = fread(ibuf, 1, DEC_IN, in);
             next_in = ibuf;
+            meter_tick();
         }
         if (in_avail > 0) flags |= TINFL_FLAG_HAS_MORE_INPUT;
         in_bytes = in_avail;
@@ -755,6 +820,7 @@ static int decode_bzip2(FILE *in, FILE *out) {
         if (s.avail_in == 0) {
             s.next_in = ibuf;
             s.avail_in = (unsigned int)fread(ibuf, 1, DEC_IN, in);
+            meter_tick();
             if (s.avail_in == 0) {
                 ok = 0;
                 break;
@@ -817,6 +883,7 @@ static int decode_xz(FILE *in, FILE *out) {
         if (used == have) {
             have = fread(ibuf, 1, DEC_IN, in);
             used = 0;
+            meter_tick();
             if (have == 0) srcFinished = 1;
         }
         inlen = have - used;
@@ -864,6 +931,7 @@ static int decode_zstd(FILE *in, FILE *out) {
         if (zin.pos == zin.size) {
             zin.size = fread(ibuf, 1, DEC_IN, in);
             zin.pos = 0;
+            meter_tick();
             if (zin.size == 0) {
                 ok = 0;
                 break;
@@ -1186,7 +1254,9 @@ static int extract_stream(const OsrExtract *o, int fmt) {
         osr_warnf("archive: cannot open %s", o->archive);
         return 0;
     }
-    ok = (fmt == FMT_TAR) ? extract_tar(o, f) : extract_ar(o, f);
+    meter_start("unpacking", f, o->archive);
+    ok = (fmt == FMT_TAR) ? extract_tar(o, f, NULL) : extract_ar(o, f);
+    meter_stop();
     fclose(f);
     return ok;
 }
@@ -1201,10 +1271,11 @@ static int tmp_name(char *out, unsigned long out_sz, int depth) {
     return osr_path_join(out, out_sz, osr_tmpdir(), base);
 }
 
-/* decode_to -- decompress the fmt stream at archive into the file tmp.
- * Returns 0, warned, when it cannot. */
-static int decode_to(const char *archive, int fmt, const char *tmp) {
-    FILE *in, *out;
+/* decode_into -- decompress the fmt stream at archive into out, metered as
+ * phase. Returns 0, warned, when it cannot; out is left open. */
+static int decode_into(const char *archive, int fmt, FILE *out,
+                       const char *phase) {
+    FILE *in;
     int ok;
 
     in = fopen(archive, "rb");
@@ -1212,12 +1283,7 @@ static int decode_to(const char *archive, int fmt, const char *tmp) {
         osr_warnf("archive: cannot open %s", archive);
         return 0;
     }
-    out = fopen(tmp, "wb");
-    if (out == NULL) {
-        fclose(in);
-        osr_warnf("archive: cannot write %s", tmp);
-        return 0;
-    }
+    meter_start(phase, in, archive);
     switch (fmt) {
     case FMT_GZIP: ok = decode_gzip(in, out); break;
     case FMT_BZIP2: ok = decode_bzip2(in, out); break;
@@ -1225,11 +1291,92 @@ static int decode_to(const char *archive, int fmt, const char *tmp) {
     case FMT_ZSTD: ok = decode_zstd(in, out); break;
     default: ok = 0; break;
     }
+    meter_stop();
     fclose(in);
-    if (fclose(out) != 0) ok = 0;
     if (!ok) osr_warnf("archive: cannot decompress %s", archive);
     return ok;
 }
+
+/* decode_to -- decompress the fmt stream at archive into the file tmp.
+ * Returns 0, warned, when it cannot. */
+static int decode_to(const char *archive, int fmt, const char *tmp) {
+    FILE *out = fopen(tmp, "wb");
+    int ok;
+
+    if (out == NULL) {
+        osr_warnf("archive: cannot write %s", tmp);
+        return 0;
+    }
+    ok = decode_into(archive, fmt, out, "decompressing");
+    if (fclose(out) != 0) ok = 0;
+    return ok;
+}
+
+#ifndef _WIN32
+/* decode_child -- a child decoding the fmt stream at archive into a pipe,
+ * metered as unpacking; the read end, NULL when there is none. The caller
+ * reads it to EOF (or kills *pid) and reaps *pid. */
+static FILE *decode_child(const char *archive, int fmt, pid_t *pid) {
+    int fds[2];
+    FILE *r;
+
+    if (pipe(fds) != 0) return NULL;
+    *pid = osr_fork();
+    if (*pid == 0) {
+        FILE *w;
+        close(fds[0]);
+        w = fdopen(fds[1], "wb");
+        _exit(w != NULL && decode_into(archive, fmt, w, "unpacking")
+                      && fclose(w) == 0
+                  ? 0
+                  : 1);
+    }
+    close(fds[1]);
+    r = *pid > 0 ? fdopen(fds[0], "rb") : NULL;
+    if (r == NULL) {
+        close(fds[0]);
+        if (*pid > 0) {
+            kill(*pid, SIGKILL);
+            (void)osr_wait(*pid);
+        }
+    }
+    return r;
+}
+
+/* stream_tar -- a compressed tar unpacked straight off the decoder, with no
+ * scratch copy of the whole tar: a toolchain's runs to gigabytes. -1 when
+ * the stream holds no tar (the caller takes the scratch path), else the
+ * result. */
+static int stream_tar(const OsrExtract *o, int fmt) {
+    char first[TAR_BLK];
+    pid_t pid;
+    FILE *f = decode_child(o->archive, fmt, &pid);
+    size_t n;
+    int ok;
+
+    if (f == NULL) return -1;
+    n = fread(first, 1, sizeof(first), f);
+    if (n != sizeof(first)
+        || sniff_bytes((const unsigned char *)first, n) != FMT_TAR) {
+        kill(pid, SIGKILL);
+        fclose(f);
+        (void)osr_wait(pid);
+        return -1;
+    }
+
+    ok = extract_tar(o, f, first);
+    if (ok) {
+        /* The decoder writes the tar's trailing padding after the reader
+         * stopped at the end marker: drain it so the child exits cleanly. */
+        while (fread(first, 1, sizeof(first), f) > 0) continue;
+    } else {
+        kill(pid, SIGKILL);
+    }
+    fclose(f);
+    if (osr_wait(pid) != 0) ok = 0;
+    return ok;
+}
+#endif
 
 /* extract_plain -- the decompressed file tmp as a member named after
  * o->archive minus its last suffix (`foo.txt.gz` gives `foo.txt`, as gunzip
@@ -1274,6 +1421,10 @@ static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
         osr_warnf("archive: %s is nested too deeply", o->archive);
         return 0;
     }
+#ifndef _WIN32
+    ok = stream_tar(o, fmt);
+    if (ok >= 0) return ok;
+#endif
     if (!tmp_name(tmp, sizeof(tmp), depth)) return 0;
     ok = decode_to(o->archive, fmt, tmp);
     if (ok) {
@@ -1333,6 +1484,95 @@ static const char *tar_tool(void) {
     return osr_have_cmd("bsdtar") ? "bsdtar" : NULL;
 }
 
+/* TarCodec -- what tar needs for one compressed format: the program it runs
+ * (without it GNU tar fails after printing an error, and the vendored decoder
+ * is the better first try), and the option naming it for a pipe, where tar
+ * cannot sniff. */
+typedef struct {
+    int fmt;
+    const char *prog;
+    const char *flag;
+} TarCodec;
+
+static const TarCodec tar_codecs[] = { { FMT_GZIP, "gzip", "-z" },
+                                       { FMT_BZIP2, "bzip2", "-j" },
+                                       { FMT_XZ, "xz", "-J" },
+                                       { FMT_ZSTD, "zstd", "--zstd" } };
+
+/* tar_codec -- fmt's row, NULL for a plain tar or a format tar does not
+ * read. */
+static const TarCodec *tar_codec(int fmt) {
+    size_t i;
+    for (i = 0; i < sizeof(tar_codecs) / sizeof(tar_codecs[0]); i++)
+        if (tar_codecs[i].fmt == fmt) return &tar_codecs[i];
+    return NULL;
+}
+
+#ifndef _WIN32
+/* pump -- the file at path written to fd, metered as unpacking; 1 when all
+ * of it went. A reader that quits early ends this child with SIGPIPE. */
+static int pump(const char *path, int fd) {
+    char buf[65536];
+    FILE *in = fopen(path, "rb");
+    size_t n, off;
+    long w;
+    int ok = in != NULL;
+
+    if (ok) meter_start("unpacking", in, path);
+    while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        for (off = 0; ok && off < n; off += (size_t)w) {
+            w = (long)write(fd, buf + off, n - off);
+            if (w <= 0) ok = 0;
+        }
+        meter_tick();
+    }
+    meter_stop();
+    if (in != NULL) fclose(in);
+    close(fd);
+    return ok;
+}
+
+/* run_pumped -- argv (a tar reading "-") as o asks, root or the user, fed
+ * o->archive by a pump child. Returns tar's exit status. */
+static int run_pumped(const OsrExtract *o, char *const argv[]) {
+    int fds[2];
+    pid_t pid;
+    int rc;
+
+    if (pipe(fds) != 0) return 127;
+    pid = osr_fork();
+    if (pid < 0) {
+        close(fds[0]);
+        close(fds[1]);
+        return 127;
+    }
+    if (pid == 0) {
+        close(fds[0]);
+        _exit(pump(o->archive, fds[1]) ? 0 : 1);
+    }
+    /* Closed before tar starts, or tar never sees the end of its input. */
+    close(fds[1]);
+    rc = o->as_user   ? osr_run_user_in(argv, fds[0])
+         : o->as_root ? osr_run_root_in(argv, fds[0])
+                      : osr_run_in(argv, fds[0]);
+    close(fds[0]);
+    (void)osr_wait(pid);
+    return rc;
+}
+
+/* pumped -- should tar read o->archive (fmt) through run_pumped: shown,
+ * big enough to be worth a meter, and a format tar can be told on a pipe. */
+static int pumped(const OsrExtract *o, int fmt) {
+    struct stat st;
+    return !o->quiet && (fmt == FMT_TAR || tar_codec(fmt) != NULL)
+           && stat(o->archive, &st) == 0
+           && (long)st.st_size >= env_long("OSR_PUMP_MIN", PUMP_MIN);
+}
+#else
+#define pumped(o, fmt)      0
+#define run_pumped(o, argv) 127
+#endif
+
 /* system_tool -- extract with the system's own tool when there is one for
  * fmt: tar for tar and every compression it reads itself, unzip for zip (but
  * not with strip_components, which it lacks). Returns 1 when the tool ran
@@ -1365,6 +1605,9 @@ static int system_tool(const OsrExtract *o, int fmt) {
     }
     if (tool == NULL) return 0;
     if (strcmp(tool, "unzip") == 0 && o->strip_components > 0) return 0;
+    if (strcmp(tool, "tar") == 0 && tar_codec(fmt) != NULL
+        && !osr_have_cmd(tar_codec(fmt)->prog))
+        return 0;
 
     argv[n++] = (char *)tool;
     if (strcmp(tool, "unzip") == 0) {
@@ -1373,18 +1616,27 @@ static int system_tool(const OsrExtract *o, int fmt) {
         argv[n++] = (char *)o->archive;
         argv[n++] = (char *)"-d";
         argv[n++] = (char *)o->dest_dir;
+    } else if (strcmp(tool, "tar") == 0 && pumped(o, fmt)) {
+        argv[n++] = (char *)"-x";
+        if (tar_codec(fmt) != NULL) argv[n++] = (char *)tar_codec(fmt)->flag;
+        argv[n++] = (char *)"-f";
+        argv[n++] = (char *)"-";
+        argv[n++] = (char *)"-C";
+        argv[n++] = (char *)o->dest_dir;
     } else {
         argv[n++] = (char *)"-xf";
         argv[n++] = (char *)o->archive;
         argv[n++] = (char *)"-C";
         argv[n++] = (char *)o->dest_dir;
-        if (o->strip_components > 0) {
-            sprintf(strip, "--strip-components=%d", o->strip_components);
-            argv[n++] = strip;
-        }
+    }
+    if (strcmp(tool, "unzip") != 0 && o->strip_components > 0) {
+        sprintf(strip, "--strip-components=%d", o->strip_components);
+        argv[n++] = strip;
     }
     argv[n] = NULL;
 
+    if (strcmp(tool, "tar") == 0 && pumped(o, fmt))
+        return run_pumped(o, argv) == 0;
     if (o->as_user)
         return (o->quiet ? osr_run_user_quiet(argv) : osr_run_user(argv)) == 0;
     return (o->as_root ? osr_run_root(argv) : osr_run(argv)) == 0;
@@ -1411,6 +1663,8 @@ int osr_extract(const OsrExtract *o) {
     }
 
     fmt = sniff_file(o->archive);
+    meter.quiet = o->quiet;
+    sprintf(meter.name, "%.95s", osr_basename(o->archive));
     if (o->allow_system && system_tool(o, fmt)) return 1;
     if (fmt == FMT_UNKNOWN) {
         osr_warnf("archive: %s is in no format this program reads", o->archive);

@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #ifndef _WIN32
+#include <fcntl.h>
 #include <unistd.h> /* symlink(), for the nofollow case */
 #endif
 
@@ -117,6 +118,89 @@ static void case_tree(const char *fixture, const char *tag) {
 #endif
 }
 
+#ifndef _WIN32
+/* extract_output -- osr_extract of o with stdout captured and
+ * $OSR_METER_EVERY=0, so even a tiny fixture prints its meter. The text,
+ * malloc'd; *ok is the extraction's result. */
+static char *extract_output(const OsrExtract *o, int *ok) {
+    char out[OSR_PATH_MAX];
+    char *text;
+    size_t len;
+    int saved, fd;
+
+    if (!osr_copy_bounded(out, sizeof(out), dest_for("meter.out")))
+        return (char *)calloc(1, 1);
+    osr_setenv("OSR_METER_EVERY", "0");
+    fflush(stdout);
+    saved = dup(1);
+    fd = open(out, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    dup2(fd, 1);
+    close(fd);
+    *ok = osr_extract(o);
+    fflush(stdout);
+    dup2(saved, 1);
+    close(saved);
+    osr_unsetenv("OSR_METER_EVERY");
+
+    text = slurp(out, &len);
+    remove(out);
+    return text != NULL ? text : (char *)calloc(1, 1);
+}
+
+/* case_meter -- the vendored path streams a .tar.zst into the tar reader
+ * and meters it under the archive's own name, closing at 100%. */
+static void case_meter(void) {
+    char dest[OSR_PATH_MAX];
+    OsrExtract o;
+    char *text;
+    int ok;
+
+    osr_extract_init(&o);
+    o.archive = "fixtures/archives/plain.tar.zst";
+    osr_copy_bounded(dest, sizeof(dest), dest_for("meter"));
+    o.dest_dir = dest; /* dest_for's buffer is reused by extract_output */
+    o.allow_system = 0;
+    text = extract_output(&o, &ok);
+    osr_t_true("meter: the streamed extraction lands the tree",
+               ok && file_is(o.dest_dir, "p/hello.txt", "hello\n"));
+    osr_t_true("meter: the unpack is shown, named after the archive",
+               strstr(text, "unpacking plain.tar.zst ") != NULL);
+    osr_t_true("meter: a .tar.zst streams into the tar reader, with no "
+               "decompressed scratch copy to show a phase for",
+               strstr(text, "decompressing") == NULL);
+    osr_t_true("meter: and it closes at 100%",
+               strstr(text, "(100%)\n") != NULL);
+    free(text);
+}
+
+/* case_pump -- a system tar reading a big archive is fed through the pump,
+ * so it is metered too. $OSR_PUMP_MIN=0 makes the fixture big enough. */
+static void case_pump(void) {
+    char dest[OSR_PATH_MAX];
+    OsrExtract o;
+    char *text;
+    int ok;
+
+    if (!osr_path_lookup("tar", NULL) || !osr_path_lookup("gzip", NULL)) {
+        osr_t_ok("pump: skipped, no tar and gzip on this box");
+        return;
+    }
+    osr_setenv("OSR_PUMP_MIN", "0");
+    osr_extract_init(&o);
+    o.archive = "fixtures/archives/plain.tar.gz";
+    osr_copy_bounded(dest, sizeof(dest), dest_for("pump"));
+    o.dest_dir = dest; /* dest_for's buffer is reused by extract_output */
+    text = extract_output(&o, &ok);
+    osr_unsetenv("OSR_PUMP_MIN");
+    osr_t_true("pump: the system tar lands the tree from its stdin",
+               ok && file_is(o.dest_dir, "p/hello.txt", "hello\n"));
+    osr_t_true("pump: and the bytes fed to it are metered",
+               strstr(text, "unpacking plain.tar.gz ") != NULL
+                   && strstr(text, "(100%)\n") != NULL);
+    free(text);
+}
+#endif
+
 int main(void) {
     /* Over 40 lines: one block per case. */
     const char *dest;
@@ -140,6 +224,10 @@ int main(void) {
     case_tree("plain.tar.zst", "zst");
     case_tree("plain.zip", "zip");
     case_tree("plain.7z", "7z");
+#ifndef _WIN32
+    case_meter();
+    case_pump();
+#endif
 
     /* strip_components drops the leading directory, which is what every
      * `tar --strip-components=1` call site in lib/build.c wants. */

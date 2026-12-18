@@ -211,6 +211,10 @@ int osr_run_user(char *const argv[]) {
     return run_as(argv, osr_mod_user(), -1, 0, 0);
 }
 
+int osr_run_in(char *const argv[], int in_fd) {
+    return spawn_io(argv, in_fd, -1, -1);
+}
+
 int osr_run_user_in(char *const argv[], int in_fd) {
     return run_as(argv, osr_mod_user(), in_fd, 0, 0);
 }
@@ -891,6 +895,10 @@ static int run_quiet(char *const argv[]) {
 
 int osr_run_root_quiet(char *const argv[]) { return run_quiet(argv); }
 int osr_run_user_quiet(char *const argv[]) { return run_quiet(argv); }
+
+int osr_run_in(char *const argv[], int in_fd) {
+    return spawn_redirected(argv, in_fd, -1, -1);
+}
 
 int osr_run_user_in(char *const argv[], int in_fd) {
     return spawn_redirected(argv, in_fd, -1, -1);

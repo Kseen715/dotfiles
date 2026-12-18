@@ -475,13 +475,19 @@ int osr_fetch_buffer(Str *out, const char *url) {
 /* download_argv -- the backend's "write this URL to dest" argv, into argv
  * and NULL-terminated. */
 static void download_argv(const char *backend, const char *url,
-                          const char *dest, char *argv[6]) {
+                          const char *dest, char *argv[10]) {
     size_t n = 0;
     if (strcmp(backend, "curl") == 0) {
         argv[n++] = (char *)"curl";
         argv[n++] = (char *)"-fsSL";
         argv[n++] = (char *)"-o";
         argv[n++] = (char *)dest;
+        /* A dead CDN node otherwise holds the connect for minutes with the
+         * meter at 0%; a retry lands on another. */
+        argv[n++] = (char *)"--connect-timeout";
+        argv[n++] = (char *)"5";
+        argv[n++] = (char *)"--retry";
+        argv[n++] = (char *)"3";
         argv[n++] = (char *)url;
     } else if (strcmp(backend, "wget") == 0) {
         argv[n++] = (char *)"wget";
@@ -498,20 +504,31 @@ static void download_argv(const char *backend, const char *url,
     argv[n] = NULL;
 }
 
+/* add_probe_limits -- the curl options of a metadata probe: a dead CDN node
+ * (GitHub's release-assets host drops some connections outright) is given up
+ * on after 5 seconds and retried, rather than eating the whole 20. */
+static void add_probe_limits(char **argv, size_t *n) {
+    argv[(*n)++] = (char *)"--connect-timeout";
+    argv[(*n)++] = (char *)"5";
+    argv[(*n)++] = (char *)"--retry";
+    argv[(*n)++] = (char *)"2";
+    argv[(*n)++] = (char *)"--max-time";
+    argv[(*n)++] = (char *)"20";
+}
+
 /* head_block -- the response headers of a HEAD, one block per redirect hop,
  * CRs stripped. Empty when the downloader has no header-only mode (busybox
  * wget) or the host rejects a HEAD. */
 static void head_block(Str *out, const char *url) {
     const char *backend = osr_fetch_backend();
     Str raw;
-    char *argv[8];
+    char *argv[12];
     size_t n = 0, i;
 
     if (strcmp(backend, "curl") == 0) {
         argv[n++] = (char *)"curl";
         argv[n++] = (char *)"-fsSLI";
-        argv[n++] = (char *)"--max-time";
-        argv[n++] = (char *)"20";
+        add_probe_limits(argv, &n);
         argv[n++] = (char *)url;
     } else if (strcmp(backend, "wget") == 0) {
         /* wget prints the headers on stderr under --spider -S. */
@@ -539,6 +556,47 @@ static void head_block(Str *out, const char *url) {
     str_free(&raw);
 }
 
+/* range_size -- the total in the Content-Range of a one-byte ranged GET, -1
+ * when there is none. For hosts that stall on HEAD (GitHub's release-assets
+ * CDN) but answer a GET at once; --max-filesize stops a server that ignores
+ * the range from sending the whole body. curl only.
+ * shortcut: wget has no such probe here; add one if a wget box needs it. */
+static long range_size(const char *url) {
+    Str head;
+    char *argv[18];
+    const char *v;
+    const char *slash;
+    unsigned long len;
+    long size = -1;
+    size_t i, n = 0;
+
+    if (strcmp(osr_fetch_backend(), "curl") != 0) return -1;
+    argv[n++] = (char *)"curl";
+    argv[n++] = (char *)"-sSL";
+    argv[n++] = (char *)"-r";
+    argv[n++] = (char *)"0-0";
+    argv[n++] = (char *)"--max-filesize";
+    argv[n++] = (char *)"1";
+    add_probe_limits(argv, &n);
+    argv[n++] = (char *)"-D";
+    argv[n++] = (char *)"-";
+    argv[n++] = (char *)"-o";
+    argv[n++] = (char *)"/dev/null";
+    argv[n++] = (char *)url;
+    argv[n] = NULL;
+
+    str_init(&head);
+    (void)osr_run_capture(argv, &head);
+    for (i = 0; i < head.len; i++)
+        if (head.p[i] == '\r') head.p[i] = ' ';
+    v = find_last_header_value(str_text(&head), "content-range:", &len);
+    slash = v != NULL ? memchr(v, '/', len) : NULL;
+    if (slash != NULL && slash[1] >= '0' && slash[1] <= '9')
+        size = atol(slash + 1);
+    str_free(&head);
+    return size;
+}
+
 long osr_fetch_remote_size(const char *url) {
     Str head;
     long size;
@@ -553,7 +611,7 @@ long osr_fetch_remote_size(const char *url) {
     head_block(&head, url);
     size = osr_parse_content_length(str_text(&head));
     str_free(&head);
-    return size;
+    return size > 0 ? size : range_size(url);
 }
 
 int osr_fetch_final_url(Str *out, const char *url) {
@@ -585,22 +643,6 @@ static long file_size(const char *path) {
     return (long)st.st_size;
 }
 
-/* fit_left -- text appended to out, cut to width with a "..." marker (D-2:
- * ASCII, no unicode ellipsis), so the byte counts after it on the line are
- * never what falls off the right edge. Nothing when width cannot hold even
- * the marker: on a very narrow terminal the numbers are what matter. */
-static void fit_left(Str *out, const char *text, long width) {
-    size_t len = strlen(text);
-
-    if (width < 4) return;
-    if ((long)len <= width) {
-        str_addz(out, text);
-    } else {
-        str_add(out, text, (size_t)(width - 3));
-        str_addz(out, "...");
-    }
-}
-
 /* wait_slices -- waitpid(WNOHANG) on pid once per POLL_SLICE_NS, at most
  * slices times. Returns pid once reaped (*status filled in), -1 on error, 0
  * while it still runs. Not kill(pid, 0): that succeeds forever on an unreaped
@@ -620,41 +662,21 @@ static pid_t wait_slices(pid_t pid, int *status, long slices) {
 }
 
 /* report_progress -- print dest's progress line when its percentage of total
- * differs from last: the name fitted to $OSR_COLS, then the byte counts.
- * Returns the percentage, the next call's last. */
+ * differs from last. Returns the percentage, the next call's last. */
 static long report_progress(const char *name, const char *dest, long total,
                             long last) {
-    Str line, num;
     long now = file_size(dest);
     long pct = total > 0 ? now * 100 / total : 100;
-    long cols;
 
     if (pct > 100) pct = 100;
-    if (pct == last) return pct;
-
-    str_initv(&line, &num, (Str *)NULL);
-    cols = env_long("OSR_COLS", term_cols());
-    str_addl(&num, now / 1048576);
-    str_addz(&num, " MiB / ");
-    str_addl(&num, total / 1048576);
-    str_addz(&num, " MiB (");
-    str_addl(&num, pct);
-    str_addz(&num, "%)");
-
-    str_addz(&line, "  ");
-    fit_left(&line, name, cols - (long)num.len - 3);
-    str_addc(&line, ' ');
-    str_add(&line, str_text(&num), num.len);
-    str_addc(&line, '\n');
-    out_flush(&line);
-    str_freev(&line, &num, (Str *)NULL);
+    if (pct != last) osr_meter_line(name, now, total);
     return pct;
 }
 
 int osr_fetch_download(const char *url, const char *dest, long expected) {
     /* Over 40 lines: the plain run, then the forked one polled for progress. */
     const char *backend;
-    char *argv[6];
+    char *argv[10];
     long total = expected;
     long min_bytes = env_long("OSR_PROGRESS_MIN_BYTES", PROGRESS_MIN_DEFAULT);
     long slices = env_long("OSR_DOWNLOAD_POLL", 3) * POLL_SLICES_PER_SEC;

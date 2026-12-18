@@ -114,6 +114,9 @@ int osr_run_root_quiet(char *const argv[]);
  * best-effort action whose failure the caller reports itself. */
 int osr_run_user_quiet(char *const argv[]);
 
+/* osr_run_in -- osr_run with stdin taken from in_fd. */
+int osr_run_in(char *const argv[], int in_fd);
+
 /* osr_run_user_in -- osr_run_user with stdin taken from in_fd: the receiving
  * half of a `<fetch> | sh -s -- ...` pipeline run as the riced account. */
 int osr_run_user_in(char *const argv[], int in_fd);

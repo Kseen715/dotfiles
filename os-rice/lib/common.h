@@ -222,6 +222,12 @@ void osr_successf(const char *fmt, ...);
  * path. */
 void osr_die(const char *fmt, ...);
 
+/* osr_meter_line -- one progress line on stdout, "  <label> 12 MiB / 340
+ * MiB (3%)", label cut to fit $OSR_COLS so the numbers never fall off. Whole
+ * lines rather than a \r-redrawn meter: the step window is a tail over a log
+ * file, where a redraw reads as one endless line. */
+void osr_meter_line(const char *label, long done, long total);
+
 /* osr_stepf -- osr_infof carrying the runner's "[03/12] " step counter.
  * total == 0 prints no counter at all, which is what a standalone
  * `osr module <name>` gets. */
