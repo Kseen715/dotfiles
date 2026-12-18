@@ -222,6 +222,9 @@ int main(void) {
     case_tree("plain.tar.bz2", "bz2");
     case_tree("plain.tar.xz", "xz");
     case_tree("plain.tar.zst", "zst");
+    /* A 1 GiB window, as LLVM's release tarballs use: over libzstd's
+     * default 128 MiB limit. */
+    case_tree("long-window.tar.zst", "zst-long");
     case_tree("plain.zip", "zip");
     case_tree("plain.7z", "7z");
 #ifndef _WIN32

@@ -913,6 +913,9 @@ static int decode_zstd(FILE *in, FILE *out) {
     int ok = 1, done = 0;
 
     if (!d) return 0;
+    /* libzstd refuses windows over 128 MiB by default; LLVM's release
+     * tarballs are packed with a 1 GiB one (zstd --long). */
+    (void)ZSTD_DCtx_setParameter(d, ZSTD_d_windowLogMax, ZSTD_WINDOWLOG_MAX);
     ibuf = (char *)malloc(DEC_IN);
     obuf = (char *)malloc(DEC_OUT);
     if (ibuf == NULL || obuf == NULL) {

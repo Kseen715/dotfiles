@@ -32,6 +32,8 @@ ln -s hello.txt src/p/link
 ( cd src && tar cjf ../plain.tar.bz2 p )
 ( cd src && tar cJf ../plain.tar.xz p )
 ( cd src && tar --zstd -cf ../plain.tar.zst p )
+# From a pipe, so zstd cannot shrink the 1 GiB window to the input's size.
+( cd src && tar -b 1 -cf - p | zstd -q --long=30 -c > ../long-window.tar.zst )
 ( cd src && zip -qry ../plain.zip p )
 rm -f plain.7z && ( cd src && 7z a -snl -bso0 ../plain.7z p >/dev/null )
 printf 'hello\n' | gzip -c > single.gz
