@@ -356,6 +356,21 @@ int main(void) {
          "switch: and it is the same engine underneath -- the modules run");
     osr_sb_env(&sb, "OSR_MODE", "");
 
+    /* ================================================================
+     * 6. A module that fails ends the run with where it stopped
+     * ================================================================ */
+    osr_sb_stub(&sb, "apt-get", 1);
+    osr_assert_rc(run("--module", "htop", NULL, NULL, NULL), 1,
+                  "a failing module fails the run");
+    said("stopped at [01/01] module htop; full log: ",
+         "the run names the step it stopped at and points at the full log");
+    said("run the same command again",
+         "and says that rerunning is the way on (§2)");
+    osr_sb_stub(&sb, "apt-get", 0);
+    osr_assert_rc(run("--module", "htop", NULL, NULL, NULL), 0,
+                  "the same run succeeds again once the cause is gone");
+    quiet_about("stopped at", "and a run that succeeds says nothing of it");
+
     hs_free(&p);
     osr_sb_free(&sb);
     return osr_finish();

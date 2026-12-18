@@ -47,6 +47,10 @@
 #include <unistd.h>
 #endif
 
+/* The module running now and the process running it, for stopped_hint. */
+static const char *running_mod = NULL;
+static long running_pid = 0;
+
 /* ---------------------------------------------------------------------
  * the two listings
  * ------------------------------------------------------------------ */
@@ -741,7 +745,29 @@ static void run_one(const char *mod, long *n) {
     str_free(&msg);
 
     if (!osr_module_has(mod)) osr_die("module not found: %s", mod);
+    running_mod = mod;
     if (!osr_module_run(mod, 0)) exit(1);
+    running_mod = NULL;
+}
+
+/* stopped_hint -- atexit: after a module's own error, say where the run
+ * stopped, where the full log is, and that running it again is safe (§2).
+ * A module dies in this process, so the runner gets no other say. The pid
+ * check keeps a forked step child, which inherits the handler, quiet. */
+static void stopped_hint(void) {
+    char prefix[48];
+    Str msg;
+
+    if (running_mod == NULL || osr_pid() != running_pid) return;
+    str_init(&msg);
+    str_addzz(&msg, "stopped at ", osr_step_prefix(prefix, sizeof(prefix)),
+              "module ", running_mod,
+              "; full log: ", env_str("OSR_LOG", "unknown"),
+              (const char *)NULL);
+    osr_error_line(str_text(&msg));
+    osr_info("fix the cause, then run the same command again: it is safe "
+             "to rerun");
+    str_free(&msg);
 }
 
 /* each_word -- fn on each whitespace-separated word of list. */
@@ -1007,6 +1033,8 @@ static void run_modules(const char *modules) {
     sprintf(num, "%ld", count_words(modules));
     osr_setenv("OSR_STEP_TOTAL", num);
     osr_setenv("OSR_STEP_N", "0");
+    running_pid = osr_pid();
+    atexit(stopped_hint);
     each_word(modules, run_word, &n);
 }
 
