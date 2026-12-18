@@ -542,26 +542,27 @@ static void fit_left(Str *out, const char *text, long width) {
 }
 
 void osr_meter_line(const char *label, long done, long total) {
-    Str line, num;
+    char num[96]; /* fits three 20-digit longs and the words */
+    Str line;
     long pct = total > 0 ? done * 100 / total : 100;
     long cols = env_long("OSR_COLS", term_cols());
+    int width;
 
     if (pct > 100) pct = 100;
-    str_initv(&line, &num, (Str *)NULL);
-    str_addl(&num, done / 1048576);
-    str_addz(&num, " MiB / ");
-    str_addl(&num, total / 1048576);
-    str_addz(&num, " MiB (");
-    str_addl(&num, pct);
-    str_addz(&num, "%)");
+    /* The count is padded to the total's width and the percentage to three
+     * columns, so successive lines keep every number in place. */
+    width = sprintf(num, "%ld", total / 1048576);
+    sprintf(num, "%*ld MiB / %ld MiB (%3ld%%)", width, done / 1048576,
+            total / 1048576, pct);
 
+    str_init(&line);
     str_addz(&line, "  ");
-    fit_left(&line, label, cols - (long)num.len - 3);
+    fit_left(&line, label, cols - (long)strlen(num) - 3);
     str_addc(&line, ' ');
-    str_add(&line, str_text(&num), num.len);
+    str_addz(&line, num);
     str_addc(&line, '\n');
     out_flush(&line);
-    str_freev(&line, &num, (Str *)NULL);
+    str_free(&line);
 }
 
 /* --- small file helpers ---------------------------------------------- */

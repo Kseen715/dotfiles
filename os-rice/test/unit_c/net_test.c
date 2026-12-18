@@ -188,6 +188,20 @@ int main(void) {
     osr_assert_out(
         &sb, "MiB (100%)",
         "progress: the finished size is reported, so a done download says so");
+    {
+        /* Every line as long as the first: the numbers are padded to the
+         * total's width, so they do not shift as the count grows. */
+        const char *out = osr_sb_capture(&sb);
+        const char *nl = strchr(out, '\n');
+        size_t first = nl != NULL ? (size_t)(nl - out) : 0;
+        int same = first > 0;
+        while (same && nl != NULL && nl[1] != '\0') {
+            const char *next = strchr(nl + 1, '\n');
+            same = next != NULL && (size_t)(next - nl - 1) == first;
+            nl = next;
+        }
+        osr_assert_true(same, "progress: every line has the same width");
+    }
     osr_assert_true(
         strchr(osr_sb_capture(&sb), '\r') == NULL,
         "progress: the lines are newline-terminated, never \\r-redrawn -- a "
