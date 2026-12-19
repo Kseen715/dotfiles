@@ -3,12 +3,13 @@
 # build\osr.exe if it is stale, then hand the command straight to it.
 #
 #   osr.ps1 install <rice> [-Theme <name>]
-#                                     install a rice
+#                                     install a rice; every argument goes to
+#                                     the core, so `install --module <name>`
+#                                     works as it does in ./osr
 #   osr.ps1 switch  <rice> [-Theme <name>]
-#                                     same engine as install -- there is no
-#                                     separate switch path, and there is not
-#                                     one on the POSIX side either: switch and
-#                                     install share one idempotent engine
+#                                     install's engine with OSR_MODE=switch:
+#                                     the theme-owned layers are replaced,
+#                                     packages are only added
 #   osr.ps1 theme   [<name>]          with a name: re-theme what is already
 #                                     installed, no packages (hotkey-safe).
 #                                     With none: print the current theme.
@@ -96,24 +97,35 @@ function Ensure-Nob {
     return $LASTEXITCODE -eq 0
 }
 
-# Ensure-Osr -- build\osr.exe, up to date. nob does nothing when it already is.
+# Ensure-Osr -- build\osr.exe, up to date, on every run as ./osr does, so a
+# `git pull` reaches the binary. Quiet unless the build fails; a failed build
+# with an osr.exe already there is a warning, not a stop. OSR_NO_BUILD=1 skips
+# the build.
 function Ensure-Osr {
-    if (-not (Ensure-Nob)) { return $false }
-    & .\build\nob.exe
-    return $LASTEXITCODE -eq 0
+    if ($env:OSR_NO_BUILD) { return (Test-Path $Osr) }
+    if (-not (Ensure-Nob)) { return (Test-Path $Osr) }
+    $out = & .\build\nob.exe 2>&1
+    if ($LASTEXITCODE -eq 0) { return $true }
+    ErrMsg "[ERROR] osr: nob could not build $Osr"
+    $out | ForEach-Object { Write-Host $_ }
+    if (-not (Test-Path $Osr)) { return $false }
+    Write-Host "[WARN]  osr: running the binary already in build\ instead" -ForegroundColor Yellow
+    return $true
 }
 
 # Convert-Flags -- the PowerShell spelling of the options into the core's own.
 # -Theme is the only one worth translating; everything else passes through, so
 # a flag the core grows needs no change here.
-function Convert-Flags([string[]]$args) {
+# Not named $args: that is PowerShell's automatic variable, which shadows a
+# parameter of the same name, so every argument came out empty.
+function Convert-Flags([string[]]$argv) {
     $out = @()
-    for ($i = 0; $i -lt $args.Count; $i++) {
-        if ($args[$i] -eq "-Theme" -and $i + 1 -lt $args.Count) {
-            $out += @("--theme", $args[$i + 1]); $i++
-        } elseif ($args[$i] -eq "-List") { $out += "--list" }
-        elseif ($args[$i] -eq "-Next")  { $out += "--next" }
-        else { $out += $args[$i] }
+    for ($i = 0; $i -lt $argv.Count; $i++) {
+        if ($argv[$i] -eq "-Theme" -and $i + 1 -lt $argv.Count) {
+            $out += @("--theme", $argv[$i + 1]); $i++
+        } elseif ($argv[$i] -eq "-List") { $out += "--list" }
+        elseif ($argv[$i] -eq "-Next")  { $out += "--next" }
+        else { $out += $argv[$i] }
     }
     return $out
 }
@@ -121,23 +133,20 @@ function Convert-Flags([string[]]$args) {
 switch ($Command) {
     { $_ -in @("install", "switch") } {
         if (-not (Ensure-Osr)) { exit 1 }
-        if ($Rest.Count -eq 0 -or $Rest[0].StartsWith("-")) {
-            ErrMsg "osr.ps1 $Command <rice> [-Theme <name>]"
-            exit 1
-        }
+        if ($Command -eq "switch") { $env:OSR_MODE = "switch" }
         & $Osr install run @(Convert-Flags $Rest)
         exit $LASTEXITCODE
     }
     "theme" {
         if (-not (Ensure-Osr)) { exit 1 }
-        if ($Rest.Count -eq 0) {
-            # The current theme, read through the core rather than off disk:
-            # where the state file lives is the core's business.
-            & $Osr state get theme
-            Write-Host ""
+        # With no name it is a question, not a command.
+        if ($Rest.Count -eq 0 -or $Rest[0].StartsWith("-")) {
+            # Read through the core: where the state file lives is its business.
+            $cur = & $Osr state get theme
+            if ($cur) { Write-Host $cur } else { Write-Host "(none applied)" }
             exit 0
         }
-        & $Osr install run --theme-only --theme $Rest[0]
+        & $Osr install run --theme-only --theme $Rest[0] @(Convert-Flags @($Rest | Select-Object -Skip 1))
         exit $LASTEXITCODE
     }
     "wallpaper" {
@@ -147,26 +156,22 @@ switch ($Command) {
     }
     "module" {
         if (-not (Ensure-Osr)) { exit 1 }
-        if ($Rest.Count -eq 0) {
-            ErrMsg "osr.ps1 module <name>... [-Theme <name>]"
-            exit 1
-        }
         & $Osr install run --module @(Convert-Flags $Rest)
         exit $LASTEXITCODE
     }
     "list" {
         if (-not (Ensure-Osr)) { exit 1 }
-        & $Osr install list-rices
+        & $Osr install run --list
         exit $LASTEXITCODE
     }
     "themes" {
         if (-not (Ensure-Osr)) { exit 1 }
-        & $Osr theme list
+        & $Osr install run --list-themes
         exit $LASTEXITCODE
     }
     "modules" {
         if (-not (Ensure-Osr)) { exit 1 }
-        & $Osr install list-modules
+        & $Osr install run --list-modules
         exit $LASTEXITCODE
     }
     "test" {

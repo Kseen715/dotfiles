@@ -65,19 +65,21 @@ static size_t key_match(const Line *line, const char *key, size_t key_len) {
     return key_len + 1;
 }
 
-/* load_legacy -- the pre-YAML file appended to kv, newline-terminated; 0 when
- * there is none. */
+/* load_legacy -- the pre-YAML file appended to kv, newline-terminated and
+ * without CRs (a Windows-written file ends its lines CRLF); 0 when there is
+ * none. */
 static int load_legacy(Str *kv) {
     Str path;
     char *buf;
-    size_t len;
+    size_t len, i;
 
     str_init(&path);
     legacy_path(&path);
     buf = slurp(str_text(&path), &len);
     str_free(&path);
     if (buf == NULL) return 0;
-    str_add(kv, buf, len);
+    for (i = 0; i < len; i++)
+        if (buf[i] != '\r') str_addc(kv, buf[i]);
     if (kv->len > 0 && str_text(kv)[kv->len - 1] != '\n') str_addc(kv, '\n');
     free(buf);
     return 1;
@@ -150,10 +152,16 @@ static void load(Str *kv, Str *mods) {
                 want_key = 0;
             } else if (depth == 1) {
                 /* A newline would break the line shape, so it ends the
-                 * value: a hand edit loses its tail, not the next key. */
+                 * value: a hand edit loses its tail, not the next key.
+                 * Trailing blanks are never part of a value: the parser
+                 * folds a CR quoted from a CRLF file into a space. */
                 if (kv != NULL && key.len > 0) {
                     const char *nl = (const char *)memchr(v, '\n', n);
                     if (nl != NULL) n = (size_t)(nl - v);
+                    while (n > 0
+                           && (v[n - 1] == ' ' || v[n - 1] == '\t'
+                               || v[n - 1] == '\r'))
+                        n--;
                     str_add(kv, str_text(&key), key.len);
                     str_addc(kv, '=');
                     str_add(kv, v, n);

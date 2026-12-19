@@ -397,6 +397,20 @@ int main(void) {
         "legacy: a module write migrates the same way, missing final newline "
         "and all");
 
+    /* A flat file written on Windows ends its lines CRLF; the CR is not
+     * part of the value. */
+    seed_legacy("rice=i3\r\ntheme=nord\r\n");
+    get_is("theme", "nord\n",
+           "legacy: a CRLF flat file reads without the CR, or the theme "
+           "lookup asks for 'nord\\r'");
+
+    /* What such a file migrated into: a raw CR inside the quotes, which the
+     * parser folds into a trailing space. */
+    seed(HEAD "theme: \"nord\r\"\napplied: \"1786564570\r\"\n");
+    get_is("theme", "nord\n",
+           "read: a CR quoted into a value does not come back as a trailing "
+           "space, or the theme lookup asks for 'nord '");
+
     /* ================================================================
      * 8. A write that does not reach the disk
      *
