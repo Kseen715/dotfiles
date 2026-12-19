@@ -354,6 +354,7 @@ static const char *core_srcs[] = {
     /* Modules both systems have. */
     "modules/fastfetch.c",
     "modules/osrvv.c",
+    "modules/rust.c",
     "modules/sqldeveloper.c",
     "modules/starship.c",
     "modules/wezterm.c",
@@ -489,7 +490,6 @@ static const char *posix_srcs[] = {
     "modules/qpwgraph.c",
     "modules/redshift.c",
     "modules/rofi.c",
-    "modules/rust.c",
     "modules/sddm.c",
     "modules/serie.c",
     "modules/shecc.c",

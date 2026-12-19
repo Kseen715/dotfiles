@@ -68,6 +68,7 @@ typedef struct {
     X("oh-my-posh", oh_my_posh, "windows", 1)   \
     X("osrvv", osrvv, "windows", 0)             \
     X("pwsh", pwsh, "windows", 0)               \
+    X("rust", rust, "windows", 0)               \
     X("starship", starship, "windows", 1)       \
     X("wezterm", wezterm, "windows", 1)         \
     X("win-debloat", win_debloat, "windows", 0) \

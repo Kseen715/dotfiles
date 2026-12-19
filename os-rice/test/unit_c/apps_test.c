@@ -1042,12 +1042,28 @@ int main(void) {
     ran("sudo -u tester bash",
         "rust: and cargo-binstall's own installer likewise");
 
-    /* SS2: an existing toolchain is not reinstalled. */
+    /* SS2: an existing toolchain is not reinstalled, it is updated. The
+     * rustup stub moves rustc from 1.91.0 to 1.92.0 as a real update would. */
     osr_sb_write(&sb, "home/.cargo/bin/cargo", "#!/bin/sh\n", 0755);
+    osr_sb_write(&sb, "home/.cargo/bin/rustc",
+                 "#!/bin/sh\necho 'rustc 1.91.0 (aaaaaaaaa 2026-10-30)'\n",
+                 0755);
+    osr_sb_write(&sb, "home/.cargo/bin/rustup",
+                 "#!/bin/sh\n"
+                 "printf '#!/bin/sh\\necho \"rustc 1.92.0 (b 2026-12-11)\"\\n' "
+                 ">\"$(dirname \"$0\")/rustc\"\n",
+                 0755);
     run_module("rust");
     did_not("sh -s -- -y",
             "rust: an existing cargo means rustup is not run again (§2)");
-    said("skipping", "rust: and it says so");
+    ran("rustup update stable",
+        "rust: a rerun updates the stable toolchain instead");
+    said("upgraded rust 1.91.0 -> 1.92.0",
+         "rust: and says which version it moved from and to");
+
+    run_module("rust");
+    said("rust 1.92.0 is current",
+         "rust: with nothing newer, it says the installed one is current");
 
     /* ================================================================
      * 5. mirrors -- the multi-minute probe that must run once
