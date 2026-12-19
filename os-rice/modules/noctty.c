@@ -12,8 +12,10 @@
  *                    the dotfiles default when a theme ships none
  *
  * Both go to %LOCALAPPDATA%\noctty, the only config directory noctty reads
- * outside portable mode. The base's `config-file = ?ghostty-features` finds
- * no file there and is skipped: those ssh features are POSIX Ghostty's.
+ * outside portable mode, beside the `ghostty-features` the base includes.
+ * modules/ghostty.c picks that list by the installed version; here it is
+ * fixed, since every noctty release knows all three features, and its
+ * PowerShell `ssh` wrapper is what carries ssh-env and ssh-terminfo.
  *
  * C89.
  */
@@ -23,6 +25,9 @@
 #include <stddef.h>
 
 #ifdef _WIN32
+
+static const char FEATURES[] =
+    "shell-integration-features = ssh-env,ssh-terminfo,sudo\n";
 
 /* config_dir -- %LOCALAPPDATA%\noctty into out (reset first), or the home's
  * AppData\Local when LOCALAPPDATA is unset. */
@@ -50,6 +55,9 @@ int osrm_noctty(void) {
     str_addzz(&src, osr_mod_dotfiles(), "/ghostty/config", (const char *)NULL);
     str_addzz(&dst, str_text(&dir), "/config.ghostty", (const char *)NULL);
     ok = osr_install_layer(str_text(&src), str_text(&dst)) && ok;
+
+    str_setz(&dst, str_text(&dir), "/ghostty-features", (const char *)NULL);
+    ok = osr_write_user(str_text(&dst), FEATURES) && ok;
 
     str_setz(&dst, str_text(&dir), "/ghostty-theme", (const char *)NULL);
     if (!osr_install_theme_layer("ghostty", "ghostty-theme", str_text(&dst))) {
