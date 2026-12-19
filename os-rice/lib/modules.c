@@ -65,6 +65,7 @@ typedef struct {
  * Rows appearing in both lists are the modules both systems have. */
 #define OSR_MODULES_WIN(X)                      \
     X("fastfetch", fastfetch, "windows", 1)     \
+    X("noctty", noctty, "windows", 1)           \
     X("oh-my-posh", oh_my_posh, "windows", 1)   \
     X("osrvv", osrvv, "windows", 0)             \
     X("pwsh", pwsh, "windows", 0)               \

@@ -545,8 +545,9 @@ static const char *tls_srcs[] = {
 #define TLS_SRCS_COUNT (sizeof(tls_srcs) / sizeof(tls_srcs[0]))
 
 static const char *win_srcs[] = {
-    "lib/build_win.c",       "modules/oh-my-posh.c", "modules/pwsh.c",
-    "modules/win-debloat.c", "modules/win-tweaks.c", "modules/win-update.c",
+    "lib/build_win.c",      "modules/noctty.c",      "modules/oh-my-posh.c",
+    "modules/pwsh.c",       "modules/win-debloat.c", "modules/win-tweaks.c",
+    "modules/win-update.c",
 };
 #define WIN_SRCS_COUNT (sizeof(win_srcs) / sizeof(win_srcs[0]))
 

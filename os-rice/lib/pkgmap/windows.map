@@ -90,6 +90,10 @@ pwsh       = winget:Microsoft.PowerShell
 wezterm@x86_64 = scoop:versions/wezterm-nightly
 wezterm@arm64  = source:provide_wezterm
 
+# noctty's README lists winget first, then its own scoop bucket, then choco
+# (which "can trail the other channels"). One manifest covers x64 and arm64.
+noctty     = winget:AmanThanvi.noctty
+
 # ohmyposh.dev/docs/installation/windows leads with winget and cautions that
 # "The chocolatey package is maintained by the community and might not be up to
 # date". Not carried in scoop's main or extras bucket at all.
