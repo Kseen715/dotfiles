@@ -233,7 +233,7 @@ int main(void) {
 #endif
 
     /* strip_components drops the leading directory, which is what every
-     * `tar --strip-components=1` call site in lib/build.c wants. */
+     * `tar --strip-components=1` call site in lib/build_*.c wants. */
     dest = dest_for("strip");
     if (unpack("fixtures/archives/plain.tar", dest, 1)
         && file_is(dest, "hello.txt", "hello\n")) {

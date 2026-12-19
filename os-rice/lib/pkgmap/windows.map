@@ -9,7 +9,7 @@
 # Format:  <name>[@facet] = <provider>
 #
 #   provider := scoop:<id>  | choco:<id> | winget:<id>
-#             | source:<builder>          a builder in lib/build.c
+#             | source:<builder>          a builder in lib/build_win.c
 #             | script:<url>              the vendor's own install script
 #
 # This map does not fall through to any.map: those rows are Linux builders and
@@ -40,11 +40,11 @@
 # below is the example. `osr detect` reads the facets from the registry and a
 # couple of system calls, under the same names the Linux side uses.
 #
-# source: names a builder in lib/build.c, often the same one any.map names. Use
-# it when the install is more than a fetch: resolve a version, pick an asset
-# per architecture, install build deps through this map, compile. Managers stay
-# preferred because they can upgrade and remove what they installed; a
-# builder's output is only overwritten in place.
+# source: names a builder in lib/build_win.c, often the same one any.map names.
+# Use it when the install is more than a fetch: resolve a version, pick an
+# asset per architecture, install build deps through this map, compile.
+# Managers stay preferred because they can upgrade and remove what they
+# installed; a builder's output is only overwritten in place.
 #
 # script: runs a vendor's own install script (`irm <url> | iex`), per-user. A
 # script that needs Administrator belongs behind a source: builder, so the run

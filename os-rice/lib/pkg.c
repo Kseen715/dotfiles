@@ -590,8 +590,8 @@ static int native_held(const char *pkg) {
 
 /* APT_BOOTSTRAP_LISTS_DEFAULT -- the sources.list.d files os-rice writes
  * itself to bootstrap a vendor repo no Debian/Ubuntu archive carries (Yandex
- * Browser's, from lib/build.c). $OSR_APT_BOOTSTRAP_LISTS overrides the list,
- * so a test can point the check at a sandbox. */
+ * Browser's, from lib/build_vendor.c). $OSR_APT_BOOTSTRAP_LISTS overrides
+ * the list, so a test can point the check at a sandbox. */
 #define APT_BOOTSTRAP_LISTS_DEFAULT \
     "/etc/apt/sources.list.d/yandex-browser.list"
 
@@ -2042,7 +2042,7 @@ static int install_one(const char *name, const char *test_command) {
     case M_SOURCE:
         if (!osr_build_has(arg)) {
             osr_warnf("source builder '%s' is not defined for %s -- add it to "
-                      "lib/build.c's registry",
+                      "a lib/build_*.c table",
                       arg, name);
             break;
         }
@@ -2192,7 +2192,7 @@ int osr_apt_repo_configured(const char *uri, const char *beside) {
 int osr_pkg_needs_admin(char **names, int count) {
     int i;
 
-    /* A source: builder declares its own need in lib/build.c's registry: only
+    /* A source: builder declares its own need in its group's table: only
      * it knows whether its recipe ends in a system-wide installer. script:
      * rows are per-user by definition (lib/pkgmap/windows.map). */
     for (i = 0; i < count; i++) {

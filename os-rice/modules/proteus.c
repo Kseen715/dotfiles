@@ -8,9 +8,9 @@
  * Built from source in this repo (../proteus), not fetched: it is part of the
  * dotfiles, and a picker that reads this repo's themes has no meaning apart
  * from it. The build is dispatched by any.map -> source:provide_proteus, which
- * lives in lib/build.c alongside the other source: providers. `cargo install
- * --path` puts the binary in $OSR_HOME/.local/bin, which the shell layers
- * already have on PATH.
+ * lives in lib/build_vendor.c alongside the other source: providers. `cargo
+ * install --path` puts the binary in $OSR_HOME/.local/bin, which the shell
+ * layers already have on PATH.
  *
  * Config split (§5): proteus.toml is dotfiles-owned (geometry, behaviour), and
  * it deliberately carries no colors - Proteus reads the palette out of

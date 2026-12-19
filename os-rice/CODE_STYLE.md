@@ -39,8 +39,8 @@ headers should do the same.
   values, failure behavior and lifetime where they matter. `lib/module.h` and
   `lib/bench/bench.h` are the model.
 - Prefer tables of data plus one loop over repeated platform or module branches.
-  Existing registries in `osr.c`, `lib/modules.c`, and `lib/build.c` demonstrate
-  this pattern.
+  Existing registries in `osr.c`, `lib/modules.c`, and the `lib/build_*.c`
+  tables demonstrate this pattern.
 
 ## Structures and initialization
 

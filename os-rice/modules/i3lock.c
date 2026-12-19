@@ -12,9 +12,9 @@
  *                     otherwise
  *
  * betterlockscreen is packaged on Void and on no Debian/Ubuntu release; apt.map
- * routes it to provide_betterlockscreen (lib/build.c), which installs the
- * upstream script. It is both the xss-lock target and the $mod+Escape binding
- * in the shipped i3 config, so it is not optional.
+ * routes it to provide_betterlockscreen (lib/build_vendor.c), which installs
+ * the upstream script. It is both the xss-lock target and the $mod+Escape
+ * binding in the shipped i3 config, so it is not optional.
  *
  * xautolock counts wall-clock idle time only, so it blanks the screen ten
  * minutes into a film; xidlehook's --not-when-audio / --not-when-fullscreen

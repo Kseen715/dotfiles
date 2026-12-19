@@ -4,8 +4,8 @@
  * downloaded and run, so it is worth pinning down precisely: a pattern that
  * matches too loosely would pick a checksum file, a debug symbol bundle, or
  * another platform's build. Every function here is pure, so all of it runs on
- * any host with no network -- which is why these four live above lib/build.c's
- * platform split rather than inside the body that calls them.
+ * any host with no network -- which is why these four live in lib/build.c,
+ * built on both systems, rather than in the builder files that call them.
  */
 #include "../c_test.h"
 #include "../../lib/build.h"

@@ -361,6 +361,13 @@ static const char *core_srcs[] = {
 #define CORE_SRCS_COUNT (sizeof(core_srcs) / sizeof(core_srcs[0]))
 
 static const char *posix_srcs[] = {
+    /* The source: builders, one group per unit; lib/build.c searches their
+     * tables. */
+    "lib/buildkit.c",
+    "lib/build_release.c",
+    "lib/build_vendor.c",
+    "lib/build_opt.c",
+    "lib/build_source.c",
     "lib/ccsrc.c",
     "lib/update.c",
     "lib/gnome.c",
@@ -538,8 +545,8 @@ static const char *tls_srcs[] = {
 #define TLS_SRCS_COUNT (sizeof(tls_srcs) / sizeof(tls_srcs[0]))
 
 static const char *win_srcs[] = {
-    "modules/oh-my-posh.c", "modules/pwsh.c",       "modules/win-debloat.c",
-    "modules/win-tweaks.c", "modules/win-update.c",
+    "lib/build_win.c",       "modules/oh-my-posh.c", "modules/pwsh.c",
+    "modules/win-debloat.c", "modules/win-tweaks.c", "modules/win-update.c",
 };
 #define WIN_SRCS_COUNT (sizeof(win_srcs) / sizeof(win_srcs[0]))
 
@@ -728,8 +735,9 @@ static bool cc_probe(const char *candidate) {
     } else {
         cmd_append_args(&cmd, CC_PROBE_SRC, "-o", CC_PROBE_BIN, NULL);
     }
-    /* the "CMD: ..." line for a candidate we are only trying out is noise */
-    nob_minimal_log_level = NOB_WARNING;
+    /* a candidate we are only trying out logs nothing: its "CMD: ..." line is
+     * noise, and its failure is an answer, not an [ERROR] */
+    nob_minimal_log_level = NOB_NO_LOGS;
     {
         Nob_Cmd_Opt opt = { 0 };
         opt.stdout_path = DEV_NULL;
@@ -1366,7 +1374,8 @@ static bool dep_flag_probe(const char *flag) {
     append_cc(&cmd);
     cmd_append_args(&cmd, flag, "-MF", CC_PROBE_DEP, "-c", CC_PROBE_SRC, "-o",
                     CC_PROBE_OBJ, NULL);
-    nob_minimal_log_level = NOB_WARNING;
+    /* tcc rejects -MMD by design, so a failure here is the answer */
+    nob_minimal_log_level = NOB_NO_LOGS;
     {
         Nob_Cmd_Opt opt = { 0 };
         opt.stdout_path = DEV_NULL;

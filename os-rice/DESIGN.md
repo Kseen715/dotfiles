@@ -337,13 +337,13 @@ build    = gcc gcc-c++ make                       # native, one-to-many
 starship = script:https://starship.rs/install.sh  # curl | sh
 xcolor   = cargo:xcolor                           # where no package exists
 wleave   = aur:wleave                             # pacman.map only
-paru     = source:provide_paru                    # a builder in lib/build.c
+paru     = source:provide_paru                    # a builder in lib/build_*.c
 ```
 
 `osr_pkg_install` expands the names, groups them by method and dispatches
 each group; native rows still batch into one call. Every `source:` row names
-a builder in `lib/build.c`; a row naming one that does not exist is fatal
-rather than silently installing nothing, and a test asserts every row
+a builder in a `lib/build_*.c` table; a row naming one that does not exist is
+fatal rather than silently installing nothing, and a test asserts every row
 resolves. The package index is refreshed once per run, right before the
 first native install that needs it (`refresh_once`).
 
@@ -356,7 +356,7 @@ not just the install, or the §2 contract breaks.
 | cargo | `cargo install` | `cargo install --list` |
 | script | `curl ... \| sh` | `command -v <bin>` |
 | aur | `$AUR_HELPER -S` | `pacman -Q` |
-| source | builder in `lib/build.c` | `command -v <bin>` or a marker file |
+| source | builder in `lib/build_*.c` | `command -v <bin>` or a marker file |
 
 **Prerequisites are ordinary manifest lines, in order** - `rust` before any
 `cargo:` row, `paru` before any `aur:` row. Manifest order **is** the
@@ -476,7 +476,7 @@ manifest would duplicate that and then drift. So a theme apply runs the same
 modules with the mutating entry points turned into no-ops: each one checks
 `osr_theme_only()` (`lib/module.h`) first. The neutralized set is **the entry
 points themselves** (`lib/apply.c` finds every `lib/*.c` function that asks)
-rather than a list kept beside them, so a builder added to `lib/build.c`
+rather than a list kept beside them, so a builder added to `lib/build_*.c`
 tomorrow is inert here the day it is written.
 
 Three properties make it hotkey-safe:
@@ -882,8 +882,8 @@ through to `any.map`, because those rows name Linux builders and Linux
 install scripts; reaching one from Windows would be the wrong answer, not a
 shared one.
 
-**A builder is a registry row.** `provide_wezterm` is one name in
-`lib/build.c`'s table with a POSIX body and a Win32 body, reached by
+**A builder is a registry row.** `provide_wezterm` is one name, a row in
+`lib/build_release.c`'s table and one in `lib/build_win.c`'s, reached by
 `source:provide_wezterm` from either map.
 
 ### What genuinely differs, and where it is written down

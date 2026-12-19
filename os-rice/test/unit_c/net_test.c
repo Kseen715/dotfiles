@@ -100,7 +100,7 @@ int main(void) {
      *
      * curl, then wget, then a busybox that actually carries the applet. The
      * order is not a preference: curl is the only one of the three whose
-     * flags every builder in lib/build.c is written against, and busybox is
+     * flags every builder in lib/build_*.c is written against, and busybox is
      * the last resort because a fresh Alpine has nothing else.
      * ================================================================ */
     curl_stub("");

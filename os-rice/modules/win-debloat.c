@@ -4,7 +4,7 @@
  * win-winutil (Chris Titus Tech's WinUtil).
  *
  * Each is "fetch a vendor script and run it", one call to the helper
- * lib/build.c provides for the map's `script:` provider; only the URL and
+ * lib/build_win.c provides for the map's `script:` provider; only the URL and
  * the name differ, hence one file. They stay separate, opt-in modules: both
  * hand the machine to a script fetched at run time from someone else's
  * server, a decision to make per run, not one a rice install makes for you.

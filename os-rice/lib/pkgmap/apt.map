@@ -50,7 +50,7 @@ starship@jammy    = script:https://starship.rs/install.sh --yes
 starship@noble    = script:https://starship.rs/install.sh --yes
 
 # chafa: yazi needs >= 1.16.0 (it passes --probe, added in that release) or the
-# image preview renders nothing (CHAFA_MIN in lib/build.c). Every apt release
+# image preview renders nothing (CHAFA_MIN in lib/build.h). Every apt release
 # except resolute is too old:
 #
 #   bullseye 1.6.0   bookworm 1.12.4   trixie   1.14.5
@@ -76,7 +76,7 @@ ueberzugpp-build-deps = libvips-dev libsixel-dev libssl-dev libtbb-dev libxcb1-d
 
 # fzf: the zsh Up-arrow history picker passes --gutter, added in fzf 0.66.0,
 # and an older fzf exits with `unknown option` instead of opening (FZF_MIN in
-# lib/build.c). Packaged versions per release (repology):
+# lib/build.h). Packaged versions per release (repology):
 #
 #   bullseye 0.24.3   bookworm 0.38.0   trixie   0.60.3
 #   jammy    0.29.0   noble    0.44.1   resolute 0.67.0  <- the only native row

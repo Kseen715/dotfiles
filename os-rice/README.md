@@ -49,7 +49,10 @@ os-rice/
     detect.c           every distro and hardware probe
     pkg.c              the pkgmap resolver and the providers:
                        native/script/cargo/aur/source, scoop/choco/winget
-    build.c ccsrc.c    the source: builders; compilers built from source
+    build.c            the source: registry, over one table per group:
+    build_*.c            release, vendor, opt, source, win; buildkit.c the
+                         POSIX toolkit they share
+    ccsrc.c            compilers built from source
     fetch.c tls.c      downloads (curl/wget, WinINet, or BearSSL on XP)
     git.c archive.c    repos and oh-my-zsh; extracting without system tools
     service.c          enable/disable on 4 init systems + the Windows SCM

@@ -5,7 +5,7 @@
 # Format:  <logical name> = <spec>
 #   spec with no method:   native package name(s), space-separated (one-to-many)
 #   script:<url> [args]    pipe a remote installer to sh, args forwarded
-#   source:<builder-fn>    build via a builder in lib/build.c
+#   source:<builder-fn>    build via a builder in lib/build_*.c
 
 # starship has no row here: it is native on arch/alpine/void/gentoo and recent
 # Debian/Ubuntu, so it passes through to the updatable native package (§1).

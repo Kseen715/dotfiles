@@ -32,7 +32,7 @@ ueberzugpp-build-deps = vips-dev libsixel-dev openssl-dev onetbb-dev libxcb-dev 
 
 # fzf: the zsh Up-arrow history picker passes --gutter, added in fzf 0.66.0,
 # and an older fzf exits with `unknown option` instead of opening (FZF_MIN in
-# lib/build.c). Alpine crossed that floor at 3.23:
+# lib/build.h). Alpine crossed that floor at 3.23:
 #
 #   3.20 0.52.0   3.22 0.62.0   3.24 0.73.1
 #   3.21 0.56.3   3.23 0.67.0   edge 0.74.3

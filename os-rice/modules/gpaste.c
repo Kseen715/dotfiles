@@ -8,7 +8,7 @@
  * (X11), and the GNOME half below is gated so this module is inert there.
  *
  * Where the distro package does not match the Shell (apt) or lacks the daemon
- * (Void), pkgmap routes to lib/build.c's source:provide_gpaste.
+ * (Void), pkgmap routes to lib/build_source.c's source:provide_gpaste.
  *
  * C89.
  */

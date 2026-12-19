@@ -831,7 +831,7 @@ static void one_rice(const char *p, void *ctx) {
  * (~/.local/bin is there only through the zsh and xprofile layers), as i3.c
  * does for osr-term; $PREFIX/bin on Termux. Rewritten every run (§5): it
  * holds the checkout's path. Windows needs none: osr.ps1/osr.bat are its
- * front end, and lib/build.c puts a built binary's directory on PATH. */
+ * front end, and lib/build_win.c puts a built binary's directory on PATH. */
 static void install_self_shim(void) {
     Str launcher, dst, text;
     int termux = osr_on_termux();

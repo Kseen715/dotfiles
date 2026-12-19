@@ -25,7 +25,7 @@ ueberzugpp-build-deps = vips-devel libsixel-devel openssl-devel tbb-devel libxcb
 # (fastfetch is native on Fedora and passes through).
 starship = script:https://starship.rs/install.sh --yes
 
-# fzf: needs >= 0.66 for --gutter (FZF_MIN, lib/build.c). Fedora rebuilds fzf
+# fzf: needs >= 0.66 for --gutter (FZF_MIN, lib/build.h). Fedora rebuilds fzf
 # on every supported branch; an EOL branch keeps whatever it had when updates
 # stopped, and f41 stopped just under the floor:
 #
