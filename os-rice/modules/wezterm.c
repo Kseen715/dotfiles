@@ -5,8 +5,9 @@
  * builds WezTerm from source (lib/pkgmap/any.map -> source:provide_wezterm,
  * upstream's documented route; there is no AppImage or flatpak path), so a
  * rice must list `rust` before `wezterm`: manifest order is the dependency
- * graph (§4). Windows takes winget's build on x86_64 and reaches the same
- * builder only on arm64, where upstream publishes nothing at all.
+ * graph (§4). Windows takes scoop's nightly on x86_64, first removing the
+ * 20240203 stable build, and reaches the same builder only on arm64, where
+ * upstream publishes nothing at all.
  *
  * Config is split by ownership (§5), the same shape as foot and ghostty:
  *
@@ -25,8 +26,50 @@
  */
 #include "../lib/module.h"
 #include "../lib/fonts.h"
+#ifdef _WIN32
+#include "../lib/ui.h"
+#endif
 
 #include <stddef.h>
+
+#ifdef _WIN32
+/* retire_stable -- uninstall the 20240203 build that scoop's and winget's
+ * stable ids still ship; lib/pkgmap/windows.map says why it must go. 0, with
+ * a warning, when an uninstall failed and that build stays. */
+static int retire_stable(void) {
+    char *probe[7];
+    Str out;
+    int ok = 1;
+
+    str_init(&out);
+    if (osr_scoop_prefix("wezterm", &out)
+        && osr_run_step_cmd("Removing scoop's WezTerm 20240203",
+                            "scoop uninstall wezterm")
+               != 0)
+        ok = 0;
+
+    probe[0] = (char *)"winget";
+    probe[1] = (char *)"list";
+    probe[2] = (char *)"--id";
+    probe[3] = (char *)"wez.wezterm";
+    probe[4] = (char *)"-e";
+    probe[5] = (char *)"--accept-source-agreements";
+    probe[6] = NULL;
+    if (osr_have_cmd("winget") && osr_run_capture(probe, &out)
+        && osr_run_step_cmd("Removing winget's WezTerm 20240203",
+                            "winget uninstall --id wez.wezterm -e --silent"
+                            " --accept-source-agreements")
+               != 0)
+        ok = 0;
+    str_free(&out);
+
+    if (!ok)
+        osr_warnf("wezterm: the crashing 20240203 build is still installed; "
+                  "close every WezTerm window and rerun this module from "
+                  "another terminal");
+    return ok;
+}
+#endif
 
 int osrm_wezterm(void) {
     /* unzip and fontconfig are the font install's own dependencies on POSIX;
@@ -39,9 +82,12 @@ int osrm_wezterm(void) {
     static const char *const pkgs[] = { "wezterm", NULL };
 #endif
     Str dst;
-    int ok;
+    int ok = 1;
 
-    ok = osr_pkg_install_step("Installing WezTerm", pkgs);
+#ifdef _WIN32
+    ok = retire_stable();
+#endif
+    ok = osr_pkg_install_step("Installing WezTerm", pkgs) && ok;
     ok = osr_step_nerd_font() && ok;
 
     ok = osr_install_dotfile("wezterm/.wezterm.lua", ".wezterm.lua") && ok;

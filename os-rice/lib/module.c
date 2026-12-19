@@ -1164,6 +1164,27 @@ int osr_ensure_line(const char *file, const char *line) {
     return ok;
 }
 
+int osr_scoop_prefix(const char *app, Str *out) {
+    char *argv[4];
+
+    str_reset(out);
+    if (!osr_have_cmd("scoop")) return 0;
+
+    argv[0] = (char *)"scoop";
+    argv[1] = (char *)"prefix";
+    argv[2] = (char *)app;
+    argv[3] = NULL;
+    /* scoop prints "Could not find app path" on stdout and exits 0, so only
+     * a directory that exists is an answer. */
+    if (osr_run_capture(argv, out)) {
+        str_trim_trailing(out, '\n');
+        str_trim_trailing(out, '\r');
+    }
+    if (out->len > 0 && dir_exists(str_text(out))) return 1;
+    str_reset(out);
+    return 0;
+}
+
 #endif /* _WIN32 */
 
 /* --- the same on both systems --------------------------------------------- */

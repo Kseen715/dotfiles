@@ -77,7 +77,17 @@ pwsh       = winget:Microsoft.PowerShell
 #
 # No bare `wezterm` row: upstream has no 32-bit build either, so an x86 machine
 # should get "no windows.map row for wezterm", not a silent wrong answer.
-wezterm@x86_64 = winget:wez.wezterm
+#
+# x86_64 takes the nightly, not wez.wezterm: that is still 20240203, whose
+# wezterm-gui dies with an access violation inside an already-unloaded
+# Windows.UI.dll seconds after start on a current Windows 11. The page lists
+# only stable ids. winget's wez.wezterm.nightly pins a hash on the moving
+# releases/download/nightly URL, so it fails "Installer hash does not match"
+# whenever upstream rebuilds before the weekly manifest bump. Scoop's
+# versions/wezterm-nightly (ScoopInstaller org) fetches the same URL with no
+# pinned hash, and extras has no nightly. modules/wezterm.c removes the stable
+# build first, or the PATH probe would find it and skip this install.
+wezterm@x86_64 = scoop:versions/wezterm-nightly
 wezterm@arm64  = source:provide_wezterm
 
 # ohmyposh.dev/docs/installation/windows leads with winget and cautions that

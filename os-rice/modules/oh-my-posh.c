@@ -29,26 +29,6 @@
 
 int osrm_starship(void);
 
-/* scoop_themes_dir -- <scoop prefix oh-my-posh>/themes into out, left empty
- * when scoop names no prefix. scoop's layout is not reconstructed by hand. */
-static void scoop_themes_dir(Str *out) {
-    Str prefix;
-    char *argv[4];
-
-    str_init(&prefix);
-    argv[0] = (char *)"scoop";
-    argv[1] = (char *)"prefix";
-    argv[2] = (char *)"oh-my-posh";
-    argv[3] = NULL;
-    if (osr_run_capture(argv, &prefix)) {
-        str_trim_trailing(&prefix, '\n');
-        str_trim_trailing(&prefix, '\r');
-        if (prefix.len > 0)
-            str_addzz(out, str_text(&prefix), "/themes", (const char *)NULL);
-    }
-    str_free(&prefix);
-}
-
 /* posh_themes_dir -- oh-my-posh's own themes directory into out (reset
  * first), asked in the three places it can be, most authoritative first.
  * Empty when none of them names a directory that exists. */
@@ -63,9 +43,9 @@ static void posh_themes_dir(Str *out) {
         return;
     }
 
-    if (osr_have_cmd("scoop")) {
-        scoop_themes_dir(out);
-        if (out->len > 0 && dir_exists(str_text(out))) return;
+    if (osr_scoop_prefix("oh-my-posh", out)) {
+        str_addz(out, "/themes");
+        if (dir_exists(str_text(out))) return;
         str_reset(out);
     }
 

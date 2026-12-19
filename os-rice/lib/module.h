@@ -191,6 +191,11 @@ int osr_pkg_need(const char *name, const char *test_command);
  * Asked once before any work, so the one elevation prompt of a run comes up
  * front. POSIX has no counterpart: sudo escalates per command. */
 int osr_pkg_needs_admin(char **names, int count);
+
+/* osr_scoop_prefix -- the directory scoop installed app into, set in out
+ * (reset first). 0, out empty, when scoop is absent or app is not one of its
+ * installs. */
+int osr_scoop_prefix(const char *app, Str *out);
 #endif
 
 /* osr_pkg_native_installed -- the native package database's answer for a
