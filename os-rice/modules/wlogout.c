@@ -1,4 +1,4 @@
-/* modules/wlogout.c -- wlogout logout menu (AUR) + rice-owned config dir.
+/* modules/wlogout.c -- wlogout logout menu + rice-owned config dir.
  * POSIX, C89. Not in the default rice.list (wleave is used), kept as an
  * available alternative module.
  */
@@ -15,7 +15,7 @@ int osrm_wlogout(void) {
     static const char *const pkgs[] = { "wlogout", NULL };
     int ok;
 
-    ok = osr_pkg_install_step("Installing wlogout (AUR)", pkgs);
+    ok = osr_pkg_install_step("Installing wlogout", pkgs);
     if (*osr_mod_theme_dir() != '\0') ok = osr_apply_config("wlogout") && ok;
     return ok;
 }

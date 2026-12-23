@@ -322,7 +322,16 @@ static void fetch_font(const char *name, const char *dir) {
     str_freev(&url, &zip, (Str *)NULL);
 }
 
+/* family_of -- the family inside the release zip called name: the Cascadia
+ * license reserves that font's name, so its patched copies carry another. */
+static const char *family_of(const char *name) {
+    if (strcmp(name, "CascadiaCode") == 0) return "CaskaydiaCove";
+    if (strcmp(name, "CascadiaMono") == 0) return "CaskaydiaMono";
+    return name;
+}
+
 int osr_install_nerd_font(const char *name) {
+    const char *family;
     Str dir;
 
     if (osr_theme_only()) return osr_theme_only_skip("install_nerd_font");
@@ -332,12 +341,13 @@ int osr_install_nerd_font(const char *name) {
     str_init(&dir);
     str_addzz(&dir, osr_mod_home(), "/.local/share/fonts", (const char *)NULL);
 
-    if (font_registered(name) || font_unpacked(name, str_text(&dir)))
+    family = family_of(name);
+    if (font_registered(family) || font_unpacked(family, str_text(&dir)))
         osr_info_installed(name, "Nerd Font");
     else
         fetch_font(name, str_text(&dir));
 
-    termux_font(name, str_text(&dir));
+    termux_font(family, str_text(&dir));
     str_free(&dir);
     return 1;
 }

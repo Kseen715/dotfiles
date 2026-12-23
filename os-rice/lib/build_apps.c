@@ -166,6 +166,24 @@ static void install_asset(const Release *r, const Str *tag, const char *arch) {
     str_freev(&file, &stem, &url, (Str *)NULL);
 }
 
+/* release_update -- install the newest release over version have ("" for
+ * none). Returns 1 when it installed one, with its tag; a failed lookup keeps
+ * an installed app. */
+static int release_update(const Release *r, const char *arch, const Str *have,
+                          Str *tag) {
+    if (!osr_github_latest_quiet(tag, r->repo)) {
+        if (have->len == 0)
+            osr_die("failed to resolve the latest %s", r->title);
+        osr_warnf("could not look up the latest %s - keeping %s", r->title,
+                  have->p);
+        return 0;
+    }
+    if (!bld_version_plan(r->title, str_text(have), bld_tag_bare(tag)))
+        return 0;
+    install_asset(r, tag, arch);
+    return 1;
+}
+
 /* script_install -- install or upgrade a RELEASE_SCRIPT app. The installed
  * version is a stamp this writes, since such a binary need not report one;
  * after the app updates itself the stamp is stale and a rerun reinstalls
@@ -180,35 +198,49 @@ static void script_install(const Release *r, const char *arch) {
              (const char *)NULL);
     if (access(binary.p, X_OK) == 0) bld_read_stamp(&have, stamp.p);
 
-    if (!osr_github_latest_quiet(&tag, r->repo)) {
-        if (have.len == 0) osr_die("failed to resolve the latest %s", r->title);
-        osr_warnf("could not look up the latest %s - keeping %s", r->title,
-                  have.p);
-    } else if (bld_version_plan(r->title, str_text(&have),
-                                bld_tag_bare(&tag))) {
-        install_asset(r, &tag, arch);
+    if (release_update(r, arch, &have, &tag)) {
         str_setz(&have, bld_tag_bare(&tag), "\n", (const char *)NULL);
         (void)osr_write_user(stamp.p, have.p);
     }
     str_freev(&binary, &stamp, &have, &tag, (Str *)NULL);
 }
 
-/* release_install -- install or upgrade one app from its newest release. A
- * RELEASE_PACKAGE carries `<app>-cli`, which reports the version however the
- * app was installed. */
+/* package_version -- the installed version of a RELEASE_PACKAGE app: what
+ * `<app>-cli` reports, however the app was installed, else the package
+ * manager's answer for the package `<app>-package` maps to, without the
+ * distro's revision. */
+static void package_version(Str *have, const Release *r) {
+    char *cut;
+    Str cli, logical, package;
+
+    str_initv(&cli, &logical, &package, (Str *)NULL);
+    str_setz(&cli, r->app, "-cli", (const char *)NULL);
+    if (!bld_tool_version(have, cli.p, "--version")) {
+        str_setz(&logical, r->app, "-package", (const char *)NULL);
+        osr_pkgmap_resolve(&package, str_text(&logical));
+        osr_pkg_native_version(have, str_text(&package));
+        cut = have->len > 0 ? strrchr(have->p, '-') : NULL;
+        if (cut != NULL) {
+            *cut = '\0';
+            have->len = (size_t)(cut - have->p);
+        }
+    }
+    str_freev(&cli, &logical, &package, (Str *)NULL);
+}
+
+/* release_install -- install or upgrade one app from its newest release. */
 static int release_install(const Release *r) {
     const char *arch = release_arch(r->title);
-    Str cli, tag;
+    Str have, tag;
 
     if (r->how == RELEASE_SCRIPT) {
         script_install(r, arch);
         return 1;
     }
-    str_initv(&cli, &tag, (Str *)NULL);
-    str_setz(&cli, r->app, "-cli", (const char *)NULL);
-    if (bld_release_check(&tag, r->repo, r->title, cli.p))
-        install_asset(r, &tag, arch);
-    str_freev(&cli, &tag, (Str *)NULL);
+    str_initv(&have, &tag, (Str *)NULL);
+    package_version(&have, r);
+    (void)release_update(r, arch, &have, &tag);
+    str_freev(&have, &tag, (Str *)NULL);
     return 1;
 }
 

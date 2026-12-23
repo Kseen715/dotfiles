@@ -1,5 +1,5 @@
 /* modules/vscode.c -- VS Code, the distro-packaged build (Void ships `vscode`,
- * Arch `code`; the MS-branded Insiders channel is the Arch-only sibling module
+ * Arch `code`; the MS-branded Insiders channel is the sibling module
  * `vscode-insiders`). Never list both in one rice.
  *
  * Deliberately NOT config-managed. VS Code has its own first-class settings

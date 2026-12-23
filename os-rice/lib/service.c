@@ -58,24 +58,22 @@ static int map_line_value(Str *out, const Line *line, const char *key) {
 }
 
 void osr_service_resolve(Str *out, const char *name) {
+    const char *maps[3];
     Str path;
-    int which;
+    size_t which;
 
     str_init(&path);
-    for (which = 0; which < 2; which++) {
+    maps[0] = env_str("OSR_INIT", "");
+    maps[1] = env_str("OSR_PKG", "");
+    maps[2] = "any";
+    for (which = 0; which < 3; which++) {
         char *buf;
         size_t len;
         size_t pos = 0;
         Line line;
 
-        str_setz(&path, env_str("OSR_LIB", "lib"), "/servicemap/",
-                 (const char *)NULL);
-        if (which == 0) {
-            str_addzz(&path, env_str("OSR_INIT", ""), ".map",
-                      (const char *)NULL);
-        } else {
-            str_addz(&path, "any.map");
-        }
+        str_setz(&path, env_str("OSR_LIB", "lib"), "/servicemap/", maps[which],
+                 ".map", (const char *)NULL);
         buf = slurp(str_text(&path), &len);
         if (buf == NULL) continue;
         while (next_line(buf, len, &pos, &line)) {

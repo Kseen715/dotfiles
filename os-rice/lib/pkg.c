@@ -1416,25 +1416,18 @@ static void native_versions(const char *pkg, Str *have, Str *want) {
     static const char *const pac_si[] = { "pacman", "-Si", NULL };
     static const char *const rpm[] = { "rpm", "-q", "--qf",
                                        "%{VERSION}-%{RELEASE}\n", NULL };
-    static const char *const dnf[] = { "dnf",
-                                       "-q",
-                                       "-C",
-                                       "repoquery",
-                                       "--latest-limit=1",
-                                       "--qf",
-                                       "%{version}-%{release}\n",
-                                       NULL };
+    const char *dnf[9];
     static const char *const apk_i[] = { "apk", "list", "-I", NULL };
     static const char *const apk_a[] = { "apk", "list", NULL };
     static const char *const xq_i[] = { "xbps-query", "-p", "pkgver", NULL };
     static const char *const xq_r[] = { "xbps-query", "-R", "-p", "pkgver",
                                         NULL };
     const char *mgr = osr_mod_pkg();
-    Str out;
+    Str out, arch;
 
     str_reset(have);
     str_reset(want);
-    str_init(&out);
+    str_initv(&out, &arch, (Str *)NULL);
     if (strcmp(mgr, "apt") == 0 || strcmp(mgr, "termux") == 0) {
         probe_out(&out, apt, pkg);
         key_value(have, str_text(&out), "Installed:");
@@ -1447,6 +1440,19 @@ static void native_versions(const char *pkg, Str *have, Str *want) {
     } else if (strcmp(mgr, "dnf") == 0) {
         probe_out(&out, rpm, pkg);
         field(have, str_text(&out), out.len, 1);
+        /* A vendor's repository lists every architecture at once, each at a
+         * version of its own. */
+        str_setz(&arch, "--arch=", env_str("OSR_ARCH", "x86_64"), ",noarch",
+                 (const char *)NULL);
+        dnf[0] = "dnf";
+        dnf[1] = "-q";
+        dnf[2] = "-C";
+        dnf[3] = "repoquery";
+        dnf[4] = "--latest-limit=1";
+        dnf[5] = arch.p;
+        dnf[6] = "--qf";
+        dnf[7] = "%{version}-%{release}\n";
+        dnf[8] = NULL;
         probe_out(&out, dnf, pkg);
         field(want, str_text(&out), out.len, 1);
     } else if (strcmp(mgr, "apk") == 0) {
@@ -1460,9 +1466,17 @@ static void native_versions(const char *pkg, Str *have, Str *want) {
         probe_out(&out, xq_r, pkg);
         first_word(want, &out, pkg);
     }
-    str_free(&out);
+    str_freev(&out, &arch, (Str *)NULL);
     if (strcmp(str_text(have), "(none)") == 0) str_reset(have);
     if (strcmp(str_text(want), "(none)") == 0) str_reset(want);
+}
+
+void osr_pkg_native_version(Str *out, const char *pkg) {
+    Str newest;
+
+    str_init(&newest);
+    native_versions(pkg, out, &newest);
+    str_free(&newest);
 }
 
 /* upgrades_alone -- can this manager upgrade one package without a partial
@@ -1555,10 +1569,11 @@ static void native_upgrade(const char *list) {
     str_free(&words);
 }
 
-/* collect_native -- sort the native packages of names: an installed one is
+/* collect_native -- sort the native packages of names, which are the package
+ * manager's own unless mapped has them resolved first: an installed one is
  * checked for a newer version (check_installed adds it to upgrades), a held
  * one is skipped, and the rest are appended to todo, space-separated. */
-static void collect_native(const char *const names[], Str *todo,
+static void collect_native(const char *const names[], int mapped, Str *todo,
                            Str *upgrades) {
     Str rhs, word;
     const char *p;
@@ -1567,7 +1582,10 @@ static void collect_native(const char *const names[], Str *todo,
     str_initv(&rhs, &word, (Str *)NULL);
     for (i = 0; names[i] != NULL; i++) {
         str_reset(&rhs);
-        osr_pkgmap_resolve(&rhs, names[i]);
+        if (mapped)
+            osr_pkgmap_resolve(&rhs, names[i]);
+        else
+            str_addz(&rhs, names[i]);
         p = str_text(&rhs);
         if (spec_method(p) != M_NATIVE) continue;
         while (next_word(&p, &word)) {
@@ -1639,7 +1657,7 @@ static size_t install_head(char **argv, const char *mgr) {
  * command, and the installed ones with a newer version upgraded. Installed
  * and held packages drop out, so a rerun with nothing to do runs no package
  * manager at all (§2). Dies when the install fails. */
-static int via_native(const char *const names[]) {
+static int via_native(const char *const names[], int mapped) {
     Str todo, upgrades, desc;
     char **argv;
     size_t argc;
@@ -1647,7 +1665,7 @@ static int via_native(const char *const names[]) {
     int rc;
 
     str_initv(&todo, &upgrades, &desc, (Str *)NULL);
-    collect_native(names, &todo, &upgrades);
+    collect_native(names, mapped, &todo, &upgrades);
     if (upgrades.len > 0) native_upgrade(str_text(&upgrades));
     if (todo.len == 0) {
         str_freev(&todo, &upgrades, &desc, (Str *)NULL);
@@ -1679,12 +1697,20 @@ static int via_native(const char *const names[]) {
     return 1;
 }
 
+int osr_pkg_native_install(const char *pkg) {
+    const char *names[2];
+
+    names[0] = pkg;
+    names[1] = NULL;
+    return via_native(names, 0);
+}
+
 int osr_pkg_install(const char *const names[]) {
     size_t i;
 
     if (osr_theme_only()) return osr_theme_only_skip("pkg_install");
 
-    if (!via_native(names)) return 0;
+    if (!via_native(names, 1)) return 0;
     /* Pass 2 in manifest order: the only dependency graph there is (§4). */
     for (i = 0; names[i] != NULL; i++) {
         Str rhs;

@@ -68,7 +68,7 @@ os-rice/
     undervolt.c uv/    `osr undervolt cpu` (DESIGN 12)
     benchmark.c bench/ `osr benchmark cpu|sensors` (DESIGN 12)
     pkgmap/            logical name -> real package(s), per manager
-    servicemap/        logical service -> real unit, per init
+    servicemap/        logical service -> real unit, per init or distro
   modules/             ONE file per module, never one per OS
     <name>.c           int osrm_<name>(void)
     win-*.c            the Windows OS passes (see WINDOWS.md)

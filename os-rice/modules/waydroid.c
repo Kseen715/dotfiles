@@ -16,9 +16,8 @@
 
 OSR_MODULE("waydroid", waydroid, OSR_POSIX, NOT_THEMABLE)
 /* Three names for one driver: the C binder, its out-of-tree module and the Rust
- * one, which is the only one Arch's kernel builds now. The GApps image is in
- * the AUR alone. */
-OSR_NEED("pkg", "==", "pacman", NEED_FAIL)
+ * one, which is the only one Arch's kernel builds now. */
+OSR_NEED("pkg", "==", "apt|dnf|pacman", NEED_FAIL)
 OSR_NEED("kmod", "==", "binder|binder_linux|rust_binder", NEED_FAIL)
 OSR_NEED("init", "==", "systemd", NEED_FAIL)
 OSR_NEED("session", "==", "wayland", NEED_HINT)
@@ -84,21 +83,24 @@ static int install_arm_layer(const char *src) {
     argv[1] = main.p;
     argv[2] = (char *)"install";
     argv[4] = NULL;
-    ok = osr_run_step_user(desc, argv);
+    /* It writes the overlay under /var/lib/waydroid and refuses anyone
+     * but root. */
+    ok = osr_run_step_root(desc, argv);
     str_freev(&py, &main, (Str *)NULL);
     return ok;
 }
 
 int osrm_waydroid(void) {
+    /* lzip and venv are waydroid_script's. */
     static const char *const pkgs[] = { "waydroid", "waydroid-image-gapps",
-                                        NULL };
+                                        "lzip", "python-venv", NULL };
     char *init[] = { (char *)"waydroid", (char *)"init", (char *)"-s",
                      (char *)"GAPPS", NULL };
     char *shallow[] = { (char *)"--depth", (char *)"1", NULL };
     Str src;
     int ok;
 
-    ok = osr_pkg_install_step("Installing Waydroid (AUR)", pkgs);
+    ok = osr_pkg_install_step("Installing Waydroid", pkgs);
     ok = osr_run_step_root("Initializing Waydroid (GApps)", init) && ok;
 
     str_init(&src);

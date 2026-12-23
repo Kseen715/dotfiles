@@ -40,6 +40,10 @@ captdriver = aur:captdriver-git
 mda-lv2 = aur:mda-lv2-git
 libdeep-filter-ladspa = aur:libdeep_filter_ladspa-bin
 waydroid-image-gapps = aur:waydroid-image-gapps
+# Part of open-vm-tools here.
+open-vm-tools-desktop =
+# In python itself.
+python-venv = python
 
 # Legacy NVIDIA driver branches (modules/gpu-drivers.c). Each NVIDIA generation
 # is frozen on the last branch that supported it, and every one of those lives
@@ -95,19 +99,15 @@ gnome-disks = gnome-disk-utility
 gtk-dark-theme = gnome-themes-extra gtk-engine-murrine
 nerd-fonts-symbols = ttf-nerd-fonts-symbols
 gsimplecal = aur:gsimplecal
-android-file-transfer = aur:android-file-transfer
 raw-thumbnailer = aur:raw-thumbnailer
 xidlehook = aur:xidlehook
 betterlockscreen = aur:betterlockscreen
-autotiling = aur:autotiling
 
 # Arch calls the distro VS Code build `code` (the MS-branded one is the AUR
 # `visual-studio-code-bin`; modules/vscode-insiders.c is the Insiders channel).
 vscode = code
-keyd = aur:keyd
-kbdd = aur:kbdd
+kbdd = aur:kbdd-git
 libinput-gestures = aur:libinput-gestures
-rofimoji = aur:rofimoji
 ncpamixer = aur:ncpamixer
 batsignal = aur:batsignal
 poweralertd = aur:poweralertd

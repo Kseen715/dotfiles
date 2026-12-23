@@ -363,10 +363,14 @@ int main(void) {
     /* Red for whatever keeps the module from running, skipped or failed. */
     osr_sb_env(&sb, "OSR_RED", "<red>");
     osr_sb_env(&sb, "OSR_YELLOW", "<yellow>");
+    osr_sb_env(&sb, "OSR_PKG", "apk");
     osr_sb_reset(&sb);
     osr_sb_run_core(&sb, "module", "needs", "curseforge", (const char *)NULL);
     said("curseforge  <red>NOK", "needs: a module that fails is red");
-    said("paru        <red>NOK", "needs: and so is one that is skipped");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "paru", (const char *)NULL);
+    said("paru  <red>NOK", "needs: and so is one that is skipped");
+    osr_sb_env(&sb, "OSR_PKG", "apt");
     osr_sb_env(&sb, "OSR_RED", "");
     osr_sb_env(&sb, "OSR_YELLOW", "");
 
@@ -427,9 +431,11 @@ int main(void) {
                   "needs: a module not meant for this system is no failure");
     said("paru needs pkg == pacman, and this system has apt - skipping",
          "needs: and says what it wanted and what it found");
+    osr_sb_env(&sb, "OSR_INIT", "runit");
     osr_assert_true(run_module("waydroid") != 0,
                     "needs: one that cannot work here is");
     osr_assert_true(osr_sb_log(&sb)[0] == '\0', "needs: having done nothing");
+    osr_sb_env(&sb, "OSR_INIT", "systemd");
 
     run_module("cpu-microcodes");
     said("no microcode",

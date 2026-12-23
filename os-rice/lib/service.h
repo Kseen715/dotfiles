@@ -11,10 +11,11 @@
 
 #include "common.h"
 
-/* osr_service_resolve -- the logical name mapped to this init's real service
- * name, appended to out: the first row in lib/servicemap/<init>.map, then
- * any.map (as pkgmap reads <manager>.map before any.map, §1a), so one name
- * covers units named differently per init. An unlisted name is its own. */
+/* osr_service_resolve -- the logical name mapped to the real service name
+ * here, appended to out: the first row in lib/servicemap/<init>.map, then
+ * <package manager>.map, then any.map (as pkgmap reads <manager>.map before
+ * any.map, §1a), so one name covers units named differently per init and per
+ * distro. An unlisted name is its own. */
 void osr_service_resolve(Str *out, const char *name);
 
 /* osr_service_enable -- enable the service and start it now, unless it

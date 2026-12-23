@@ -401,6 +401,8 @@ vulkan-swrast = mesa-vulkan-drivers
 vulkan-virtio = mesa-vulkan-drivers
 opencl-mesa = mesa-opencl-icd
 # Intel's NEO compute runtime: same driver, Debian names it after the ICD.
+# Debian 13 dropped it.
+intel-compute-runtime@trixie =
 intel-compute-runtime = intel-opencl-icd
 ocl-icd = ocl-icd-libopencl1
 libvdpau = libvdpau1
@@ -578,3 +580,22 @@ jdk17 = openjdk-17-jdk
 
 # What the binary of modules/dbdelve.c links (any.map).
 dbdelve-deps = bash libstdc++6 libxkbcommon-x11-0
+
+# --- vendors' own repositories and packages ----------------------------------
+vscode-insiders = source:provide_vscode_insiders
+waydroid = source:provide_waydroid
+python-venv = python3-venv
+curseforge = source:provide_curseforge
+
+# `waydroid init -s GAPPS` downloads the image; only Arch packages it.
+waydroid-image-gapps =
+
+# Upstream's .deb needs libddcutil5, which these releases do not have.
+luminance@bullseye =
+luminance@bookworm =
+luminance@jammy =
+luminance@noble =
+
+# hyprcursor entered Ubuntu with 26.04 and is in no Debian release.
+hyprcursor@resolute = hyprcursor-util
+hyprcursor =

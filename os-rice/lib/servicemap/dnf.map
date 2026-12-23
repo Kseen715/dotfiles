@@ -1,0 +1,6 @@
+# dnf.map - logical service name -> the unit Fedora calls something else. Read
+# after <init>.map (§8).
+#
+# Format:  <logical> = <real unit>
+
+vmware-vmblock-fuse = run-vmblock\x2dfuse.mount

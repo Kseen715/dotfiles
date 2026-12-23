@@ -94,6 +94,18 @@ static void resolution(void) {
     run("resolve", "bluetooth");
     osr_assert_out_is(&sb, "bluetooth", "systemd: the runit rows do not apply");
 
+    /* Debian's own unit names, whatever the init is; one init's rows win. */
+    osr_sb_env(&sb, "OSR_PKG", "apt");
+    run("resolve", "smb");
+    osr_assert_out_is(&sb, "smbd", "apt: smb is smbd");
+    run("resolve", "vmware-vmblock-fuse");
+    osr_assert_out_is(&sb, "run-vmblock\\x2dfuse.mount",
+                      "apt: a unit name with an escape comes out whole");
+    osr_sb_env(&sb, "OSR_PKG", "pacman");
+    run("resolve", "smb");
+    osr_assert_out_is(&sb, "smb", "pacman: and elsewhere it is smb");
+    osr_sb_env(&sb, "OSR_PKG", "");
+
     /* The map's own filename appears in it as a comment, and so does the
      * `Format:` line. A parser that took comment text for a row would answer
      * one of these with something else. */

@@ -1,4 +1,4 @@
-/* modules/hyprcursor.c -- hyprcursor and the Bibata cursor theme (AUR). The
+/* modules/hyprcursor.c -- hyprcursor and the Bibata cursor theme. The
  * theme is copied into the user's icon dir; gsettings/flatpak overrides are
  * best-effort (only when those tools exist).
  *
@@ -55,8 +55,7 @@ int osrm_hyprcursor(void) {
     int ok;
 
     ok = osr_pkg_install_step("Installing hyprcursor", pkgs);
-    ok = osr_pkg_install_step("Installing Bibata cursor theme (AUR)", bibata)
-         && ok;
+    ok = osr_pkg_install_step("Installing Bibata cursor theme", bibata) && ok;
 
     str_initv(&icons, &dst, (Str *)NULL);
     str_addzz(&icons, osr_mod_home(), "/.local/share/icons",

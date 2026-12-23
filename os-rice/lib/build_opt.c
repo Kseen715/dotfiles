@@ -735,108 +735,177 @@ static void yb_deb_url(Str *out, Str *ver) {
             "could not resolve the yandex-browser-stable .deb from the vendor index");
 }
 
-/* YB_STAMP -- the release provide_yandex_browser_deb last unpacked: the tree
- * carries no version of its own. */
-#define YB_STAMP "/opt/yandex/browser/.osr-version"
+/* deb_unpack -- download the .deb at url and unpack its files into <tmp>/root,
+ * tmp being a new temporary directory. Dies, removing it, unless program (an
+ * absolute path) is among them. */
+static void deb_unpack(Str *tmp, const char *url, const char *program,
+                       const char *what) {
+    Str deb, names, data, root;
+    size_t pos = 0;
+    Line l;
+    int ok;
+
+    if (!bld_make_tmp_dir(tmp))
+        osr_die("failed to create a temporary directory");
+    str_initv(&deb, &names, &data, &root, (Str *)NULL);
+    str_setz(&deb, tmp->p, "/app.deb", (const char *)NULL);
+    if (!osr_fetch_download(url, deb.p, 0)) {
+        bld_rm_rf(tmp->p);
+        osr_die("failed to download %s", url);
+    }
+
+    /* The data tarball's compression varies, and its name with it. */
+    ok = bld_unpack(deb.p, tmp->p);
+    osr_list_dir(&names, tmp->p, NULL, NULL);
+    while (data.len == 0 && next_line(str_text(&names), names.len, &pos, &l)) {
+        if (l.len < 8 || memcmp(l.start, "data.tar", 8) != 0) continue;
+        str_setz(&data, tmp->p, "/", (const char *)NULL);
+        str_add(&data, l.start, l.len);
+    }
+    str_setz(&root, tmp->p, "/root", (const char *)NULL);
+    (void)osr_mkdir_parents(root.p);
+    ok = ok && data.len > 0 && bld_unpack(data.p, root.p);
+    str_addz(&root, program);
+    if (!ok || access(root.p, X_OK) != 0) {
+        bld_rm_rf(tmp->p);
+        osr_die("no %s in the %s .deb - its layout changed", program, what);
+    }
+    str_freev(&deb, &names, &data, &root, (Str *)NULL);
+}
+
+/* deb_place -- put what deb_unpack left in tmp into the system: dir (absolute)
+ * replaced whole, its version recorded in dir/.osr-version, and ./usr laid
+ * over /usr. Removes tmp. */
+static void deb_place(const Str *tmp, const char *dir, const char *version) {
+    Str from, parent, stamp, line;
+    char *argv[5];
+    int rc;
+
+    str_initv(&from, &parent, &stamp, &line, (Str *)NULL);
+    osr_dir_of(&parent, dir);
+    (void)osr_mkdir_p_root(str_text(&parent));
+    bld_rm_rf_root(dir);
+
+    /* Not -a: it would hand the copies, and /usr itself, to the user who
+     * unpacked them. */
+    str_setz(&from, tmp->p, "/root", dir, (const char *)NULL);
+    argv[0] = (char *)"cp";
+    argv[1] = (char *)"-RP";
+    argv[2] = from.p;
+    argv[3] = parent.p;
+    argv[4] = NULL;
+    rc = osr_run_root(argv);
+    if (rc == 0) {
+        str_setz(&stamp, dir, "/.osr-version", (const char *)NULL);
+        str_setz(&line, version, "\n", (const char *)NULL);
+        (void)osr_write_root(str_text(&stamp), str_text(&line));
+        str_setz(&from, tmp->p, "/root/usr/.", (const char *)NULL);
+        argv[2] = from.p;
+        argv[3] = (char *)"/usr/";
+        (void)osr_run_root(argv);
+    }
+    bld_rm_rf(tmp->p);
+    str_freev(&from, &parent, &stamp, &line, (Str *)NULL);
+    if (rc != 0) osr_die("failed to install %s", dir);
+}
 
 /* provide_yandex_browser_deb -- install or upgrade Yandex Browser from the
- * unpacked .deb, against the release YB_STAMP records. */
+ * unpacked .deb, against the release recorded in its tree, which carries no
+ * version of its own. */
 static int provide_yandex_browser_deb(void) {
-    /* Over 40 lines: fetch, open the deb, unpack its data, then place it. */
     /* Unpacked, nothing resolves the deb's library dependencies: the map row
      * lists the same closure under one logical name. */
     static const char *const deps[] = { "yandex-browser-deps", NULL };
-    Str url, ver, have, tmp, deb, data, root, browser;
-    char *argv[6];
+    static const char dir[] = "/opt/yandex/browser";
+    Str url, ver, have, tmp;
 
     if (strcmp(bld_arch(), "x86_64") != 0)
         osr_die("Yandex publishes no Linux %s browser build (amd64 only)",
                 bld_arch());
     bld_pkg(deps);
 
-    str_initv(&url, &ver, &have, (Str *)NULL);
+    str_initv(&url, &ver, &have, &tmp, (Str *)NULL);
     yb_deb_url(&url, &ver);
-    bld_read_stamp(&have, YB_STAMP);
-    if (!bld_version_plan("Yandex Browser", str_text(&have), str_text(&ver))) {
-        str_freev(&url, &ver, &have, (Str *)NULL);
-        return 1;
+    bld_read_stamp(&have, "/opt/yandex/browser/.osr-version");
+    if (bld_version_plan("Yandex Browser", str_text(&have), str_text(&ver))) {
+        deb_unpack(&tmp, str_text(&url), "/opt/yandex/browser/yandex_browser",
+                   "Yandex Browser");
+        deb_place(&tmp, dir, str_text(&ver));
+
+        /* dpkg's postinst restores the sandbox helper's setuid bit, which no
+         * unpacker keeps, and Chromium will not start without it or user
+         * namespaces. */
+        (void)osr_chmod("4755", "/opt/yandex/browser/yandex_browser-sandbox",
+                        1);
+        bld_link_bin("/opt/yandex/browser/yandex-browser", "yandex-browser");
+        bld_refresh_desktop_db("/usr/share/applications");
     }
-    str_initv(&tmp, &deb, &data, &root, &browser, (Str *)NULL);
-    if (!bld_make_tmp_dir(&tmp))
-        osr_die("failed to create a temporary directory");
-    str_addzz(&deb, str_text(&tmp), "/yb.deb", (const char *)NULL);
-    if (!osr_fetch_download(str_text(&url), deb.p, 0)) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("failed to download %s", str_text(&url));
+    str_freev(&url, &ver, &have, &tmp, (Str *)NULL);
+    return 1;
+}
+
+/* --- CurseForge (vendor .deb) --------------------------------------------
+ * The vendor publishes a .deb and an AppImage, with no repository: apt gets
+ * the .deb, Fedora its contents. The feed is the one the app reads to update
+ * itself. */
+#define CURSEFORGE_FEED "https://curseforge.overwolf.com/electron/linux/"
+
+/* curseforge_installed -- the installed version into have, as dotted numbers;
+ * empty when there is none. The deb writes 1.342.0-45837 as
+ * 1.342.0~45837-45837. */
+static void curseforge_installed(Str *have, int apt) {
+    char *cut;
+
+    if (!apt) {
+        bld_read_stamp(have, "/opt/CurseForge/.osr-version");
+        return;
     }
-    if (!bld_unpack(deb.p, tmp.p)) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("failed to open the Yandex Browser .deb");
+    osr_pkg_native_version(have, "curseforge");
+    if (have->len == 0) return;
+    cut = strrchr(have->p, '-');
+    if (cut != NULL) *cut = '\0';
+    cut = strchr(have->p, '~');
+    if (cut != NULL) *cut = '.';
+    have->len = strlen(have->p);
+}
+
+/* provide_curseforge -- install or upgrade CurseForge from the vendor's newest
+ * .deb. A failed lookup keeps an installed one. */
+static int provide_curseforge(void) {
+    static const char *const deps[] = { "curseforge-deps", NULL };
+    int apt = strcmp(osr_mod_pkg(), "apt") == 0;
+    Str feed, file, url, ver, have, tmp;
+    const char *p;
+
+    str_initv(&feed, &file, &url, &ver, &have, &tmp, (Str *)NULL);
+    curseforge_installed(&have, apt);
+    str_setz(&file, "CurseForge_", (const char *)NULL);
+    (void)osr_fetch_buffer(&feed, CURSEFORGE_FEED "latest-linux.yml");
+    p = strstr(str_text(&feed), "version: ");
+    for (p = p ? p + 9 : ""; *p != '\0' && !is_space(*p); p++) {
+        str_addc(&file, *p);
+        str_addc(&ver, (char)(*p == '-' ? '.' : *p));
     }
-    /* `find <tmp> -maxdepth 1 -name 'data.tar*'`: the compression varies. */
-    {
-        DIR *d = opendir(str_text(&tmp));
-        struct dirent *e;
-        if (d) {
-            while (data.len == 0 && (e = readdir(d)) != NULL) {
-                if (strncmp(e->d_name, "data.tar", 8) != 0) continue;
-                str_addzz(&data, str_text(&tmp), "/", e->d_name,
-                          (const char *)NULL);
-            }
-            closedir(d);
+    str_addz(&file, "_amd64.deb");
+    str_setz(&url, CURSEFORGE_FEED, file.p, (const char *)NULL);
+
+    if (ver.len == 0) {
+        if (have.len == 0) osr_die("failed to resolve the latest CurseForge");
+        osr_warnf("could not look up the latest CurseForge - keeping %s",
+                  have.p);
+    } else if (bld_version_plan("CurseForge", str_text(&have), ver.p)) {
+        if (apt) {
+            (void)bld_install_local_pkg(url.p, file.p, "CurseForge");
+        } else {
+            bld_pkg(deps);
+            deb_unpack(&tmp, url.p, "/opt/CurseForge/curseforge", "CurseForge");
+            deb_place(&tmp, "/opt/CurseForge", ver.p);
+            (void)osr_chmod("4755", "/opt/CurseForge/chrome-sandbox", 1);
+            bld_link_bin("/opt/CurseForge/curseforge", "curseforge");
+            bld_refresh_desktop_db("/usr/share/applications");
         }
     }
-    if (data.len == 0) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("no data.tar in the Yandex Browser .deb");
-    }
-    str_addzz(&root, str_text(&tmp), "/root", (const char *)NULL);
-    (void)osr_mkdir_parents(root.p);
-    if (!bld_unpack(data.p, root.p)) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("failed to unpack the Yandex Browser .deb");
-    }
-    str_addzz(&browser, str_text(&root), "/opt/yandex/browser/yandex_browser",
-              (const char *)NULL);
-    if (access(str_text(&browser), X_OK) != 0) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die(
-            "no /opt/yandex/browser/yandex_browser in the .deb - its layout changed");
-    }
-
-    (void)osr_mkdir_p_root("/opt/yandex");
-    bld_rm_rf_root("/opt/yandex/browser");
-    str_setz(&browser, str_text(&root), "/opt/yandex/browser",
-             (const char *)NULL);
-    argv[0] = (char *)"cp";
-    argv[1] = (char *)"-a";
-    argv[2] = browser.p;
-    argv[3] = (char *)"/opt/yandex/";
-    argv[4] = NULL;
-    if (osr_run_root(argv) != 0) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("failed to install Yandex Browser into /opt");
-    }
-    str_addc(&ver, '\n');
-    (void)osr_write_root(YB_STAMP, str_text(&ver));
-    str_setz(&browser, str_text(&root), "/usr/.", (const char *)NULL);
-    argv[0] = (char *)"cp";
-    argv[1] = (char *)"-a";
-    argv[2] = browser.p;
-    argv[3] = (char *)"/usr/";
-    argv[4] = NULL;
-    (void)osr_run_root(argv);
-    bld_rm_rf(str_text(&tmp));
-
-    /* dpkg's postinst restores the sandbox helper's setuid bit, which no
-     * unpacker keeps, and Chromium will not start without it or user
-     * namespaces. */
-    (void)osr_chmod("4755", "/opt/yandex/browser/yandex_browser-sandbox", 1);
-    bld_link_bin("/opt/yandex/browser/yandex-browser", "yandex-browser");
-    bld_refresh_desktop_db("/usr/share/applications");
-
-    str_freev(&url, &ver, &have, &tmp, &deb, &data, &root, &browser,
-              (Str *)NULL);
+    str_freev(&feed, &file, &url, &ver, &have, &tmp, (Str *)NULL);
     return 1;
 }
 
@@ -1199,6 +1268,7 @@ const Builder bld_opt[] = {
     { "provide_telegram", provide_telegram, 1, 0 },
     { "provide_sqldeveloper", provide_sqldeveloper, 1, 0 },
     { "provide_yandex_browser_deb", provide_yandex_browser_deb, 1, 0 },
+    { "provide_curseforge", provide_curseforge, 1, 0 },
     { "provide_zen_browser", provide_zen_browser, 1, 0 },
     { NULL, NULL, 0, 0 }
 };

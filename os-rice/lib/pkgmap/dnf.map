@@ -320,3 +320,18 @@ jdk17 = java-17-openjdk-devel
 
 # onlyoffice: the vendor's own rpm repo.
 onlyoffice = source:provide_onlyoffice
+
+# --- vendors' own repositories and packages ----------------------------------
+vscode-insiders = source:provide_vscode_insiders
+curseforge = source:provide_curseforge
+
+# In python3 itself.
+python-venv = python3
+
+luminance-package = com.sidevesh.Luminance
+
+# What the vendor's .deb depends on, by its Fedora names.
+curseforge-deps = gtk3 libnotify nss libXScrnSaver libXtst xdg-utils at-spi2-core libuuid libsecret alsa-lib mesa-libgbm
+
+# `waydroid init -s GAPPS` downloads the image; only Arch packages it.
+waydroid-image-gapps =

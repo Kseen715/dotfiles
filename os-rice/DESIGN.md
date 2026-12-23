@@ -621,7 +621,8 @@ Dispatch on `OSR_INIT`, checking current state before acting:
 | Windows | `sc.exe` | `sc.exe` |
 
 Service *names* differ per init (`bluetooth` vs runit's `bluetoothd`), so
-`lib/servicemap/` mirrors `pkgmap/`: a map file per init, read `<init>.map`
+`lib/servicemap/` mirrors `pkgmap/`: a map file per init and one per package
+manager (Debian's `smbd` is `smb` elsewhere), read `<init>.map`, `<pkg>.map`,
 then `any.map`, rows only where names actually differ.
 
 ### Target-user model: root-for-root or user-for-user

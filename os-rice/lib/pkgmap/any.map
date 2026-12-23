@@ -47,8 +47,13 @@ sqldeveloper = source:provide_sqldeveloper
 # it installs from its GitHub release wherever no map names it.
 #
 # craft-deps is what the ArtCraft apps' packages do not pull in by themselves:
-# nothing for the .deb and .rpm.
+# nothing for the .deb and .rpm. luminance-deps is the same for Luminance.
 craft-deps =
+luminance-deps =
+
+# The installed package's own name, for an app with no `<app>-cli` to report
+# its version. dnf.map has another: upstream's .rpm is not named as its .deb.
+luminance-package = luminance
 
 # dbdelve publishes a tarball with a bash installer and no packages, so the
 # libraries its binary links are installed by name.

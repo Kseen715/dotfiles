@@ -61,8 +61,8 @@
  * installs (lib/build_apps.c):
  *
  *   RELEASE_PACKAGE  a native package where the manager is apt, dnf or
- *                    pacman, else a tarball of bin/ and share/. It carries
- *                    `<app>-cli`, asked for the installed version.
+ *                    pacman, else a tarball of bin/ and share/. The installed
+ *                    version is what `<app>-cli` or the manager says.
  *   RELEASE_SCRIPT   a tarball whose install.sh writes ~/.local
  *
  * In an asset's name {version} is the release, {arch} the machine (x86_64 or
@@ -267,6 +267,15 @@ int osr_scoop_prefix(const char *app, Str *out);
  * distro package that shadows the tree it installs (reported, never removed,
  * §5). */
 int osr_pkg_native_installed(const char *pkg);
+#ifndef _WIN32
+/* osr_pkg_native_version -- the version of the installed package pkg into out,
+ * the distro's revision included; empty when it is not installed. */
+void osr_pkg_native_version(Str *out, const char *pkg);
+/* osr_pkg_native_install -- osr_pkg_install for one real package name, with no
+ * pkgmap resolution: what a builder calls once it has added the repository,
+ * as the logical name may lead back to that builder. */
+int osr_pkg_native_install(const char *pkg);
+#endif
 
 /* osr_pkg_cargo -- the cargo: provider on its own: install crate as OSR_USER
  * into ~/.cargo/bin (cargo-binstall where it exists, else a source build)

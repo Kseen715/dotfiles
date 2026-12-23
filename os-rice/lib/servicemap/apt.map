@@ -1,0 +1,10 @@
+# apt.map - logical service name -> the unit Debian and Ubuntu call something
+# else. Read after <init>.map (§8).
+#
+# Format:  <logical> = <real unit>
+
+# Debian also ships the usual names as aliases, but systemd refuses to enable
+# an alias, so a service turned off once could not be turned on by it.
+smb = smbd
+vmtoolsd = open-vm-tools
+vmware-vmblock-fuse = run-vmblock\x2dfuse.mount

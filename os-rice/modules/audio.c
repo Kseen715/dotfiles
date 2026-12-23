@@ -1,7 +1,6 @@
 /* modules/audio.c -- PipeWire + the controls a desktop actually touches
- * (i3-sugg §6). The distro-agnostic sibling of modules/pipewire.c, which is
- * Arch-only (it performs the PulseAudio->PipeWire package swap that only pacman
- * needs). Never list both in one rice.
+ * (i3-sugg §6). The sibling of modules/pipewire.c for every distro, without
+ * that one's swap of an installed PulseAudio. Never list both in one rice.
  *
  * sof-firmware is not optional on modern Intel laptops - without it there is no
  * sound at all, and nothing in the logs points at a missing firmware blob.

@@ -84,7 +84,7 @@ codecs
 theming
 
 # --- audio / hardware ----------------------------------------------------------
-# audio, not pipewire: modules/pipewire.sh is the Arch-only PulseAudio swap.
+# audio, not pipewire: modules/pipewire.c is the PulseAudio swap, not for Void.
 audio
 blueman
 brightnessctl
@@ -140,14 +140,15 @@ flatpak
 # files), so a `--module` install lands themed too, not only a full rice run.
 
 # Not listed on purpose:
-#   pipewire, pacman-multilib, dkms, gpu-drivers                  Arch-only
+#   pacman-multilib                                              Arch-only
+#   pipewire, dkms, gpu-drivers                                  not on Void
 #     (cpu-microcodes moved into the list above: it works on xbps and apt
 #     now that the module enables Void's nonfree repo itself and rebuilds
 #     the initramfs, which is the only place microcode is ever loaded)
 #   discord, gradia, localsend, onlyoffice                       Flatpak on both
 #     targets (Void packages none of them; Debian only onlyoffice, via a vendor
 #     repo the `flatpak` module makes unnecessary)
-#   vscode-insiders                                              AUR-only; the
+#   vscode-insiders                                              not on Void; the
 #     portable `vscode` module installs Void's Code - OSS build instead
 #   dnscrypt                                                     available, but
 #     swapping the resolver is a per-machine decision (see the module header)

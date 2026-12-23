@@ -124,7 +124,8 @@ int main(void) {
             "  }\n"
             "}' ;;\n"
             "  *packages.mozilla.org*) _armored=1 ;;\n"
-            "  *ghostty-ubuntu*) _json=true ;;\n",
+            "  *ghostty-ubuntu*) _json=true ;;\n"
+            "  *latest-linux.yml) _json='version: 1.342.0-45837' ;;\n",
             "  *) _json= ;;\n"
             "esac\n"
             "if [ -n \"$_dest\" ] && [ -n \"${_armored:-}\" ]; then\n"
@@ -563,7 +564,59 @@ int main(void) {
         ran("onlyoffice-desktopeditors", "onlyoffice: and dnf installs it");
         osr_sb_env(&sb, "OSR_PKG", "apt");
     }
+    {
+        char *file;
+
+        build("provide_vscode_insiders");
+        file = osr_sb_slurp(&sb, "etc/apt/sources.list.d/vscode.list");
+        osr_assert_true(strstr(file, "https://packages.microsoft.com/repos/"
+                                     "code stable main")
+                            != NULL,
+                        "vscode-insiders: apt gets Microsoft's repo");
+        free(file);
+        ran("code-insiders", "vscode-insiders: and the package from it");
+
+        osr_assert_rc(build("provide_waydroid"), 0, "waydroid: installs");
+        file = osr_sb_slurp(&sb, "etc/apt/sources.list.d/waydroid.list");
+        osr_assert_true(strstr(file, "https://repo.waydro.id noble main")
+                            != NULL,
+                        "waydroid: the suite is this release's");
+        free(file);
+        osr_sb_rm(&sb, "etc/apt/sources.list.d/waydroid.list");
+        osr_sb_env(&sb, "OFFLINE", "1");
+        osr_assert_true(build("provide_waydroid") != 0,
+                        "waydroid: a release without a suite stops it");
+        osr_assert_absent(&sb, "etc/apt/sources.list.d/waydroid.list",
+                          "waydroid: before apt gets a repo it cannot read");
+        osr_sb_env(&sb, "OFFLINE", "");
+    }
     osr_sb_env(&sb, "OSR_APT_DIR", "");
+
+    /* No repository: the installed version comes from the package database,
+     * spelled the way that package does. */
+    osr_sb_stub_body(&sb, "apt-cache",
+                     "printf '  Installed: %s\\n' \"${HAVE:-(none)}\"\n");
+    build("provide_curseforge");
+    said("installing CurseForge 1.342.0.45837", "curseforge: a first install");
+    ran("CurseForge_1.342.0-45837_amd64.deb", "curseforge: the vendor's .deb");
+    osr_sb_env(&sb, "HAVE", "1.342.0~45700-45700");
+    build("provide_curseforge");
+    said("upgrading CurseForge 1.342.0.45700 -> 1.342.0.45837",
+         "curseforge: a newer build of one version is an upgrade");
+    osr_sb_env(&sb, "HAVE", "1.342.0~45837-45837");
+    build("provide_curseforge");
+    did_not("_amd64.deb", "curseforge: the newest is left alone");
+
+    osr_sb_env(&sb, "HAVE", "1.1.0");
+    build("provide_luminance");
+    said("upgrading Luminance 1.1.0 -> 1.2.3",
+         "luminance: with no -cli to ask, the package database knows");
+    ran("luminance-1.2.3.deb", "luminance: apt gets the .deb");
+    osr_sb_env(&sb, "HAVE", "1.2.3-1");
+    build("provide_luminance");
+    did_not("luminance-1.2.3.deb", "luminance: the distro's revision is not "
+                                   "part of the version");
+    osr_sb_rm(&sb, "bin/apt-cache");
 
     /* ================================================================
      * 5. yazi -- a .zip holding TWO binaries, with a cargo fallback

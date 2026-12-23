@@ -190,30 +190,93 @@ static int provide_yandex_browser(void) {
     return 1;
 }
 
-/* provide_onlyoffice -- ONLYOFFICE Desktop Editors on Debian, Ubuntu and
- * Fedora from the vendor's repositories, which no distro package replaces.
- * The install is a native one, so a rerun upgrades it and a hold is kept. */
-static int provide_onlyoffice(void) {
-    static const char key[] =
-        "https://download.onlyoffice.com/GPG-KEY-ONLYOFFICE";
-    static const char uri[] = "download.onlyoffice.com/repo/debian";
-    static const char *const pkgs[] = { "onlyoffice-desktopeditors", NULL };
-    Str list;
+/* VendorRepo -- one vendor's apt and dnf repositories, under one signing key:
+ * apt_uri without its scheme, opts as apt_vendor_repo takes them, suite and
+ * component in one string. */
+typedef struct {
+    const char *name;
+    const char *key_url;
+    const char *apt_uri;
+    const char *apt_opts;
+    const char *apt_suite;
+    const char *dnf_url;
+} VendorRepo;
 
-    str_init(&list);
+/* vendor_install -- install package from the vendor's repository for this
+ * package manager, adding it when no list has it yet. The install is a native
+ * one, so a rerun upgrades it and a hold is kept. */
+static int vendor_install(const VendorRepo *r, const char *package) {
+    Str list, source;
+
+    str_initv(&list, &source, (Str *)NULL);
     str_setz(&list, env_str("OSR_APT_DIR", "/etc/apt"), "/sources.list.d/",
              (const char *)NULL);
-    if (strcmp(osr_mod_pkg(), "dnf") == 0)
-        dnf_vendor_repo(
-            "onlyoffice", key,
-            "https://download.onlyoffice.com/repo/centos/main/noarch/");
-    else if (!osr_apt_repo_configured(uri, str_text(&list)))
-        /* "squeeze" is the vendor's one suite, for every release. */
-        apt_vendor_repo(
-            "onlyoffice", key, uri, "",
-            "https://download.onlyoffice.com/repo/debian squeeze main");
-    str_free(&list);
-    return osr_pkg_install(pkgs);
+    if (strcmp(osr_mod_pkg(), "dnf") == 0) {
+        dnf_vendor_repo(r->name, r->key_url, r->dnf_url);
+    } else if (!osr_apt_repo_configured(r->apt_uri, str_text(&list))) {
+        str_setz(&source, "https://", r->apt_uri, " ", r->apt_suite,
+                 (const char *)NULL);
+        apt_vendor_repo(r->name, r->key_url, r->apt_uri, r->apt_opts,
+                        str_text(&source));
+    }
+    str_freev(&list, &source, (Str *)NULL);
+    return osr_pkg_native_install(package);
+}
+
+/* provide_onlyoffice -- ONLYOFFICE Desktop Editors on Debian, Ubuntu and
+ * Fedora, which no distro package replaces. */
+static int provide_onlyoffice(void) {
+    /* "squeeze" is the vendor's one suite, for every release. */
+    static const VendorRepo repo = {
+        "onlyoffice",
+        "https://download.onlyoffice.com/GPG-KEY-ONLYOFFICE",
+        "download.onlyoffice.com/repo/debian",
+        "",
+        "squeeze main",
+        "https://download.onlyoffice.com/repo/centos/main/noarch/"
+    };
+    return vendor_install(&repo, "onlyoffice-desktopeditors");
+}
+
+/* provide_vscode_insiders -- VS Code's daily build on Debian, Ubuntu and
+ * Fedora, from Microsoft. */
+static int provide_vscode_insiders(void) {
+    static const VendorRepo repo = {
+        "vscode",
+        "https://packages.microsoft.com/keys/microsoft.asc",
+        "packages.microsoft.com/repos/code",
+        "arch=amd64,arm64,armhf ",
+        "stable main",
+        "https://packages.microsoft.com/yumrepos/vscode"
+    };
+    return vendor_install(&repo, "code-insiders");
+}
+
+/* provide_waydroid -- Waydroid on Debian and Ubuntu, whose archives lack it.
+ * The vendor has a suite per release, so an unknown one stops here rather
+ * than leave apt a repository it cannot read. */
+static int provide_waydroid(void) {
+    VendorRepo repo = { "waydroid",
+                        "https://repo.waydro.id/waydroid.gpg",
+                        "repo.waydro.id",
+                        "",
+                        NULL,
+                        NULL };
+    const char *codename = env_str("OSR_CODENAME", "");
+    Str url, body, suite;
+    int ok;
+
+    str_initv(&url, &body, &suite, (Str *)NULL);
+    str_setz(&url, "https://repo.waydro.id/dists/", codename, "/InRelease",
+             (const char *)NULL);
+    if (*codename == '\0' || !osr_fetch_buffer(&body, str_text(&url)))
+        osr_die("repo.waydro.id has no packages for '%s', or is unreachable",
+                codename);
+    str_setz(&suite, codename, " main", (const char *)NULL);
+    repo.apt_suite = str_text(&suite);
+    ok = vendor_install(&repo, "waydroid");
+    str_freev(&url, &body, &suite, (Str *)NULL);
+    return ok;
 }
 
 /* provide_gh_apt -- the GitHub CLI from GitHub's own apt repository, for the
@@ -648,6 +711,8 @@ const Builder bld_vendor[] = {
     { "provide_firefox_mozilla", provide_firefox_mozilla, 0, 0 },
     { "provide_yandex_browser", provide_yandex_browser, 0, 0 },
     { "provide_onlyoffice", provide_onlyoffice, 1, 0 },
+    { "provide_vscode_insiders", provide_vscode_insiders, 1, 0 },
+    { "provide_waydroid", provide_waydroid, 1, 0 },
     { "provide_proteus", provide_proteus, 0, 0 },
     { "provide_betterlockscreen", provide_betterlockscreen, 1, 0 },
     { "provide_autotiling", provide_autotiling, 0, 0 },

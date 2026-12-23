@@ -23,6 +23,8 @@
  */
 #include "../harness.c"
 
+#include <string.h>
+
 static OsrSandbox sb;
 
 /* box_has -- which packages pacman reports as installed. */
@@ -109,18 +111,27 @@ int main(void) {
         "pulseaudio: and it is not the last name in the removal list either");
 
     /* ================================================================
-     * 2. Off pacman, both modules do nothing at all
+     * 2. Off pacman: apt and dnf swap the two stacks themselves
+     *
+     * A removal of its own would take the desktop that depends on a sound
+     * server along, so pipewire only installs there. pulseaudio stays
+     * pacman-only: Debian's and Ubuntu's desktops depend on PipeWire.
      * ================================================================ */
     box_has("pulseaudio jack2");
     osr_sb_env(&sb, "OSR_DISTRO", "ubuntu");
     osr_sb_env(&sb, "OSR_ID_LIKE", "debian");
     run("pipewire", "apt");
-    osr_assert_log_empty(
-        &sb,
-        "pipewire: off pacman the module is a complete no-op -- every other "
-        "distro resolves this conflict in packaging");
+    osr_assert_log(&sb, "wireplumber", "pipewire: apt installs the stack");
+    osr_assert_true(strstr(osr_sb_log(&sb), "apt-get remove") == NULL,
+                    "pipewire: and removes nothing by itself");
+    osr_sb_stub_body(&sb, "rpm",
+                     "case \"$*\" in *pulseaudio) exit 0 ;; esac\nexit 1\n");
+    osr_sb_stub(&sb, "dnf", 0);
+    run("pipewire", "dnf");
+    osr_assert_log(&sb, "dnf swap -y pulseaudio pipewire-pulseaudio",
+                   "pipewire: dnf swaps the servers in one transaction");
     run("pulseaudio", "apt");
-    osr_assert_log_empty(&sb, "pulseaudio: the same, in the same way");
+    osr_assert_log_empty(&sb, "pulseaudio: off pacman it does nothing");
     osr_sb_env(&sb, "OSR_DISTRO", "arch");
     osr_sb_env(&sb, "OSR_ID_LIKE", "");
 
