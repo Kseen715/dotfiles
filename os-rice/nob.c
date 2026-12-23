@@ -2574,6 +2574,15 @@ static bool build_all(void) {
     for (i = 0; i < CORE_SRCS_COUNT; i++) srcs[count++] = core_srcs[i];
     for (i = 0; i < n; i++) srcs[count++] = host[i];
 
+    /* The vendored units take seconds each and the rest a fraction of one:
+     * started last, they would keep the whole build waiting for them. */
+    for (i = n = 0; i < count; i++) {
+        const char *src = srcs[i];
+        if (!vendored_src(src)) continue;
+        srcs[i] = srcs[n];
+        srcs[n++] = src;
+    }
+
     if (target_needs_own_tls() && !gen_cacert()) return false;
     if (!compile_objs(srcs, count)) return false;
     if (!link_exe(bin_path("osr"), "osr.c")) return false;
