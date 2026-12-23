@@ -1037,14 +1037,14 @@ static int via_aur(const char *name, const char *pkg) {
  * otherwise install nothing and report success. */
 static int via_source(const char *pkg, const char *fn) {
     if (osr_have_cmd(pkg) && !osr_build_upgrades(fn)) {
-        osr_infof("%s already present (source) - skipping", pkg);
+        osr_infof("%s already present - skipping", pkg);
         return 1;
     }
     if (!osr_build_has(fn))
         osr_die("no such builder: %s (from the %s row in lib/pkgmap/)", fn,
                 pkg);
-    osr_infof("building %s from source (%s)", pkg, fn);
-    if (!osr_build_run(fn)) osr_die("source build failed for %s", pkg);
+    osr_infof("getting %s (%s)", pkg, fn);
+    if (!osr_build_run(fn)) osr_die("%s failed for %s", fn, pkg);
     return 1;
 }
 
@@ -2038,14 +2038,14 @@ static int install_one(const char *name, const char *test_command) {
 
     case M_SOURCE:
         if (!osr_build_has(arg)) {
-            osr_warnf("source builder '%s' is not defined for %s -- add it to "
+            osr_warnf("builder '%s' is not defined for %s -- add it to "
                       "a lib/build_*.c table",
                       arg, name);
             break;
         }
-        osr_infof("building %s from source (%s)", name, arg);
+        osr_infof("getting %s (%s)", name, arg);
         ok = osr_build_run(arg);
-        if (!ok) osr_warnf("source build failed for %s", name);
+        if (!ok) osr_warnf("%s failed for %s", arg, name);
         break;
 
     case M_SCRIPT:

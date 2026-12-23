@@ -518,8 +518,8 @@ int main(void) {
     osr_sb_write(&sb, "bin/paru", "#!/bin/sh\n", 0755);
     install("paru", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(&sb, "source: a built binary is never rebuilt");
-    osr_assert_out(&sb, "paru already present (source) - skipping",
-                   "source: the skip names the method it skipped");
+    osr_assert_out(&sb, "paru already present - skipping",
+                   "source: and the skip says so");
     osr_sb_rm(&sb, "bin/paru");
 
     /* One logical name, several real packages, still ONE install command:
