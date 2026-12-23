@@ -34,6 +34,13 @@ static int provide_amneziavpn(void) {
     char *argv[10];
     int rc;
 
+    /* The caller probes `amneziavpn` (§2); a prebuilt install may have left
+     * only `AmneziaVPN`. */
+    if (osr_have_cmd("AmneziaVPN")) {
+        osr_info_installed("AmneziaVPN", NULL);
+        return 1;
+    }
+
     if (strcmp(bld_arch(), "x86_64") != 0) {
         osr_warnf(
             "no AmneziaVPN release binary for arch %s - falling back to the source build",
@@ -260,12 +267,6 @@ static int provide_amneziavpn_source(void) {
                                         NULL };
     Str src;
 
-    /* The caller probes `amneziavpn` (§2); a prebuilt install may have left
-     * only `AmneziaVPN`. */
-    if (osr_have_cmd("AmneziaVPN")) {
-        osr_info_installed("AmneziaVPN", NULL);
-        return 1;
-    }
     if (strcmp(bld_arch(), "x86_64") != 0)
         osr_warnf(
             "AmneziaVPN upstream builds/tests x86_64 only - building on %s anyway",

@@ -753,6 +753,14 @@ int main(void) {
             "amneziavpn: nothing is compiled while a ready binary exists");
     did_not("git clone", "amneziavpn: and nothing is checked out either");
 
+    osr_sb_stub_body(&sb, "AmneziaVPN", "exit 0\n");
+    build("provide_amneziavpn");
+    said("AmneziaVPN already installed",
+         "amneziavpn: an install under the client's own name counts");
+    did_not("curl", "amneziavpn: and nothing is looked up or downloaded");
+    did_not("install --root", "amneziavpn: nor installed over it");
+    osr_sb_rm(&sb, "bin/AmneziaVPN");
+
     osr_sb_env(&sb, "OSR_ARCH", "riscv64");
     build("provide_amneziavpn");
     said("no AmneziaVPN release binary for arch riscv64",
