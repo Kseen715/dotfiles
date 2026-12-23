@@ -21,6 +21,9 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("foot", foot, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_foot(void) {
     static const char *const pkgs[] = { "foot", "unzip", "fontconfig", NULL };
     Str src, dst, pal;

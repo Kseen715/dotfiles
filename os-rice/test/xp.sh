@@ -69,7 +69,9 @@ if [ -z "$BIN" ]; then
     sec "Windows XP tier: cross-build ($CROSS_CC)"
     # A target switch invalidates every object (nob notices via build/cc.stamp
     # and rebuilds), so this leaves build/ holding XP objects, not host ones.
-    ( cd "$OSR_ROOT" && CC="$CROSS_CC" ./nob >/dev/null ) || {
+    ( cd "$OSR_ROOT" && mkdir -p build &&
+        { [ -x build/nob ] || cc -o build/nob nob.c; } &&
+        CC="$CROSS_CC" ./build/nob >/dev/null ) || {
         p_fail "cross-build failed"
         exit 1
     }

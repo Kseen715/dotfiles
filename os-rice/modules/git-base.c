@@ -5,10 +5,6 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_git_base(void) {
-    static const char *const pkgs[] = { "git", "wget",   "nano",
-                                        "vim", "man-db", NULL };
-    return osr_pkg_install_step("Installing git and base CLI tools", pkgs);
-}
+OSR_MODULE("git-base", git_base, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(git_base, "Installing git and base CLI tools",
+             "git wget nano vim man-db")

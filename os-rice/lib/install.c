@@ -32,6 +32,7 @@
 #include "apply.h"
 #include "config.h"
 #include "module.h"
+#include "needs.h"
 #include "preflight.h"
 #include "reload.h"
 #include "elevate.h"
@@ -51,6 +52,11 @@
 /* The module running now and the process running it, for stopped_hint. */
 static const char *running_mod = NULL;
 static long running_pid = 0;
+
+/* asked_by_name: `osr module <name>`, not a rice. skipped: the modules of a
+ * rice that this machine cannot run, each with a leading space. */
+static int asked_by_name = 0;
+static Str skipped;
 
 /* ---------------------------------------------------------------------
  * the two listings
@@ -251,27 +257,6 @@ static void parse_args(Args *a, int argc, char **argv) {
     a->pos = pos;
 }
 
-/* cmd_parse_args -- `install parse-args`: parse_args as shell assignments. */
-static int cmd_parse_args(int argc, char **argv) {
-    Args a;
-    Str out;
-
-    parse_args(&a, argc, argv);
-    str_init(&out);
-    sh_assign(&out, "OSR_ARG_USER", a.user);
-    sh_assign(&out, "OSR_ARG_THEME", a.theme);
-    sh_assign(&out, "OSR_MODULE_MODE", a.module_mode);
-    sh_assign(&out, "OSR_THEME_ONLY", a.theme_only);
-    sh_assign(&out, "OSR_NO_RELOAD", a.no_reload);
-    sh_assign(&out, "OSR_POS", str_text(&a.pos));
-    sh_assign(&out, "OSR_ACTION", a.action);
-    sh_assign(&out, "OSR_ACTION_ARG", a.action_arg);
-    if (a.verbose) str_addz(&out, "OSR_VERBOSE=1; export OSR_VERBOSE\n");
-    out_flush(&out);
-    str_freev(&out, &a.pos, (Str *)NULL);
-    return 0;
-}
-
 /* ---------------------------------------------------------------------
  * the manifest
  * ------------------------------------------------------------------ */
@@ -339,24 +324,6 @@ static int read_manifest(Str *modules, Str *requires_, const char *path) {
     return 1;
 }
 
-/* cmd_manifest -- `install manifest`: OSR_MODULES and OSR_REQUIRES as shell
- * assignments; exit 1 when the file cannot be read. */
-static int cmd_manifest(const char *path) {
-    Str modules, requires_, out;
-
-    str_initv(&modules, &requires_, (Str *)NULL);
-    if (!read_manifest(&modules, &requires_, path)) {
-        str_freev(&modules, &requires_, (Str *)NULL);
-        return 1;
-    }
-    str_init(&out);
-    sh_assign(&out, "OSR_MODULES", str_text(&modules));
-    sh_assign(&out, "OSR_REQUIRES", str_text(&requires_));
-    out_flush(&out);
-    str_freev(&out, &modules, &requires_, (Str *)NULL);
-    return 0;
-}
-
 /* count_words -- how many whitespace-separated words: the module count that
  * becomes OSR_STEP_TOTAL. */
 static long count_words(const char *list) {
@@ -371,30 +338,15 @@ static long count_words(const char *list) {
     return n;
 }
 
-/* cmd_count -- `install count`: count_words of list, to stdout. */
-static int cmd_count(const char *list) {
-    printf("%ld\n", count_words(list));
-    return 0;
-}
+/* words_of -- list's whitespace-separated words as a malloc'd, NULL-terminated
+ * vector, how many into count. The words live in buf, which the caller frees
+ * after the vector. */
+static char **words_of(Str *buf, const char *list, size_t *count) {
+    char **words = (char **)malloc((strlen(list) / 2 + 2) * sizeof *words);
 
-/* split_words -- list's whitespace-separated words as a malloc'd,
- * NULL-terminated vector pointing into buf, which this fills (an initialised
- * Str); *count gets how many. Free the vector, then buf. */
-static char **split_words(Str *buf, const char *list, size_t *count) {
-    char **words;
-    char *p;
-
-    *count = 0;
-    str_addz(buf, list);
-    words = (char **)malloc((count_words(list) + 1) * sizeof *words);
     if (words == NULL) osr_die_oom();
-    p = buf->p;
-    while (p != NULL && *p != '\0') {
-        while (*p != '\0' && is_space(*p)) *p++ = '\0';
-        if (*p == '\0') break;
-        words[(*count)++] = p;
-        while (*p != '\0' && !is_space(*p)) p++;
-    }
+    str_setz(buf, list, (const char *)NULL);
+    *count = osr_split_words(buf->p, words, 0);
     words[*count] = NULL;
     return words;
 }
@@ -579,6 +531,9 @@ static void final_line(const char *module_mode, const char *modules,
         str_addzz(&l, "rice '", rice, "' installed", (const char *)NULL);
     }
 
+    if (skipped.len > 0)
+        str_addzz(&l, "; skipped, see above:", skipped.p, (const char *)NULL);
+
     str_init(&out);
     if (!osr_board_end(str_text(&l))) {
         log_line(&out, "OSR_GREEN", "[DONE]", NULL, str_text(&l));
@@ -634,7 +589,7 @@ static void privilege_warmup(const char *modules) {
      * manager is missing and its installer is machine-wide, or when a source:
      * builder declares that its recipe ends in one. */
     str_init(&copy);
-    names = split_words(&copy, modules, &count);
+    names = words_of(&copy, modules, &count);
     if (count > 0 && osr_pkg_needs_admin(names, (int)count)) {
         osr_elevate_now("some packages need a package manager that only an "
                         "Administrator can install.");
@@ -732,9 +687,11 @@ static void ram_retry(void) {
 
 /* run_one -- one manifest entry. A failing module ends the run, silently:
  * the module has already said why, and a half-applied mutation is not
- * something to limp on from. */
+ * something to limp on from. One this machine cannot run has changed nothing,
+ * so a rice goes on without it. */
 static void run_one(const char *mod, long *n) {
     Str msg;
+    int rc;
 
     *n += 1;
     {
@@ -751,7 +708,10 @@ static void run_one(const char *mod, long *n) {
 
     if (!osr_module_has(mod)) osr_die("module not found: %s", mod);
     running_mod = mod;
-    if (!osr_module_run(mod, 0)) exit(1);
+    if (asked_by_name) osr_needs_hints(mod);
+    rc = osr_module_run(mod, 0);
+    if (rc == 0 || (rc < 0 && asked_by_name)) exit(1);
+    if (rc < 0) str_addzz(&skipped, " ", mod, (const char *)NULL);
     running_mod = NULL;
 }
 
@@ -987,7 +947,7 @@ static void check_requires(const char *requires_) {
     Str copy;
 
     str_init(&copy);
-    want_list = split_words(&copy, requires_, &count);
+    want_list = words_of(&copy, requires_, &count);
     if (count > 0) osr_preflight((const char *const *)want_list);
     free(want_list);
     str_free(&copy);
@@ -1084,7 +1044,12 @@ static int cmd_run(int argc, char **argv) {
         str_free(&a.pos);
         return 0;
     }
+#ifndef _WIN32
+    osr_pkg_share_refresh();
+    osr_pkg_ask_upgrade(); /* report_facts may already install dmidecode */
+#endif
     report_facts();
+    asked_by_name = a.module_mode[0] != '\0';
 
     str_initv(&modules, &requires_, &rice, (Str *)NULL);
     if (a.module_mode[0] != '\0')
@@ -1131,16 +1096,6 @@ static int usage_err(void) {
     fputs("  usage                        the install.sh help text\n", stderr);
     fputs("  list-rices | list-modules    the two directory listings\n",
           stderr);
-    fputs("  parse-args <argv...>         option loop -> shell assignments\n",
-          stderr);
-    fputs(
-        "  manifest <rice.list>         manifest parser -> shell assignments\n",
-        stderr);
-    fputs("  count <list>                 how many modules (the step total)\n",
-          stderr);
-    fputs("  report base | hw             the detected-facts lines\n", stderr);
-    fputs("  final <mode> <mods> <verb> <rice>   the closing [DONE] line\n",
-          stderr);
     fputs("  run <argv...>                the whole installer (install.sh)\n",
           stderr);
     return 2;
@@ -1159,16 +1114,6 @@ int osr_install_main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "list-modules") == 0) {
         cmd_list_modules();
-        return 0;
-    }
-    if (strcmp(argv[1], "parse-args") == 0)
-        return cmd_parse_args(argc - 2, argv + 2);
-    if (strcmp(argv[1], "manifest") == 0 && argc == 3)
-        return cmd_manifest(argv[2]);
-    if (strcmp(argv[1], "count") == 0 && argc == 3) return cmd_count(argv[2]);
-    if (strcmp(argv[1], "report") == 0 && argc == 3) return cmd_report(argv[2]);
-    if (strcmp(argv[1], "final") == 0 && argc == 6) {
-        final_line(argv[2], argv[3], argv[4], argv[5]);
         return 0;
     }
     if (strcmp(argv[1], "run") == 0) return cmd_run(argc - 2, argv + 2);

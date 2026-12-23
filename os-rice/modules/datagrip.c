@@ -26,6 +26,13 @@
 
 #include <stddef.h>
 
+OSR_MODULE("datagrip", datagrip, OSR_POSIX, NOT_THEMABLE)
+/* glibc: the newest symbol version it asks for (objdump -T). disk: 3.3 GiB
+ * installed, unpacked beside its 1 GiB archive. */
+OSR_NEED("arch", "==", "x86_64|aarch64", NEED_FAIL)
+OSR_NEED("glibc", ">=", "2.28", NEED_FAIL)
+OSR_NEED("disk", ">=", "5GiB", NEED_WARN)
+
 /* build_datagrip -- osr_step's thunk for the provide_datagrip builder. */
 static int build_datagrip(void *ctx) {
     (void)ctx;

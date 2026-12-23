@@ -18,6 +18,9 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("cliphist", cliphist, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 #define WOFI_IMG_URL \
     "https://raw.githubusercontent.com/sentriz/cliphist/refs/heads/master/contrib/cliphist-wofi-img"
 #define SUPER_V_COMMAND "sh -c 'cliphist-wofi-img | wl-copy'"
@@ -54,8 +57,8 @@ static int install_wofi_img(void) {
 
     if (file_is_exec("/usr/local/bin/cliphist-wofi-img")) return ok;
     str_init(&tmp);
-    str_addzz(&tmp, osr_tmpdir(), "/cliphist-wofi-img", (const char *)NULL);
-    if (osr_fetch_download(WOFI_IMG_URL, str_text(&tmp), 0)) {
+    if (osr_tmp_file(&tmp, "cliphist-wofi-img", "")
+        && osr_fetch_download(WOFI_IMG_URL, str_text(&tmp), 0)) {
         argv[0] = (char *)"install";
         argv[1] = (char *)"-m";
         argv[2] = (char *)"0755";
@@ -63,10 +66,10 @@ static int install_wofi_img(void) {
         argv[4] = (char *)"/usr/local/bin/cliphist-wofi-img";
         argv[5] = NULL;
         (void)osr_run_root(argv);
-        (void)unlink(str_text(&tmp));
     } else {
         osr_warn("failed to fetch cliphist-wofi-img shim - skipping");
     }
+    (void)unlink(str_text(&tmp));
     str_free(&tmp);
     return ok;
 }

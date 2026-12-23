@@ -9,9 +9,6 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_feh(void) {
-    static const char *const pkgs[] = { "feh", "xcolor", NULL };
-    return osr_pkg_install_step("Installing feh + xcolor", pkgs);
-}
+OSR_MODULE("feh", feh, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+OSR_PACKAGES(feh, "Installing feh + xcolor", "feh xcolor")

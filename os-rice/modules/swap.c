@@ -44,6 +44,11 @@
 
 #include <stddef.h>
 
+OSR_MODULE("swap", swap, OSR_POSIX, NOT_THEMABLE)
+/* A container's swap and zram are the host's. */
+OSR_NEED("virt", "!=", "docker|podman|wsl|openvz", NEED_SKIP)
+OSR_NEED("virt", "!=", "lxc|lxc-libvirt|systemd-nspawn", NEED_SKIP)
+
 /* MKSWAPFILE -- (re)create and enable the swapfile, run as
  * `sh -c MKSWAPFILE sh <file> <MiB> <priority>`: one root shell, because the
  * lock fd and the fallback chain do not survive separate escalations. */
@@ -196,33 +201,6 @@ static void read_swaps(Plan *p) {
     free(buf);
 }
 
-/* free_mib -- the Available column of `df -Pk <dir>`, in MiB. */
-static long free_mib(const char *dir) {
-    Str out;
-    char *argv[4];
-    long mib = 0;
-
-    str_init(&out);
-    argv[0] = (char *)"df";
-    argv[1] = (char *)"-Pk";
-    argv[2] = (char *)dir;
-    argv[3] = NULL;
-    if (osr_run_capture(argv, &out)) {
-        size_t pos = 0;
-        Line line;
-        if (next_line(str_text(&out), out.len, &pos, &line)
-            && next_line(str_text(&out), out.len, &pos, &line)) {
-            Str v;
-            str_init(&v);
-            field(&v, line.start, line.len, 4);
-            mib = atol(str_text(&v)) / 1024;
-            str_free(&v);
-        }
-    }
-    str_free(&out);
-    return mib;
-}
-
 /* size_zram -- the zram size the RAM tier wants, whether this init can
  * provide it, zramen's percentage form of it, and the swappiness that
  * follows from what the machine ends up with. */
@@ -267,7 +245,7 @@ static void size_file(Plan *p) {
 
     read_swaps(p);
     osr_dirname(swapfile_path(), dir, sizeof(dir));
-    p->free = free_mib(dir);
+    p->free = osr_free_mib(dir);
 
     need = p->disk_want - p->have_part;
     if (need < 0) need = 0;
@@ -520,20 +498,6 @@ static int fstab_has_swapfile(void) {
     return found;
 }
 
-/* container_guest -- is virt a container or WSL guest? Such a guest does
- * not own the memory it runs on: the host owns swap and zram. */
-static int container_guest(const char *virt) {
-    static const char *const guests[] = {
-        "docker",         "podman", "lxc",    "lxc-libvirt",
-        "systemd-nspawn", "wsl",    "openvz", NULL
-    };
-    size_t i;
-
-    for (i = 0; guests[i] != NULL; i++)
-        if (strcmp(virt, guests[i]) == 0) return 1;
-    return 0;
-}
-
 /* zram_step -- run apply on p in a step titled desc, unless zram is active
  * and path already holds want. 0 when the step failed. */
 static int zram_step(Plan *p, const char *path, const Str *want,
@@ -658,14 +622,8 @@ static void report_hibernation(const Plan *p) {
 }
 
 int osrm_swap(void) {
-    const char *virt = env_str("OSR_VIRT", "none");
     Plan p;
     int ok;
-
-    if (container_guest(virt)) {
-        osr_infof("swap: %s guest - the host owns swap/zram, skipping", virt);
-        return 1;
-    }
 
     swap_plan(&p);
     osr_infof("swap: ram=%ldM | zram want=%ldM have=%ldM | disk want=%ldM "

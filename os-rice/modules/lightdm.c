@@ -26,6 +26,9 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("lightdm", lightdm, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* VT1_DROPIN -- lightdm.service.d/10-osr-vt1.conf, written by systemd_vt1. */
 static const char *const VT1_DROPIN =
     "# Written by os-rice (modules/lightdm.c): the greeter is on vt1, so the getty\n"

@@ -30,6 +30,8 @@
 #include <string.h>
 #include <unistd.h>
 
+OSR_MODULE("theming", theming, OSR_POSIX, THEMABLE)
+
 /* gset -- `gsettings set org.gnome.desktop.interface <key> <value>` as the
  * riced account, then read the key back and warn when it did not take.
  *
@@ -287,10 +289,9 @@ static int install_xresources(void) {
     free(b);
     if (is_temp) (void)unlink(str_text(&colors));
 
-    str_addzz(&tmp, osr_tmpdir(), "/osr-xresources-", (const char *)NULL);
-    str_addl(&tmp, osr_pid());
     str_addzz(&dst, osr_mod_home(), "/.Xresources", (const char *)NULL);
-    f = fopen(str_text(&tmp), "wb");
+    f = osr_tmp_file(&tmp, "xresources", "") ? fopen(str_text(&tmp), "wb")
+                                             : NULL;
     if (f != NULL) {
         if (body.len > 0) (void)fwrite(str_text(&body), 1, body.len, f);
         fclose(f);

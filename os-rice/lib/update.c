@@ -155,9 +155,10 @@ static int update_from_release(const char *self) {
 
     /* To a temp file, then installed in one move: a half-fetched osr written
      * over the live binary would still be executable. */
-    str_addzz(&tmp, osr_tmpdir(), "/", str_text(&asset), (const char *)NULL);
     osr_infof("update: %s", str_text(&url));
+    if (!osr_tmp_file(&tmp, "update", "")) goto out;
     if (!osr_fetch_download(str_text(&url), str_text(&tmp), 0)) {
+        (void)unlink(str_text(&tmp));
         osr_warnf("update: could not download %s", str_text(&url));
         goto out;
     }

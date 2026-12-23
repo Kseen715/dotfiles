@@ -9,9 +9,19 @@
 #include "../lib/module.h"
 #include "../lib/common.h"
 #include "../lib/git.h"
+#include "../lib/needs.h"
 
 #include <stddef.h>
 #include <string.h>
+
+OSR_MODULE("waydroid", waydroid, OSR_POSIX, NOT_THEMABLE)
+/* Three names for one driver: the C binder, its out-of-tree module and the Rust
+ * one, which is the only one Arch's kernel builds now. The GApps image is in
+ * the AUR alone. */
+OSR_NEED("pkg", "==", "pacman", NEED_FAIL)
+OSR_NEED("kmod", "==", "binder|binder_linux|rust_binder", NEED_FAIL)
+OSR_NEED("init", "==", "systemd", NEED_FAIL)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
 
 /* setup_venv -- a fresh venv at <src>/venv with waydroid_script's
  * requirements in it. Returns 1 on success. */
@@ -54,10 +64,10 @@ static int install_arm_layer(const char *src) {
     char *argv[5];
     int ok;
 
-    if (strcmp(vendor, "GenuineIntel") == 0) {
+    if (osr_need_met("cpu", "==", "intel")) {
         argv[3] = (char *)"libhoudini";
         desc = "Installing libhoudini (Intel)";
-    } else if (strcmp(vendor, "AuthenticAMD") == 0) {
+    } else if (osr_need_met("cpu", "==", "amd")) {
         argv[3] = (char *)"libndk";
         desc = "Installing libndk (AMD)";
     } else {
@@ -92,7 +102,8 @@ int osrm_waydroid(void) {
     ok = osr_run_step_root("Initializing Waydroid (GApps)", init) && ok;
 
     str_init(&src);
-    str_addzz(&src, osr_tmpdir(), "/waydroid_script", (const char *)NULL);
+    str_addzz(&src, osr_mod_home(), "/.cache/os-rice/waydroid_script",
+              (const char *)NULL);
     ok = osr_git_repo("waydroid_script",
                       "https://github.com/casualsnek/waydroid_script.git",
                       str_text(&src), shallow)

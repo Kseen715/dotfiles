@@ -14,6 +14,7 @@
 #include "buildkit.h"
 #include "fetch.h"
 #include "module.h"
+#include "needs.h"
 
 #include <sys/stat.h>
 #include <sys/utsname.h>
@@ -274,8 +275,13 @@ static int provide_amneziavpn_source(void) {
     bld_pkg(deps);
 
     str_init(&src);
-    str_addzz(&src, osr_tmpdir(), "/osr-amneziavpn-src", (const char *)NULL);
+    str_addzz(&src, osr_mod_home(), BLD_SRC_DIR "amneziavpn",
+              (const char *)NULL);
     amnezia_checkout(src.p);
+    if (!osr_need_met("ram", ">", "24GiB"))
+        osr_warnf("linking AmneziaVPN takes over 24GiB of memory, and this "
+                  "system has %s - it may run out",
+                  env_str("OSR_RAM_TOTAL", "less"));
     amnezia_build(src.p);
     amnezia_place_files();
     amnezia_service();

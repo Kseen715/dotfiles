@@ -6,6 +6,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("vscode-insiders", vscode_insiders, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_vscode_insiders(void) {
     static const char *const pkgs[] = { "vscode-insiders", NULL };
     static const char *const fonts[] = { "ttf-cascadia-code-nerd",

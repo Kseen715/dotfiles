@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("docker", docker, OSR_POSIX, NOT_THEMABLE)
+
 /* group_exists -- does group exist? shadow's getent where it exists,
  * /etc/group otherwise (busybox images ship neither getent nor groupadd). */
 static int group_exists(const char *group) {

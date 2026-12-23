@@ -25,7 +25,7 @@ clang-format = clang
 
 # --- AUR method rows (§4): hyprland-glass rice, Arch-only ---------------------
 # paru is the AUR helper the aur: rows need, so it cannot come from the AUR:
-# list it before any aur: package (manifest order is the dependency graph, §4).
+# its module runs by itself before the first aur: package (§4).
 # aur: rows install via the detected helper (paru/yay) as OSR_USER; the logical
 # name maps to the real AUR package where they differ (e.g. *-bin).
 paru = source:provide_paru

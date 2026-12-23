@@ -15,9 +15,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_vscode(void) {
-    static const char *const pkgs[] = { "vscode", NULL };
-    return osr_pkg_install_step("Installing VS Code", pkgs);
-}
+OSR_MODULE("vscode", vscode, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(vscode, "Installing VS Code", "vscode")

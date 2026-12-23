@@ -70,6 +70,11 @@ typedef enum { AS_SELF, AS_ROOT, AS_USER } As;
 
 /* --- small local plumbing --------------------------------------------- */
 
+/* BLD_SRC_DIR -- where a checkout to build lives, under the riced user's home:
+ * what is built there gets installed as root, and in a shared /tmp another
+ * account could have put the tree there first. */
+#define BLD_SRC_DIR "/.cache/os-rice/"
+
 /* bld_make_tmp_dir -- `mktemp -d`: a new private directory under $TMPDIR, its
  * path into out; 0 when it cannot be made. The caller removes it. */
 int bld_make_tmp_dir(Str *out);

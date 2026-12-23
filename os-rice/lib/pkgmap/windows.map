@@ -108,25 +108,8 @@ starship   = winget:Starship.Starship
 # needed. Not winget, because upstream ranks scoop first.
 fastfetch  = scoop:fastfetch
 
-# The ArtCraft apps' READMEs (github.com/storytold/<app>) document the signed
-# MSI on the release page and no manager.
-cadcraft    = source:provide_cadcraft
-deckcraft   = source:provide_deckcraft
-designcraft = source:provide_designcraft
-effectcraft = source:provide_effectcraft
-figcraft    = source:provide_figcraft
-filmcraft   = source:provide_filmcraft
-gridcraft   = source:provide_gridcraft
-lightcraft  = source:provide_lightcraft
-pdfcraft    = source:provide_pdfcraft
-photocraft  = source:provide_photocraft
-soundcraft  = source:provide_soundcraft
-vectorcraft = source:provide_vectorcraft
-wordcraft   = source:provide_wordcraft
-
-# dbdelve's README names the setup .exe on the release page and no manager.
-# Upstream builds x86_64 only.
-dbdelve@x86_64 = source:provide_dbdelve
+# An app whose module has an OSR_RELEASE row (lib/module.h) needs no row here:
+# its README names the installer on the release page and no manager.
 
 # --- build dependencies ------------------------------------------------------
 # These exist so a builder can install what it needs through the map

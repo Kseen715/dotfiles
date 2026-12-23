@@ -16,6 +16,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("keyring", keyring, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_keyring(void) {
     static const char *const pkgs[] = { "gnome-keyring", "libsecret", "gcr",
                                         "seahorse", NULL };

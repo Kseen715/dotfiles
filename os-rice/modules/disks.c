@@ -14,6 +14,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("disks", disks, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_disks(void) {
     static const char *const fs[] = { "ntfs-3g",     "exfatprogs",
                                       "dosfstools",  "f2fs-tools",

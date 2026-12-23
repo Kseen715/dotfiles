@@ -3,11 +3,11 @@
  *
  * Where the package comes from is the maps' business. Every POSIX target
  * builds WezTerm from source (lib/pkgmap/any.map -> source:provide_wezterm,
- * upstream's documented route; there is no AppImage or flatpak path), so a
- * rice must list `rust` before `wezterm`: manifest order is the dependency
- * graph (§4). Windows takes scoop's nightly on x86_64, first removing the
- * 20240203 stable build, and reaches the same builder only on arm64, where
- * upstream publishes nothing at all.
+ * upstream's documented route; there is no AppImage or flatpak path), which
+ * runs the rust module first where there is no cargo (§4). Windows takes
+ * scoop's nightly on x86_64, first removing the 20240203 stable build, and
+ * reaches the same builder only on arm64, where upstream publishes nothing at
+ * all.
  *
  * Config is split by ownership (§5), the same shape as foot and ghostty:
  *
@@ -31,6 +31,10 @@
 #endif
 
 #include <stddef.h>
+
+OSR_MODULE("wezterm", wezterm, OSR_BOTH, THEMABLE)
+/* The first Windows build with ConPTY, which WezTerm runs on. */
+OSR_NEED("windows", ">=", "17763", NEED_FAIL)
 
 #ifdef _WIN32
 /* retire_stable -- uninstall the 20240203 build that scoop's and winget's

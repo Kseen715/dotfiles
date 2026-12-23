@@ -51,6 +51,25 @@ const char *osr_mod_pkg(void) {
 const char *osr_mod_distro(void) { return env_str("OSR_DISTRO", ""); }
 const char *osr_mod_init(void) { return env_str("OSR_INIT", ""); }
 
+long osr_free_mib(const char *dir) {
+    Str out;
+    char *argv[4];
+    const char *line;
+    long kib = 0;
+
+    argv[0] = (char *)"df";
+    argv[1] = (char *)"-Pk";
+    argv[2] = (char *)dir;
+    argv[3] = NULL;
+    str_init(&out);
+    if (osr_run_capture(argv, &out)) {
+        line = strchr(str_text(&out), '\n'); /* past the heading */
+        if (line != NULL) (void)sscanf(line, "%*s %*s %*s %ld", &kib);
+    }
+    str_free(&out);
+    return kib / 1024;
+}
+
 /* --- running things ------------------------------------------------------- */
 
 /* whoami -- the account this process runs as, "" when unknown. */
@@ -611,21 +630,6 @@ int osr_cp(const char *src, const char *dst, int as_root) {
     return (as_root ? osr_run_root(argv) : osr_run_user(argv)) == 0;
 }
 
-/* dir_of -- `dirname path` appended to out: "." without a slash, "/" for a
- * file at the root. */
-static void dir_of(Str *out, const char *path) {
-    const char *slash = strrchr(path, '/');
-    if (slash == NULL) {
-        str_addc(out, '.');
-        return;
-    }
-    if (slash == path) {
-        str_addc(out, '/');
-        return;
-    }
-    str_add(out, path, (size_t)(slash - path));
-}
-
 int osr_install_file(const char *src, const char *dst) {
     Str dir;
 
@@ -636,7 +640,7 @@ int osr_install_file(const char *src, const char *dst) {
     if (file_exists(dst) && osr_files_equal(src, dst)) return 1; /* §2 */
     (void)osr_backup_once(dst, 0);
     str_init(&dir);
-    dir_of(&dir, dst);
+    osr_dir_of(&dir, dst);
     osr_mkdir_p(str_text(&dir));
     str_free(&dir);
     return osr_cp(src, dst, 0);
@@ -651,7 +655,7 @@ static int seed(const char *dst, const char *content, int as_root) {
     if (file_exists(dst)) return 1;
 
     str_init(&dir);
-    dir_of(&dir, dst);
+    osr_dir_of(&dir, dst);
     if (as_root)
         osr_mkdir_p_root(str_text(&dir));
     else
@@ -680,7 +684,7 @@ int osr_ensure_line(const char *file, const char *line) {
     int ok = 1;
 
     str_init(&text);
-    dir_of(&text, file);
+    osr_dir_of(&text, file);
     osr_mkdir_p(str_text(&text));
     str_reset(&text);
 
@@ -1013,21 +1017,6 @@ int osr_step_try(const char *desc, int (*fn)(void *ctx), void *ctx) {
  * not the identity of the writing call.
  * ------------------------------------------------------------------------- */
 
-/* dir_of -- the directory part of path into out, either separator, "." when
- * there is none. */
-static void dir_of(Str *out, const char *path) {
-    const char *fwd = strrchr(path, '/');
-    const char *back = strrchr(path, '\\');
-    const char *slash = fwd;
-
-    if (back != NULL && (slash == NULL || back > slash)) slash = back;
-    str_reset(out);
-    if (slash == NULL)
-        str_addc(out, '.');
-    else
-        str_add(out, path, (size_t)(slash - path));
-}
-
 int osr_mkdir_p(const char *dir) {
     Str part;
     const char *p;
@@ -1079,7 +1068,7 @@ static int write_file(const char *path, const char *text, int append) {
     int ok;
 
     str_init(&dir);
-    dir_of(&dir, path);
+    osr_dir_of(&dir, path);
     osr_mkdir_p(str_text(&dir));
     str_free(&dir);
 

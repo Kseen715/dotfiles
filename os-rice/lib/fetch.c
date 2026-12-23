@@ -242,6 +242,37 @@ static int github_tag(Str *out, const char *repo, int quiet) {
     return 0;
 }
 
+/* fetch_pipe -- osr_fetch_pipe_user/_root's body. The whole download is held
+ * before argv starts: fed as it arrives, a transfer that dies halfway has
+ * already run half an installer, and one that never starts is an empty script,
+ * which a shell runs with success. */
+static int fetch_pipe(const char *url, char *const argv[], int as_root) {
+    Str body;
+    int fd = -1;
+    int ok = 0;
+
+    if (osr_theme_only()) return osr_theme_only_skip("osr_fetch_stdout | ...");
+    str_init(&body);
+    if (osr_fetch_buffer(&body, url) && body.len > 0)
+        fd = osr_scratch_fd("pipe", str_text(&body), body.len);
+    else
+        osr_warnf("could not download %s", url);
+    if (fd >= 0)
+        ok = (as_root ? osr_run_root_in(argv, fd) : osr_run_user_in(argv, fd))
+             == 0;
+    osr_scratch_close(fd);
+    str_free(&body);
+    return ok;
+}
+
+int osr_fetch_pipe_user(const char *url, char *const argv[]) {
+    return fetch_pipe(url, argv, 0);
+}
+
+int osr_fetch_pipe_root(const char *url, char *const argv[]) {
+    return fetch_pipe(url, argv, 1);
+}
+
 int osr_github_latest(Str *out, const char *repo) {
     return github_tag(out, repo, 0);
 }
@@ -377,23 +408,6 @@ static void fetch_argv(const char *backend, const char *url, char *argv[5]) {
     argv[n] = NULL;
 }
 
-pid_t osr_fetch_child(const char *backend, const char *url, int write_fd) {
-    pid_t pid;
-    char *argv[5];
-
-    fetch_argv(backend, url, argv);
-    osr_log_argv(argv);
-    pid = osr_fork();
-    if (pid < 0) return -1;
-    if (pid == 0) {
-        dup2(write_fd, 1);
-        close(write_fd);
-        execvp(argv[0], argv);
-        _exit(127);
-    }
-    return pid;
-}
-
 /* fetch_stdout -- stream a URL's body to this process's stdout. Returns 1 on
  * success, 0 on a failed fetch or under the theme-only flag. */
 static int fetch_stdout(const char *url) {
@@ -418,45 +432,6 @@ static int fetch_stdout(const char *url) {
     }
     fetch_argv(backend, url, argv);
     return osr_run(argv) == 0;
-}
-
-/* fetch_pipe -- osr_fetch_pipe_user/_root's body: the downloader forked onto
- * a pipe that argv reads, argv run as root when as_root is set. */
-static int fetch_pipe(const char *url, char *const argv[], int as_root) {
-    const char *backend;
-    int fds[2];
-    pid_t dl;
-    int rc;
-
-    if (osr_theme_only()) return osr_theme_only_skip("osr_fetch_stdout | ...");
-    backend = osr_fetch_ensure();
-    /* A pipe needs a child writing the far end while this process runs the
-     * reader, and lib/tls.c is a blocking in-process call, so this one shape
-     * still wants a downloader program. */
-    if (*backend == '\0' || strcmp(backend, "bearssl") == 0) {
-        osr_warn("no downloader found (need curl, wget, or busybox)");
-        return 0;
-    }
-    if (pipe(fds) != 0) return 0;
-    dl = osr_fetch_child(backend, url, fds[1]);
-    close(fds[1]);
-    if (dl < 0) {
-        close(fds[0]);
-        return 0;
-    }
-    rc =
-        as_root ? osr_run_root_in(argv, fds[0]) : osr_run_user_in(argv, fds[0]);
-    close(fds[0]);
-    (void)osr_wait(dl);
-    return rc == 0;
-}
-
-int osr_fetch_pipe_user(const char *url, char *const argv[]) {
-    return fetch_pipe(url, argv, 0);
-}
-
-int osr_fetch_pipe_root(const char *url, char *const argv[]) {
-    return fetch_pipe(url, argv, 1);
 }
 
 int osr_fetch_buffer(Str *out, const char *url) {
@@ -522,6 +497,21 @@ static void add_probe_limits(char **argv, size_t *n) {
     argv[(*n)++] = (char *)"2";
     argv[(*n)++] = (char *)"--max-time";
     argv[(*n)++] = (char *)"20";
+}
+
+int osr_fetch_page(Str *out, const char *url) {
+    char *argv[12];
+    size_t n = 0;
+
+    if (osr_theme_only() || use_own_tls(url)
+        || strcmp(osr_fetch_ensure(), "curl") != 0)
+        return osr_fetch_buffer(out, url);
+    argv[n++] = (char *)"curl";
+    argv[n++] = (char *)"-fsSL";
+    add_probe_limits(argv, &n);
+    argv[n++] = (char *)url;
+    argv[n] = NULL;
+    return osr_run_capture(argv, out);
 }
 
 /* head_block -- the response headers of a HEAD, one block per redirect hop,
@@ -741,15 +731,18 @@ int osr_fetch_download(const char *url, const char *dest, long expected) {
     osr_url_filename(url, name, sizeof(name));
 
     /* A leftover from an older run is not this file's start: -C - would
-     * resume onto it. Only a run that added bytes earns another: a 404
-     * writes nothing and fails once. */
-    (void)unlink(dest);
+     * resume onto it. Emptied, not removed: between a removal and the
+     * downloader's own open, another account could take the name in /tmp. Only
+     * a run that added bytes earns another: a 404 writes nothing and fails
+     * once. */
+    if (truncate(dest, 0) != 0) (void)unlink(dest);
     for (attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
         before = file_size(dest);
         if (download_run(argv, name, dest, total, min_bytes)) return 1;
         if (file_size(dest) <= before || attempt == DOWNLOAD_ATTEMPTS) break;
         osr_warnf("%s dropped at %ld bytes - retrying", name, file_size(dest));
     }
+    if (file_size(dest) <= 0) (void)unlink(dest);
     return 0;
 }
 
@@ -1095,6 +1088,10 @@ int osr_fetch_buffer(Str *out, const char *url) {
     return 1;
 }
 
+int osr_fetch_page(Str *out, const char *url) {
+    return osr_fetch_buffer(out, url);
+}
+
 /* fetch_stdout -- stream a URL's body to this process's stdout. Returns 1 on
  * success, 0 on a failed fetch or under the theme-only flag. */
 static int fetch_stdout(const char *url) {
@@ -1140,47 +1137,6 @@ int osr_fetch_final_url(Str *out, const char *url) {
     str_reset(out);
     str_addz(out, resolved);
     return 1;
-}
-
-/* fetch_pipe -- osr_fetch_pipe_user/_root's body. With no fork to hold a
- * pipe's writing end, the body goes to a temp file fed to argv's stdin: argv
- * sees the same bytes, only not while they arrive, and every caller pipes an
- * installer script into a shell, which reads to the end before acting. */
-static int fetch_pipe(const char *url, char *const argv[], int as_root) {
-    Str tmp;
-    int rc = 0;
-    int fd;
-
-    str_init(&tmp);
-    str_addzz(&tmp, osr_tmpdir(), "/osr-pipe-", (const char *)NULL);
-    str_addl(&tmp, osr_pid());
-
-    if (!osr_fetch_download(url, str_text(&tmp), 0)) {
-        str_free(&tmp);
-        return 0;
-    }
-
-    fd = _open(str_text(&tmp), _O_RDONLY | _O_BINARY);
-    if (fd < 0) {
-        osr_warnf("cannot read what was downloaded from %s", url);
-        remove(str_text(&tmp));
-        str_free(&tmp);
-        return 0;
-    }
-    rc = as_root ? osr_run_root_in(argv, fd) : osr_run_user_in(argv, fd);
-    _close(fd);
-
-    remove(str_text(&tmp));
-    str_free(&tmp);
-    return rc == 0;
-}
-
-int osr_fetch_pipe_user(const char *url, char *const argv[]) {
-    return fetch_pipe(url, argv, 0);
-}
-
-int osr_fetch_pipe_root(const char *url, char *const argv[]) {
-    return fetch_pipe(url, argv, 1);
 }
 
 /* net_usage -- the `osr net` help, to stderr. Returns 2. */

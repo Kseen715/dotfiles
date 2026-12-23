@@ -24,6 +24,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("logging", logging, OSR_POSIX, NOT_THEMABLE)
+
 #define JOURNALD_DROPIN "/etc/systemd/journald.conf.d/10-osr-persistent.conf"
 
 /* log_runit -- socklog: socklog-unix reads /dev/log (everything that calls

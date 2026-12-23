@@ -198,6 +198,22 @@ int main(void) {
         "entirely (§2) -- this one is about a gigabyte");
     said("already installed", "datagrip: and says why it did nothing");
 
+    /* An upgrade whose last step fails leaves the version that worked. */
+    osr_sb_rm(&sb, "bin/mv");
+    osr_sb_stub_body(&sb, "mv",
+                     "case \"$1\" in */DataGrip-*) exit 1 ;; esac\n"
+                     "PATH=/usr/bin:/bin exec mv \"$@\"\n");
+    osr_sb_env(&sb, "DGVER", "2026.2.4");
+    osr_assert_rc(build("provide_datagrip"), 1,
+                  "datagrip: an upgrade that cannot be put in place fails");
+    osr_assert_true(
+        strstr(h_slurp(at("opt/datagrip/product-info.json")), "2026.2.3")
+            != NULL,
+        "datagrip: and the old version is back at the prefix");
+    osr_sb_rm(&sb, "bin/mv");
+    osr_sb_real(&sb, "mv");
+    osr_sb_env(&sb, "DGVER", "2026.2.3");
+
     /* An upgrade is recognised by the version in the tree, not by presence. */
     osr_sb_env(&sb, "DGVER", "2026.3.1");
     build("provide_datagrip");

@@ -16,6 +16,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("tcc", tcc, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_tcc(void) {
     static const char *const pkgs[] = { "tcc", NULL };
     return osr_pkg_install_step("Installing TinyCC", pkgs);

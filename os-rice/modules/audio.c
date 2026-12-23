@@ -23,6 +23,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("audio", audio, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_audio(void) {
     static const char *const pw[] = { "pipewire", "wireplumber", NULL };
     static const char *const controls[] = { "pavucontrol",  "pwvucontrol",

@@ -312,6 +312,125 @@ int main(void) {
             osr_assert_true(osr_sb_log(&sb)[0] == '\0', declines[i].why);
         }
     }
+    /* The needs (lib/needs.c), collected from the modules' own files. A typo
+     * in a row would be a need that is never checked, so every one must name a
+     * fact this build knows, and belong to a module it has. */
+    {
+        HStr names, one;
+        const char *q;
+
+        hs_init(&names);
+        hs_init(&one);
+        hs_add(&names, "\n");
+        hs_add(&names, every_module());
+        osr_sb_reset(&sb);
+        osr_sb_run_core(&sb, "module", "needs", (const char *)NULL);
+        osr_assert_true(strstr(osr_sb_capture_both(&sb), "unknown require")
+                            == NULL,
+                        "needs: every row names a known fact and operator");
+        for (q = osr_sb_capture(&sb); *q != '\0'; q++) {
+            hs_reset(&one);
+            hs_addc(&one, '\n');
+            while (*q != ' ') hs_addc(&one, *q++);
+            hs_addc(&one, '\n');
+            osr_assert_true(strstr(hs_text(&names), hs_text(&one)) != NULL,
+                            "needs: every row names a real module");
+            while (*q != '\n') q++;
+        }
+        hs_free(&names);
+        hs_free(&one);
+    }
+    osr_sb_env(&sb, "OSR_ARCH", "aarch64");
+    osr_sb_env(&sb, "OSR_NC", "\\033[0m");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "dbdelve", (const char *)NULL);
+    said("x86_64|\033[4maarch64\033[0m\n",
+         "needs: the alternative this machine matches is underlined");
+    osr_sb_env(&sb, "OSR_NC", "");
+    osr_sb_env(&sb, "OSR_ARCH", "x86_64");
+
+    osr_sb_env(&sb, "XDG_SESSION_TYPE", "x11");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "swaylock", (const char *)NULL);
+    said("NOK  session == wayland", "needs: a Wayland locker under X11");
+    osr_sb_env(&sb, "XDG_SESSION_TYPE", "tty");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "swaylock", (const char *)NULL);
+    said("OK   session == wayland",
+         "needs: a console says nothing of the session to come");
+    osr_sb_env(&sb, "XDG_SESSION_TYPE", "");
+
+    /* Red for whatever keeps the module from running, skipped or failed. */
+    osr_sb_env(&sb, "OSR_RED", "<red>");
+    osr_sb_env(&sb, "OSR_YELLOW", "<yellow>");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "curseforge", (const char *)NULL);
+    said("curseforge  <red>NOK", "needs: a module that fails is red");
+    said("paru        <red>NOK", "needs: and so is one that is skipped");
+    osr_sb_env(&sb, "OSR_RED", "");
+    osr_sb_env(&sb, "OSR_YELLOW", "");
+
+    /* A needed module's own needs are listed with it, and so is the module
+     * that provides what a package installs through. */
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "steam", (const char *)NULL);
+    said("steam            OK   module == pacman-multilib\n"
+         "pacman-multilib  NOK  pkg    == pacman\n",
+         "needs: the needs of a needed module follow");
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "needs", "archives", (const char *)NULL);
+    said("module == rust (for ouch)",
+         "needs: a cargo: package needs the rust module");
+
+    /* `osr module check` against a repology that knows zip on two distros. */
+    osr_sb_env(&sb, "OSR_REPOLOGY_DELAY_MS", "0");
+    osr_sb_stub_body(
+        &sb, "curl",
+        "for _u in \"$@\"; do :; done\n"
+        "case \"$_u\" in\n"
+        "*/project/zip) printf '[{\"repo\":\"arch\",\"srcname\":\"zip\","
+        "\"binname\":\"zip\",\"version\":\"3\"},{\"repo\":\"debian_13\","
+        "\"srcname\":\"z\",\"binnames\":[\"zip\",\"zip-doc\"],"
+        "\"version\":\"3\"},{\"repo\":\"void_x86_64\",\"srcname\":\"zip\","
+        "\"binname\":\"zip-libs\",\"version\":\"3\"}]' ;;\n"
+        "*/project/*) echo '[]' ;;\n"
+        "*/projects/*) echo '{\"zip\":[{\"repo\":\"gentoo\","
+        "\"srcname\":\"app-arch/zip\",\"version\":\"3\"}]}' ;;\n"
+        "*) exit 22 ;;\n"
+        "esac\n");
+    osr_sb_reset(&sb);
+    osr_assert_rc(
+        osr_sb_run_core(&sb, "module", "check", "zip", (const char *)NULL), 1,
+        "check: a distro without the package is a failure");
+    said("OK   zip  <- arch, debian 13, gentoo\n",
+         "check: found by a binary name, or at Gentoo in any category");
+    said("NOK  zip  <- fedora 45, 44, debian 12, 11, ubuntu",
+         "check: the distros without it share one line, and a source package "
+         "of that name is no package");
+
+    osr_sb_reset(&sb);
+    osr_sb_run_core(&sb, "module", "check", "photocraft", (const char *)NULL);
+    said("source:provide_photocraft  <- arch",
+         "check: an app with a release row needs no map row");
+    osr_assert_true(strstr(osr_sb_capture_both(&sb), "alpine") == NULL,
+                    "check: a module that needs glibc is not for Alpine");
+
+    osr_sb_stub_body(&sb, "curl", "exit 28\n");
+    osr_sb_reset(&sb);
+    osr_assert_rc(
+        osr_sb_run_core(&sb, "module", "check", "zip", (const char *)NULL), 0,
+        "check: no answer is not a missing package");
+    said("repology.org does not answer", "check: and it says so");
+    osr_sb_rm(&sb, "bin/curl");
+
+    osr_assert_rc(run_module("paru"), 0,
+                  "needs: a module not meant for this system is no failure");
+    said("paru needs pkg == pacman, and this system has apt - skipping",
+         "needs: and says what it wanted and what it found");
+    osr_assert_true(run_module("waydroid") != 0,
+                    "needs: one that cannot work here is");
+    osr_assert_true(osr_sb_log(&sb)[0] == '\0', "needs: having done nothing");
+
     run_module("cpu-microcodes");
     said("no microcode",
          "cpu-microcodes: and says why it installed none, rather than skipping "
@@ -566,6 +685,39 @@ int main(void) {
             "installed from it");
     osr_sb_rm(&sb, "bin/clang-format");
     installed(0);
+
+    /* ================================================================
+     * 8b. Needed modules, run
+     * ================================================================ */
+    osr_sb_env(&sb, "OSR_PKG", "pacman");
+    osr_sb_write(&sb, "pacman-sync/core.db", "", 0644);
+    osr_sb_stub_body(&sb, "pacman",
+                     "case \"$1\" in -Q|-Si) exit 1 ;; esac\n"
+                     "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n");
+    osr_assert_true(run_module("steam") != 0,
+                    "needed: a module fails with one it cannot do without");
+    said("run `pacman -Syu`", "needed: pacman-multilib says what is missing");
+    did_not("pacman -S", "needed: and steam itself installed nothing");
+    osr_sb_write(&sb, "pacman-sync/multilib.db", "", 0644);
+    osr_assert_rc(run_module("steam"), 0, "needed: with it, steam installs");
+    ran("pacman -S --needed --noconfirm", "needed: after pacman-multilib");
+    osr_sb_rm(&sb, "bin/pacman");
+    osr_sb_rm(&sb, "pacman-sync");
+    osr_sb_env(&sb, "OSR_PKG", "apt");
+
+    osr_sb_stub_body(&sb, "curl",
+                     "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\nexit 22\n");
+    osr_sb_stub(&sb, "cc", 1);
+    osr_assert_true(run_module("starship") != 0,
+                    "needed: a failed WARN module fails the run");
+    said("starship needs the module osrvv, which failed",
+         "needed: and is named");
+    said("Installing Starship prompt",
+         "needed: but the module itself still ran");
+    osr_sb_rm(&sb, "bin/cc");
+    osr_assert_true(run_module("serie") != 0, "needed: no toolchain, no crate");
+    ran("sh.rustup.rs", "needed: a cargo: package brings the rust module");
+    osr_sb_rm(&sb, "bin/curl");
 
     /* ================================================================
      * 9. benchmark -- the sensor drivers outlive a reboot

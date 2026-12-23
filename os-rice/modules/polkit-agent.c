@@ -17,6 +17,8 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("polkit-agent", polkit_agent, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_polkit_agent(void) {
     static const char *const pkgs[] = { "polkit", "polkit-gnome", NULL };
     /* The same binary, under whichever path this distro puts libexec at. */

@@ -14,10 +14,10 @@
  * silently installing no driver at all. Fix a break by adding the distro's rows
  * to lib/pkgmap/<mgr>.map; the logical names here stay put.
  *
- * dkms + kernel headers come from the dkms module and paru from the paru
- * module: list both before this one (manifest order is the dependency graph,
- * §4). No explicit `dkms install`: Arch's dkms package ships the alpm hooks
- * that build every module on install and on kernel upgrade.
+ * dkms + kernel headers come from the dkms module, which this one needs, and
+ * paru from its own when a legacy branch is chosen (§4). No explicit
+ * `dkms install`: Arch's dkms package ships the alpm hooks that build every
+ * module on install and on kernel upgrade.
  *
  * Hardware-dependent and not container-testable (§9); with lspci stubbed,
  * test/unit_c/gpu_drivers_test.c covers the family matrix without a GPU.
@@ -30,6 +30,12 @@
 
 #include <fnmatch.h>
 #include <stddef.h>
+
+OSR_MODULE("gpu-drivers", gpu_drivers, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_WARN)
+/* The lib32- packages and the kernel headers. */
+OSR_NEED("module", "==", "pacman-multilib", NEED_FAIL)
+OSR_NEED("module", "==", "dkms", NEED_FAIL)
 
 /* Vulkan loader + tools: every branch that has a Vulkan driver at all wants
  * these. Spelled once, spliced into each list below. */
@@ -450,11 +456,6 @@ static int install_vendor(const char *vendor, const char *chip) {
 int osrm_gpu_drivers(void) {
     const char *p = env_str("OSR_GPU_VENDOR", "");
     int ok = 1;
-
-    if (strcmp(osr_mod_pkg(), "pacman") != 0)
-        osr_warnf("gpu-drivers package names are Arch's - untested on %s, add "
-                  "pkgmap rows when it breaks",
-                  osr_mod_pkg());
 
     while (*p != '\0') {
         Str vendor, chip;

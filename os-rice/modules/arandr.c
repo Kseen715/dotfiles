@@ -11,9 +11,6 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_arandr(void) {
-    static const char *const pkgs[] = { "arandr", "autorandr", NULL };
-    return osr_pkg_install_step("Installing arandr + autorandr", pkgs);
-}
+OSR_MODULE("arandr", arandr, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+OSR_PACKAGES(arandr, "Installing arandr + autorandr", "arandr autorandr")

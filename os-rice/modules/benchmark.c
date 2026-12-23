@@ -27,6 +27,8 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("benchmark", benchmark, OSR_POSIX, NOT_THEMABLE)
+
 /* The modules-load.d drop-in persist_sensor_modules writes, verbatim. */
 static const char *const MODULES_LOAD_CONF =
     "# Written by os-rice (modules/benchmark.c).\n"

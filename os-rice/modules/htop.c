@@ -4,9 +4,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_htop(void) {
-    static const char *const pkgs[] = { "htop", NULL };
-    return osr_pkg_install_step("Installing htop", pkgs);
-}
+OSR_MODULE("htop", htop, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(htop, "Installing htop", "htop")

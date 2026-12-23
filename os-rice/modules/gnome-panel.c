@@ -31,6 +31,10 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("gnome-panel", gnome_panel, OSR_POSIX, THEMABLE)
+/* Extensions of the GNOME Shell. */
+OSR_NEED("desktop", "==", "gnome", NEED_SKIP)
+
 #define AM_UUID "monitor@astraext.github.io"
 #define SW_UUID "simple-weather@romanlefler.com"
 
@@ -133,6 +137,7 @@ int osrm_gnome_panel(void) {
                                            NULL };
     int ok = 1;
 
+    /* For the theme pass, which lib/needs.c does not guard. */
     if (!osr_gnome_is_session()) return 1;
 
     if (!osr_theme_only()) {

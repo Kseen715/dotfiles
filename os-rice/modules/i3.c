@@ -37,6 +37,9 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("i3", i3, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* install_scripts -- the i3 config's helper scripts into
  * ~/.config/i3/scripts, executable, and term.sh onto PATH as osr-term. 0 when
  * an install failed. */

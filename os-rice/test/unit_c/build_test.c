@@ -123,7 +123,8 @@ int main(void) {
             "    \"x86_64-linux\": { \"tarball\": \"https://ziglang.org/download/0.14.1/zig-linux-x86_64-0.14.1.tar.xz\" }\n"
             "  }\n"
             "}' ;;\n"
-            "  *packages.mozilla.org*) _armored=1 ;;\n",
+            "  *packages.mozilla.org*) _armored=1 ;;\n"
+            "  *ghostty-ubuntu*) _json=true ;;\n",
             "  *) _json= ;;\n"
             "esac\n"
             "if [ -n \"$_dest\" ] && [ -n \"${_armored:-}\" ]; then\n"
@@ -529,6 +530,38 @@ int main(void) {
         osr_sb_rm(&sb, "opt");
         osr_sb_env(&sb, "OSR_LLVM_PREFIX", "");
         osr_sb_env(&sb, "OSR_CODENAME", "noble");
+    }
+
+    /* ONLYOFFICE: the vendor's repository once, then a native install, which
+     * is what upgrades it on a rerun. */
+    {
+        static const char deb[] = "etc/apt/sources.list.d/onlyoffice.list";
+        char *file;
+
+        osr_assert_rc(build("provide_onlyoffice"), 0, "onlyoffice: installs");
+        file = osr_sb_slurp(&sb, deb);
+        osr_assert_true(strstr(file, "signed-by=") != NULL
+                            && strstr(file, "/repo/debian squeeze main")
+                                   != NULL,
+                        "onlyoffice: apt gets the vendor's repo, with its key");
+        free(file);
+        ran("onlyoffice-desktopeditors",
+            "onlyoffice: by the name the package has there");
+        build("provide_onlyoffice");
+        did_not("GPG-KEY-ONLYOFFICE",
+                "onlyoffice: a rerun does not add the repo again");
+
+        osr_sb_env(&sb, "OSR_PKG", "dnf");
+        osr_sb_env(&sb, "OSR_YUM_DIR", osr_sb_at(&sb, "etc/yum.repos.d"));
+        osr_sb_mkdir(&sb, "etc/yum.repos.d");
+        build("provide_onlyoffice");
+        file = osr_sb_slurp(&sb, "etc/yum.repos.d/onlyoffice.repo");
+        osr_assert_true(strstr(file, "gpgcheck=1\ngpgkey=https://") != NULL,
+                        "onlyoffice: dnf checks packages against the key");
+        free(file);
+        ran("dnf -q makecache", "onlyoffice: and reads the new repo's list");
+        ran("onlyoffice-desktopeditors", "onlyoffice: and dnf installs it");
+        osr_sb_env(&sb, "OSR_PKG", "apt");
     }
     osr_sb_env(&sb, "OSR_APT_DIR", "");
 

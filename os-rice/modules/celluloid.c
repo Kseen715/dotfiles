@@ -4,9 +4,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_celluloid(void) {
-    static const char *const pkgs[] = { "celluloid", NULL };
-    return osr_pkg_install_step("Installing Celluloid", pkgs);
-}
+OSR_MODULE("celluloid", celluloid, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(celluloid, "Installing Celluloid", "celluloid")

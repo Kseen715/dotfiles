@@ -25,6 +25,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("zsh", zsh, OSR_POSIX, THEMABLE)
+
 /* --- the regions the migrations replace, byte for byte -----------------------
  * seed_once/seed_empty skip a file that is already there, so these fixes
  * reach an existing machine only as migrations. Each is purely additive or an

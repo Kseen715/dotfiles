@@ -5,9 +5,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_zig(void) {
-    static const char *const pkgs[] = { "zig", NULL };
-    return osr_pkg_install_step("Installing Zig", pkgs);
-}
+OSR_MODULE("zig", zig, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(zig, "Installing Zig", "zig")

@@ -47,6 +47,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+OSR_MODULE("fans", fans, OSR_POSIX, NOT_THEMABLE)
+/* A guest's fans are the host's. */
+OSR_NEED("virt", "==", "none", NEED_SKIP)
+
 /* Super I/O chips carry at most this many fan headers; the loop below is over
  * channel numbers, so it needs a ceiling rather than a discovery pass. */
 #define FAN_MAX_CH 8
@@ -515,19 +519,11 @@ static int steer(const Ctl *c, const Src *s) {
 }
 
 int osrm_fans(void) {
-    const char *virt = env_str("OSR_VIRT", "none");
     Ctl c;
     Src s;
     int ok = 1;
 
     if (osr_theme_only()) return osr_theme_only_skip("fans");
-
-    /* A guest has no fans: the host's hwmon is not passed through, and on the
-     * rare setup where it is, the host owns that policy. */
-    if (strcmp(virt, "none") != 0) {
-        osr_infof("fans: %s guest - fans belong to the host, skipping", virt);
-        return 1;
-    }
 
     ctl_init(&c);
     src_init(&s);

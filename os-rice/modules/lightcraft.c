@@ -1,14 +1,16 @@
 /* modules/lightcraft.c -- LightCraft, photo development.
- * The vendor's native package (provide_lightcraft, lib/build_apps.c); a rerun
+ * The vendor's native package (lib/build_apps.c); a rerun
  * installs a newer release.
  *
  * C89, both systems.
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_lightcraft(void) {
-    static const char *const pkgs[] = { "lightcraft", NULL };
-    return osr_pkg_install_step("Installing LightCraft", pkgs);
-}
+OSR_MODULE("lightcraft", lightcraft, OSR_BOTH, NOT_THEMABLE)
+/* glibc: the newest symbol version the release asks for (objdump -T). */
+OSR_NEED("arch", "==", "x86_64|aarch64", NEED_FAIL)
+OSR_NEED("glibc", ">=", "2.35", NEED_FAIL)
+OSR_RELEASE(lightcraft, "LightCraft", "storytold/lightcraft", "craft-deps",
+            "lightcraft-{version}-linux-{arch}{pkg}",
+            "lightcraft-{version}-windows-{arch}.msi", RELEASE_PACKAGE)
+OSR_PACKAGES(lightcraft, "Installing LightCraft", "lightcraft")

@@ -109,4 +109,21 @@ env HOME="$TMP/home" OSR_HOME="$TMP/home" OSR_ROOT="$TMP" \
     "$ROOT/build/osr" module run --theme-only arandr >"$TMP/out" 2>&1
 [ "$(compile_count)" = "$static_before" ]
 
+# Every shipped module compiles and loads: a function it calls that the host
+# does not export shows up here, not on the machine of whoever runs it.
+mkdir -p "$TMP/load"
+"$ROOT/build/osr" module list >"$TMP/names"
+[ "$(wc -l <"$TMP/names")" -gt 100 ]
+# shellcheck disable=SC2016  # $1 is the inner shell's
+env HOME="$TMP/home" OSR_HOME="$TMP/home" XDG_CACHE_HOME="$TMP/cache" \
+    OSR_ROOT="$ROOT" OSR_MODULE_CC="$REAL_CC" NO_COLOR=1 \
+    BIN="$ROOT/build/osr-runtime" LOGS="$TMP/load" \
+    xargs -P 4 -n 1 sh -c '"$BIN" module load "$1" >"$LOGS/$1" 2>&1 ||
+        mv "$LOGS/$1" "$LOGS/$1.bad"' sh <"$TMP/names"
+if ls "$TMP/load/"*.bad >/dev/null 2>&1; then
+    printf 'modules the runtime host cannot load:\n' >&2
+    cat "$TMP/load/"*.bad >&2
+    exit 1
+fi
+
 printf 'runtime module tests passed\n'

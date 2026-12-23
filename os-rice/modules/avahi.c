@@ -15,6 +15,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("avahi", avahi, OSR_POSIX, NOT_THEMABLE)
+
 #define NSSWITCH "/etc/nsswitch.conf"
 
 /* is_hosts -- is l the hosts: line of nsswitch.conf? */

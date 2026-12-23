@@ -17,6 +17,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("vlc", vlc, OSR_POSIX, THEMABLE)
+
 int osrm_vlc(void) {
     static const char *const pkgs[] = { "vlc", NULL };
     Str dst;

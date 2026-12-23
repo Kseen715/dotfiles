@@ -6,9 +6,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_gh(void) {
-    static const char *const pkgs[] = { "gh", "git", NULL };
-    return osr_pkg_install_step("Installing GitHub CLI", pkgs);
-}
+OSR_MODULE("gh", gh, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(gh, "Installing GitHub CLI", "gh git")

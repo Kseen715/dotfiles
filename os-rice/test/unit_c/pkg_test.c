@@ -397,6 +397,33 @@ int main(void) {
     osr_assert_out(&sb, "zsh 5.9-5 installed, 5.9-6 available",
                    "pacman: the newer version is reported instead");
 
+    /* New lists without the upgrade that goes with them are a partial
+     * upgrade: the ones already here are used, unless the user agreed. */
+    osr_sb_write(&sb, "pacman-sync/core.db", "", 0644);
+    probe("pacman", "case \"$1\" in -Q|-Si) exit 1 ;; esac\n"
+                    "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n"
+                    "[ \"$1\" != \"$FAIL\" ]\n");
+    install("zsh", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log_is(&sb,
+                      "sudo pacman -S --needed --noconfirm zsh\n"
+                      "pacman -S --needed --noconfirm zsh\n",
+                      "pacman: nothing is refreshed or upgraded unasked");
+    osr_sb_env(&sb, "OSR_SYSTEM_UPGRADE", "1");
+    install("zsh", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log_is(&sb,
+                      "sudo pacman -Syu --noconfirm\n"
+                      "pacman -Syu --noconfirm\n"
+                      "sudo pacman -S --needed --noconfirm zsh\n"
+                      "pacman -S --needed --noconfirm zsh\n",
+                      "pacman: the whole system first, when agreed to");
+    osr_sb_env(&sb, "FAIL", "-Syu");
+    osr_assert_rc(install("zsh", NULL, NULL, NULL, NULL, NULL), 1,
+                  "pacman: a failed upgrade ends the run");
+    osr_refute_log(&sb, "-S --needed", "pacman: with nothing installed on it");
+    osr_sb_env(&sb, "FAIL", "");
+    osr_sb_env(&sb, "OSR_SYSTEM_UPGRADE", "");
+    osr_sb_rm(&sb, "pacman-sync");
+
     write_map("apk", "build = build-base\n");
     on_manager("apk");
     probe(
@@ -510,7 +537,35 @@ int main(void) {
         &sb, "script: nothing is downloaded when the command is already there");
     osr_assert_out(&sb, "starship already installed - skipping",
                    "script: and the skip says so");
+
+    /* With its repository named, an older one is installed over. */
+    write_map("apt", "starship = script:github:a/b https://x.invalid/i.sh -y\n"
+                     "paru = source:provide_paru\n"
+                     "build = build-essential libtool pkg-config\n");
+    probe("curl",
+          "case \"$*\" in\n"
+          "*api.github.com*) printf '{\"tag_name\": \"v2.0.0\"}\\n' ;;\n"
+          "*) printf 'printf \"installer %%s\\\\n\" \"$*\" >>\"$LOG\"\\n' ;;\n"
+          "esac\n");
+    probe("starship", "echo starship 1.9.0\n");
+    install("starship", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log(&sb, "installer -y",
+                   "script: a newer release is installed over the old one");
+    osr_assert_out(&sb, "upgrading starship 1.9.0 -> 2.0.0",
+                   "script: and both versions are named");
+    probe("starship", "echo starship 2.0.0\n");
+    install("starship", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log_empty(&sb, "script: the newest one is left alone");
     osr_sb_rm(&sb, "bin/starship");
+
+    /* Half an installer is still a script, and so is an empty one. */
+    probe("curl", "printf 'echo half >>\"$LOG\"\\n'\nexit 18\n");
+    osr_assert_rc(install("starship", NULL, NULL, NULL, NULL, NULL), 1,
+                  "script: a cut-off download is a failure");
+    osr_assert_log_empty(&sb, "script: and what did arrive is not run");
+    probe("curl", "exit 0\n");
+    osr_assert_rc(install("starship", NULL, NULL, NULL, NULL, NULL), 1,
+                  "script: an empty download is a failure too");
 
     /* source: hands the row to the named builder. The probe is the same
      * `command -v`, so a built binary already on the box is never rebuilt --
@@ -672,15 +727,33 @@ int main(void) {
     osr_sb_env(&sb, "BINSTALL_RC", "0");
     osr_sb_rm(&sb, "home/.cargo/bin/cargo-binstall");
 
-    /* SS2: the crate's own binary is the probe, and it is enough on its own --
-     * the toolchain is never even looked for. */
+    /* A crate already here is brought to the newest version: cargo itself
+     * does nothing when it is the one installed. */
     osr_sb_write(&sb, "home/.cargo/bin/serie", "#!/bin/sh\n", 0755);
+    osr_sb_write(&sb, "crate", "serie v1.0.0:\n    serie\n", 0644);
+    osr_sb_env(&sb, "CRATE", osr_sb_at(&sb, "crate"));
+    osr_sb_write(&sb, "home/.cargo/bin/cargo",
+                 "#!/bin/sh\n"
+                 "[ \"$2\" = --list ] && exec cat \"$CRATE\"\n"
+                 "printf 'cargo %s\\n' \"$*\" >>\"$LOG\"\n"
+                 "[ -z \"$NEWER\" ] || echo \"serie v$NEWER:\" >\"$CRATE\"\n"
+                 "exit ${CARGO_RC:-0}\n",
+                 0755);
     install("serie", NULL, NULL, NULL, NULL, NULL);
-    osr_assert_log_is(
-        &sb, "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n",
-        "cargo: an installed crate is one probe and nothing else");
-    osr_assert_out(&sb, "serie already installed - skipping",
-                   "cargo: the skip says which crate and why");
+    osr_assert_out(&sb, "serie 1.0.0 already installed - skipping",
+                   "cargo: the newest crate is left alone, and said to be");
+    osr_sb_env(&sb, "NEWER", "1.1.0");
+    install("serie", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_log(&sb, "cargo install --locked serie",
+                   "cargo: an older crate is installed over");
+    osr_assert_out(&sb, "upgraded serie 1.0.0 -> 1.1.0",
+                   "cargo: and both versions are named");
+    osr_sb_env(&sb, "NEWER", "");
+    osr_sb_env(&sb, "CARGO_RC", "101");
+    osr_assert_rc(install("serie", NULL, NULL, NULL, NULL, NULL), 0,
+                  "cargo: a failed upgrade does not fail the run");
+    osr_assert_err(&sb, "keeping the installed version",
+                   "cargo: the working one stays");
     osr_sb_rm(&sb, "home/.cargo/bin/serie");
 
     /* Fatal, not a warning: a cargo: row reached with no toolchain is a
@@ -721,12 +794,19 @@ int main(void) {
         "pacman -S --needed --noconfirm zsh discord\n"
         "sudo -u tester paru -S --needed --noconfirm wleave\n"
         "paru -S --needed --noconfirm wleave\n"
+        "sudo -u tester paru -Qua\n"
+        "paru -Qua\n"
         "sudo -u tester paru -S --needed --noconfirm visual-studio-code-insiders-bin\n"
         "paru -S --needed --noconfirm visual-studio-code-insiders-bin\n",
         "aur: native rows batch together, each AUR row goes through the helper "
         "as the user, and the one already in the pacman database is skipped");
     osr_assert_out(&sb, "steam already installed - skipping",
                    "aur: an installed AUR package says why it was skipped");
+
+    probe("paru", "echo 'steam 1.0-1 -> 1.1-1'\n");
+    install("steam", NULL, NULL, NULL, NULL, NULL);
+    osr_assert_out(&sb, "steam 1.0-1 -> 1.1-1 is available",
+                   "aur: a newer version is reported, not installed");
 
     /* The helper is resolved at install time rather than during detection,
      * because paru is often BUILT mid-run by an earlier manifest row. */

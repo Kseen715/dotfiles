@@ -400,6 +400,10 @@ void osr_sb_init(OsrSandbox *sb) {
     osr_sb_env(sb, "HOME", hs_text(&sb->home));
     osr_sb_env(sb, "OSR_HOME", hs_text(&sb->home));
     /* Outside tmp/ and home/, whose trees some scenarios assert whole. */
+    /* modules/pacman-multilib.c appends to it as root, and the sudo stub runs
+     * what it is given: never the host's. */
+    osr_sb_env(sb, "OSR_PACMAN_CONF", osr_sb_at(sb, "pacman.conf"));
+    osr_sb_env(sb, "OSR_PACMAN_SYNC", osr_sb_at(sb, "pacman-sync"));
     osr_sb_env(sb, "OSR_ACTION_LOG", osr_sb_at(sb, "actions.log"));
     osr_sb_env(sb, "OSR_ROOT", hs_text(&sb->osr_root));
     osr_sb_env(sb, "OSR_LIB", hs_text(&sb->osr_lib));

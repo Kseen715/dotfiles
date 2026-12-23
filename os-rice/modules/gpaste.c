@@ -19,6 +19,8 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+OSR_MODULE("gpaste", gpaste, OSR_POSIX, NOT_THEMABLE)
+
 #define GPASTE_UUID "GPaste@gnome-shell-extensions.gnome.org"
 
 /* enable_extension -- osr_step's thunk: `gnome-extensions enable` GPaste's

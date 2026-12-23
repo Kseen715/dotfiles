@@ -12,10 +12,6 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_brightnessctl(void) {
-    static const char *const pkgs[] = { "brightnessctl", "ddcutil",
-                                        "lm_sensors", NULL };
-    return osr_pkg_install_step("Installing backlight + sensors", pkgs);
-}
+OSR_MODULE("brightnessctl", brightnessctl, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(brightnessctl, "Installing backlight + sensors",
+             "brightnessctl ddcutil lm_sensors")

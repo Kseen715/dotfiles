@@ -1,15 +1,15 @@
-/* lib/build_apps.c -- desktop apps whose GitHub releases carry native
- * installers for both systems: the ArtCraft apps (github.com/storytold/<app>)
- * and DBDelve.
+/* lib/build_apps.c -- desktop apps installed from their GitHub releases, on
+ * both systems. Which app, from where and under what asset names is the
+ * OSR_RELEASE row of its module (lib/module.h); how is here.
  *
- * Neither vendor runs a package repository, so the release is the route and a
- * rerun is the update: each builder compares the installed version with the
- * newest release.
+ * Such a vendor runs no package repository, so the release is the route and a
+ * rerun is the update: the installed version is compared with the newest
+ * release.
  *
- *   ArtCraft   .deb, .rpm or Arch package through the system's manager, else
- *              the tarball into /usr/local; an MSI on Windows
- *   DBDelve    the tarball's own installer into ~/.local; a setup .exe on
- *              Windows. pacman.map takes the AUR package instead.
+ *   RELEASE_PACKAGE  .deb, .rpm or Arch package through the system's manager,
+ *                    else the tarball into /usr/local
+ *   RELEASE_SCRIPT   the tarball's own install.sh, into ~/.local
+ *   Windows          the MSI or setup .exe, whichever the asset is
  *
  * C89 + POSIX, and C89 + Win32.
  */
@@ -25,29 +25,42 @@
 #include "fetch.h"
 #include "module.h"
 
-#define DBDELVE_REPO "ShayanAbbas1/dbdelve"
+/* Release -- one OSR_RELEASE row. */
+typedef enum { RELEASE_PACKAGE, RELEASE_SCRIPT } ReleaseHow;
+typedef struct {
+    const char *app;
+    const char *title;
+    const char *repo;
+    const char *deps;
+    const char *posix_asset;
+    const char *win_asset;
+    ReleaseHow how;
+} Release;
 
-/* The ArtCraft apps: name, and the title its installer registers. The
- * builders and the table at the bottom both expand from here. */
-#define CRAFT_APPS(X)             \
-    X(cadcraft, "CadCraft")       \
-    X(deckcraft, "DeckCraft")     \
-    X(designcraft, "DesignCraft") \
-    X(effectcraft, "EffectCraft") \
-    X(figcraft, "FigCraft")       \
-    X(filmcraft, "FilmCraft")     \
-    X(gridcraft, "GridCraft")     \
-    X(lightcraft, "LightCraft")   \
-    X(pdfcraft, "PdfCraft")       \
-    X(photocraft, "PhotoCraft")   \
-    X(soundcraft, "SoundCraft")   \
-    X(vectorcraft, "VectorCraft") \
-    X(wordcraft, "WordCraft")
+/* asset_name -- the asset pattern with {version}, {arch} and {pkg} filled
+ * in. */
+static void asset_name(Str *out, const char *pattern, const char *version,
+                       const char *arch, const char *pkg) {
+    const char *p = pattern;
+
+    while (*p != '\0') {
+        const char *with = NULL;
+        if (strncmp(p, "{version}", 9) == 0) with = version;
+        if (strncmp(p, "{arch}", 6) == 0) with = arch;
+        if (strncmp(p, "{pkg}", 5) == 0) with = pkg;
+        if (with != NULL) {
+            str_addz(out, with);
+            p = strchr(p, '}') + 1;
+        } else {
+            str_addc(out, *p++);
+        }
+    }
+}
 
 #ifndef _WIN32
 
-/* release_arch -- this machine's arch as both vendors name it. Dies where they
- * publish no build: another arch, or a musl system. */
+/* release_arch -- this machine's arch as an asset names it. Dies where there
+ * is no build: another arch, or a musl system. */
 static const char *release_arch(const char *title) {
     static const char *const names[] = { "x86_64", "x86_64", "aarch64",
                                          "aarch64", NULL };
@@ -58,10 +71,11 @@ static const char *release_arch(const char *title) {
     return arch;
 }
 
-/* craft_tarball -- the release tarball at url, whose top directory is stem,
- * into /usr/local: it holds bin/ and share/, so it is laid over the prefix. */
-static void craft_tarball(const char *url, const char *stem,
-                          const char *title) {
+/* tarball_into_local -- the release tarball at url, whose top directory is
+ * stem, into /usr/local: it holds bin/ and share/, so it is laid over the
+ * prefix. */
+static void tarball_into_local(const char *url, const char *stem,
+                               const char *title) {
     char *mime[] = { (char *)"update-mime-database",
                      (char *)"/usr/local/share/mime", NULL };
     char *argv[6];
@@ -89,47 +103,15 @@ static void craft_tarball(const char *url, const char *stem,
     if (osr_have_cmd(mime[0])) (void)osr_run_root_quiet(mime);
 }
 
-/* craft_install -- one ArtCraft app, installed or upgraded to its newest
- * release. Every package carries `<app>-cli`, which reports the version
- * however the app was installed. */
-static int craft_install(const char *app, const char *title) {
-    static const char *const deps[] = { "craft-deps", NULL };
-    const char *arch = release_arch(title);
-    const char *mgr = osr_mod_pkg();
-    const char *ext = strcmp(mgr, "apt") == 0      ? ".deb"
-                      : strcmp(mgr, "dnf") == 0    ? ".rpm"
-                      : strcmp(mgr, "pacman") == 0 ? ".pkg.tar.zst"
-                                                   : ".tar.gz";
-    Str repo, cli, tag, stem, file, url;
-
-    str_initv(&repo, &cli, &tag, &stem, &file, &url, (Str *)NULL);
-    str_setz(&repo, "storytold/", app, (const char *)NULL);
-    str_setz(&cli, app, "-cli", (const char *)NULL);
-    if (bld_release_check(&tag, repo.p, title, cli.p)) {
-        str_setz(&stem, app, "-", bld_tag_bare(&tag), "-linux-", arch,
-                 (const char *)NULL);
-        str_setz(&file, stem.p, ext, (const char *)NULL);
-        bld_gh_asset(&url, repo.p, &tag, file.p);
-        bld_pkg(deps);
-        if (strcmp(ext, ".tar.gz") == 0)
-            craft_tarball(url.p, stem.p, title);
-        else
-            (void)bld_install_local_pkg(url.p, file.p, title);
-    }
-    str_freev(&repo, &cli, &tag, &stem, &file, &url, (Str *)NULL);
-    return 1;
-}
-
-/* dbdelve_run_installer -- the release tarball at url, whose top directory is
+/* tarball_run_installer -- the release tarball at url, whose top directory is
  * stem, through its own install.sh, run as the user: it writes ~/.local
  * only. */
-static void dbdelve_run_installer(const char *url, const char *stem) {
-    static const char *const deps[] = { "dbdelve-deps", NULL };
+static void tarball_run_installer(const char *url, const char *stem,
+                                  const char *title) {
     Str tmp, script;
     char *argv[3];
     int rc;
 
-    bld_pkg(deps);
     str_initv(&tmp, &script, (Str *)NULL);
     bld_fetch_unpack(&tmp, url);
     (void)osr_chown_r(osr_mod_user(), str_text(&tmp));
@@ -142,37 +124,91 @@ static void dbdelve_run_installer(const char *url, const char *stem) {
     rc = osr_run_user(argv);
     bld_rm_rf(str_text(&tmp));
     str_freev(&tmp, &script, (Str *)NULL);
-    if (rc != 0) osr_die("DBDelve's installer failed");
+    if (rc != 0) osr_die("%s's installer failed", title);
 }
 
-/* provide_dbdelve -- install or upgrade DBDelve. The installed version is a
- * stamp this builder writes, since the binary reports none; after DBDelve
- * updates itself the stamp is stale and a rerun reinstalls once. */
-static int provide_dbdelve(void) {
-    const char *arch = release_arch("DBDelve");
-    Str binary, stamp, have, tag, stem, file, url;
+/* package_suffix -- what this system's manager installs, ".tar.gz" when it is
+ * one the vendors build no package for. */
+static const char *package_suffix(void) {
+    const char *mgr = osr_mod_pkg();
 
-    str_initv(&binary, &stamp, &have, &tag, &stem, &file, &url, (Str *)NULL);
-    str_setz(&binary, osr_mod_home(), "/.local/bin/dbdelve",
+    if (strcmp(mgr, "apt") == 0) return ".deb";
+    if (strcmp(mgr, "dnf") == 0) return ".rpm";
+    if (strcmp(mgr, "pacman") == 0) return ".pkg.tar.zst";
+    return ".tar.gz";
+}
+
+/* install_asset -- fetch the asset of release tag and install it. */
+static void install_asset(const Release *r, const Str *tag, const char *arch) {
+    static const char tarball[] = ".tar.gz";
+    const char *deps[2];
+    size_t cut;
+    Str file, stem, url;
+
+    str_initv(&file, &stem, &url, (Str *)NULL);
+    asset_name(&file, r->posix_asset, bld_tag_bare(tag), arch,
+               package_suffix());
+    bld_gh_asset(&url, r->repo, tag, str_text(&file));
+    deps[0] = r->deps;
+    deps[1] = NULL;
+    bld_pkg(deps);
+
+    cut = file.len - (sizeof(tarball) - 1);
+    if (strcmp(str_text(&file) + cut, tarball) != 0) {
+        (void)bld_install_local_pkg(url.p, file.p, r->title);
+    } else {
+        str_add(&stem, file.p, cut);
+        if (r->how == RELEASE_SCRIPT)
+            tarball_run_installer(url.p, str_text(&stem), r->title);
+        else
+            tarball_into_local(url.p, str_text(&stem), r->title);
+    }
+    str_freev(&file, &stem, &url, (Str *)NULL);
+}
+
+/* script_install -- install or upgrade a RELEASE_SCRIPT app. The installed
+ * version is a stamp this writes, since such a binary need not report one;
+ * after the app updates itself the stamp is stale and a rerun reinstalls
+ * once. */
+static void script_install(const Release *r, const char *arch) {
+    Str binary, stamp, have, tag;
+
+    str_initv(&binary, &stamp, &have, &tag, (Str *)NULL);
+    str_setz(&binary, osr_mod_home(), "/.local/bin/", r->app,
              (const char *)NULL);
-    str_setz(&stamp, osr_mod_home(), "/.local/share/dbdelve/.osr-version",
+    str_setz(&stamp, osr_mod_home(), "/.local/share/", r->app, "/.osr-version",
              (const char *)NULL);
     if (access(binary.p, X_OK) == 0) bld_read_stamp(&have, stamp.p);
 
-    if (!osr_github_latest_quiet(&tag, DBDELVE_REPO)) {
-        if (have.len == 0) osr_die("failed to resolve the latest DBDelve");
-        osr_warnf("could not look up the latest DBDelve - keeping %s", have.p);
-    } else if (bld_version_plan("DBDelve", str_text(&have),
+    if (!osr_github_latest_quiet(&tag, r->repo)) {
+        if (have.len == 0) osr_die("failed to resolve the latest %s", r->title);
+        osr_warnf("could not look up the latest %s - keeping %s", r->title,
+                  have.p);
+    } else if (bld_version_plan(r->title, str_text(&have),
                                 bld_tag_bare(&tag))) {
-        str_setz(&stem, "dbdelve-", bld_tag_bare(&tag), "-linux-", arch,
-                 (const char *)NULL);
-        str_setz(&file, stem.p, ".tar.gz", (const char *)NULL);
-        bld_gh_asset(&url, DBDELVE_REPO, &tag, file.p);
-        dbdelve_run_installer(url.p, stem.p);
+        install_asset(r, &tag, arch);
         str_setz(&have, bld_tag_bare(&tag), "\n", (const char *)NULL);
         (void)osr_write_user(stamp.p, have.p);
     }
-    str_freev(&binary, &stamp, &have, &tag, &stem, &file, &url, (Str *)NULL);
+    str_freev(&binary, &stamp, &have, &tag, (Str *)NULL);
+}
+
+/* release_install -- install or upgrade one app from its newest release. A
+ * RELEASE_PACKAGE carries `<app>-cli`, which reports the version however the
+ * app was installed. */
+static int release_install(const Release *r) {
+    const char *arch = release_arch(r->title);
+    Str cli, tag;
+
+    if (r->how == RELEASE_SCRIPT) {
+        script_install(r, arch);
+        return 1;
+    }
+    str_initv(&cli, &tag, (Str *)NULL);
+    str_setz(&cli, r->app, "-cli", (const char *)NULL);
+    if (bld_release_check(&tag, r->repo, r->title, cli.p))
+        install_asset(r, &tag, arch);
+    str_freev(&cli, &tag, (Str *)NULL);
     return 1;
 }
 
@@ -200,8 +236,8 @@ static int names_title(const char *name, const char *title) {
 }
 
 /* installed_version -- the version of the program titled title in root's list
- * of installed programs, into have; 0 when it is not there. Neither vendor's
- * installer touches PATH, so this list is the one place that knows. */
+ * of installed programs, into have; 0 when it is not there. These
+ * installers do not touch PATH, so this list is the one place that knows. */
 static int installed_version(Str *have, HKEY root, const char *title) {
     HKEY list;
     char id[256], value[256];
@@ -225,86 +261,93 @@ static int installed_version(Str *have, HKEY root, const char *title) {
     return found;
 }
 
-/* release_install -- install or upgrade title from the newest release of repo,
- * whose asset is <app>-<version><suffix>. For this account, which needs no
- * Administrator, unless the program is already installed for every account:
- * that copy is upgraded where it is. */
-static int release_install(const char *app, const char *title, const char *repo,
-                           const char *suffix, const Installer *how) {
-    Str have, tag, asset, url;
-    char file[OSR_PATH_MAX];
-    int machine, ok = 1;
-
-    str_initv(&have, &tag, &asset, &url, (Str *)NULL);
-    machine = installed_version(&have, HKEY_LOCAL_MACHINE, title);
-    if (!machine) (void)installed_version(&have, HKEY_CURRENT_USER, title);
-
-    if (!osr_github_latest_quiet(&tag, repo)) {
-        ok = have.len > 0;
-        osr_warnf("could not look up the latest %s%s%s", title,
-                  ok ? " - keeping " : "", str_text(&have));
-    } else if (bld_version_plan(title, str_text(&have), bld_tag_bare(&tag))) {
-        str_setz(&asset, app, "-", bld_tag_bare(&tag), suffix,
-                 (const char *)NULL);
-        bld_gh_asset(&url, repo, &tag, asset.p);
-        ok = osr_fetch_artifact(url.p, file, sizeof(file));
-        if (ok) {
-            ok = machine ? osr_run_installer(how->kind, file, how->machine_args,
-                                             title)
-                         : osr_run_user_installer(how->kind, file,
-                                                  how->user_args, title);
-            (void)DeleteFileA(file);
-        }
-    }
-    str_freev(&have, &tag, &asset, &url, (Str *)NULL);
-    return ok;
-}
-
-/* craft_install -- one ArtCraft app from its MSI. */
-static int craft_install(const char *app, const char *title) {
+/* installer_for -- how the asset installs, by its extension: Windows
+ * Installer, or an Inno Setup .exe. */
+static const Installer *installer_for(const char *asset) {
     static const Installer msi = { OSR_ARTIFACT_MSI, "", "ALLUSERS=1" };
-    const char *arch = env_str("OSR_ARCH", "");
-    Str repo;
-    int ok;
-
-    if (strcmp(arch, "x86_64") != 0 && strcmp(arch, "arm64") != 0) {
-        osr_warnf("%s publishes no Windows build for %s", title, arch);
-        return 0;
-    }
-    str_init(&repo);
-    str_setz(&repo, "storytold/", app, (const char *)NULL);
-    ok = release_install(app, title, repo.p,
-                         strcmp(arch, "arm64") == 0 ? "-windows-arm64.msi"
-                                                    : "-windows-x64.msi",
-                         &msi);
-    str_free(&repo);
-    return ok;
-}
-
-/* provide_dbdelve -- DBDelve from its Inno Setup installer (x86_64 only, which
- * the windows.map row says). */
-static int provide_dbdelve(void) {
-    static const Installer setup = {
+    static const Installer inno = {
         OSR_ARTIFACT_SETUP,
         "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER",
         "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS"
     };
 
-    return release_install("dbdelve", "DBDelve", DBDELVE_REPO,
-                           "-windows-x86_64-setup.exe", &setup);
+    return osr_artifact_kind_of_file(asset) == OSR_ARTIFACT_MSI ? &msi : &inno;
+}
+
+/* install_asset -- fetch the asset of release tag and run it: for this
+ * account, which needs no Administrator, unless the program is already
+ * installed for every account (machine), which is upgraded where it is. */
+static int install_asset(const Release *r, const Str *tag, const char *arch,
+                         int machine) {
+    const Installer *how = installer_for(r->win_asset);
+    char file[OSR_PATH_MAX];
+    Str asset, url;
+    int ok;
+
+    str_initv(&asset, &url, (Str *)NULL);
+    asset_name(&asset, r->win_asset, bld_tag_bare(tag), arch, "");
+    bld_gh_asset(&url, r->repo, tag, str_text(&asset));
+    ok = osr_fetch_artifact(url.p, file, sizeof(file));
+    if (ok) {
+        ok = machine ? osr_run_installer(how->kind, file, how->machine_args,
+                                         r->title)
+                     : osr_run_user_installer(how->kind, file, how->user_args,
+                                              r->title);
+        (void)DeleteFileA(file);
+    }
+    str_freev(&asset, &url, (Str *)NULL);
+    return ok;
+}
+
+/* release_install -- install or upgrade one app from its newest release. An
+ * asset with no {arch} in its name is for x86_64 alone. */
+static int release_install(const Release *r) {
+    const char *arch = env_str("OSR_ARCH", "");
+    int arm = strcmp(arch, "arm64") == 0;
+    int machine, ok = 1;
+    Str have, tag;
+
+    if (strcmp(arch, "x86_64") != 0
+        && !(arm && strstr(r->win_asset, "{arch}") != NULL)) {
+        osr_warnf("%s publishes no Windows build for %s", r->title, arch);
+        return 0;
+    }
+    str_initv(&have, &tag, (Str *)NULL);
+    machine = installed_version(&have, HKEY_LOCAL_MACHINE, r->title);
+    if (!machine) (void)installed_version(&have, HKEY_CURRENT_USER, r->title);
+
+    if (!osr_github_latest_quiet(&tag, r->repo)) {
+        ok = have.len > 0;
+        osr_warnf("could not look up the latest %s%s%s", r->title,
+                  ok ? " - keeping " : "", str_text(&have));
+    } else if (bld_version_plan(r->title, str_text(&have),
+                                bld_tag_bare(&tag))) {
+        ok = install_asset(r, &tag, arm ? "arm64" : "x64", machine);
+    }
+    str_freev(&have, &tag, (Str *)NULL);
+    return ok;
 }
 
 #endif /* _WIN32 */
 
 /* --- the registry ---------------------------------------------------- */
 
-#define CRAFT_BUILDER(app, title) \
-    static int provide_##app(void) { return craft_install(#app, title); }
-CRAFT_APPS(CRAFT_BUILDER)
-#undef CRAFT_BUILDER
+/* A builder takes no arguments, so each row becomes a function of its own. */
+#undef OSR_MODULE
+#undef OSR_RELEASE
+#define OSR_MODULE(name, fn, systems, theme)
+#define OSR_RELEASE(app, title, repo, deps, posix_asset, win_asset, how) \
+    static int provide_##app(void) {                                     \
+        static const Release r = { #app,        title,     repo, deps,   \
+                                   posix_asset, win_asset, how };        \
+        return release_install(&r);                                      \
+    }
+#include "../build/modules.gen.h"
 
-#define CRAFT_ROW(app, title) { "provide_" #app, provide_##app, 1, 0 },
-const Builder bld_apps[] = { CRAFT_APPS(CRAFT_ROW){ "provide_dbdelve",
-                                                    provide_dbdelve, 1, 0 },
-                             { NULL, NULL, 0, 0 } };
-#undef CRAFT_ROW
+#undef OSR_RELEASE
+#define OSR_RELEASE(app, title, repo, deps, posix_asset, win_asset, how) \
+    { "provide_" #app, provide_##app, 1, 0 },
+const Builder bld_apps[] = {
+#include "../build/modules.gen.h"
+    { NULL, NULL, 0, 0 }
+};

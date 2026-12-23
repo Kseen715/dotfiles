@@ -37,6 +37,11 @@
 #                                                    on every run, so a
 #                                                    downloaded binary would not
 #                                                    survive one.
+#   osr module needs [<name>]                        what modules need of the
+#                                                    machine, and is it met
+#   osr module check <name>                          what its packages are
+#                                                    called on every distro,
+#                                                    and which do not exist
 #   osr list                                         list available rices
 #   osr themes                                       list available themes
 #   osr modules                                      list available modules
@@ -162,7 +167,15 @@ _bs_add() {
                  _bs_root env DEBIAN_FRONTEND=noninteractive \
                      apt-get install -y "$1" ;;
         dnf)     _bs_root dnf install -y "$2" ;;
-        pacman)  _bs_root pacman -Sy --needed --noconfirm "$3" ;;
+        pacman)
+            # New lists (-Sy) only where there are none: on a machine that has
+            # some it is a partial upgrade, and -Syu is the user's to decide.
+            set -- "$3" /var/lib/pacman/sync/*.db
+            _sync=-S
+            [ -e "$2" ] || _sync=-Sy
+            _bs_root pacman "$_sync" --needed --noconfirm "$1" ||
+                _bs_die "pacman could not install $1 - run pacman -Syu first"
+            ;;
         apk)     _bs_root apk add "$4" ;;
         xbps)    _bs_root xbps-install -y "$5" ;;
         portage) _bs_root emerge --quiet --noreplace --getbinpkg "$6" ;;
@@ -333,7 +346,12 @@ case "$_cmd" in
         export OSR_MODE
         exec "$OSR_BIN" install run "$@"
         ;;
-    module)  exec "$OSR_BIN" install run --module "$@" ;;
+    module)
+        case "${1:-}" in
+            needs | check) exec "$OSR_BIN" module "$@" ;;
+        esac
+        exec "$OSR_BIN" install run --module "$@"
+        ;;
     theme)
         # `osr theme` with no name is a question, not a command.
         case "${1:-}" in

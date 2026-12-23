@@ -4,9 +4,8 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_hyprpicker(void) {
-    static const char *const pkgs[] = { "hyprpicker", NULL };
-    return osr_pkg_install_step("Installing hyprpicker", pkgs);
-}
+OSR_MODULE("hyprpicker", hyprpicker, OSR_POSIX, NOT_THEMABLE)
+/* Its Wayland protocols are ones mutter does not implement. */
+OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+OSR_PACKAGES(hyprpicker, "Installing hyprpicker", "hyprpicker")

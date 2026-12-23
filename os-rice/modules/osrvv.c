@@ -7,9 +7,8 @@
  * one-liner, because starship runs those through `sh -c` on POSIX and
  * `cmd /C` on Windows, so no one string serves both.
  *
- * modules/starship.c calls this rather than relying on manifest order (§4),
- * since starship.toml is what runs osrvv; `osr module osrvv` rebuilds it
- * alone after an edit to osrvv.c.
+ * The starship module needs this one, since starship.toml is what runs osrvv;
+ * `osr module osrvv` rebuilds it alone after an edit to osrvv.c.
  *
  * Where the binary goes is the one difference between the systems: POSIX
  * reuses ~/.local/bin, already on PATH through zsh/rc.d/00-env.zsh; Windows
@@ -29,6 +28,8 @@
 
 #include <stddef.h>
 #include <stdio.h>
+
+OSR_MODULE("osrvv", osrvv, OSR_BOTH, NOT_THEMABLE)
 
 /* osrvv_dir -- append the directory osrvv belongs in, one the prompt's shell
  * already searches, to out. 0 when it cannot be resolved (Windows). */

@@ -29,6 +29,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("proteus", proteus, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_proteus(void) {
     static const char *const pkgs[] = { "proteus", NULL };
     Str dir;

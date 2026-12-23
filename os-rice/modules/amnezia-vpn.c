@@ -6,9 +6,8 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_amnezia_vpn(void) {
-    static const char *const pkgs[] = { "amneziavpn", NULL };
-    return osr_pkg_install_step("Installing AmneziaVPN", pkgs);
-}
+OSR_MODULE("amnezia-vpn", amnezia_vpn, OSR_POSIX, NOT_THEMABLE)
+/* glibc: what the service in the upstream installer asks for (objdump -T). A
+ * warning, since the AUR package and the source build are other routes. */
+OSR_NEED("glibc", ">=", "2.38", NEED_WARN)
+OSR_PACKAGES(amnezia_vpn, "Installing AmneziaVPN", "amneziavpn")

@@ -9,6 +9,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("openssh", openssh, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_openssh(void) {
     static const char *const pkgs[] = { "openssh", NULL };
     int ok;

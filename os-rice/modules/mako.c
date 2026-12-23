@@ -7,6 +7,11 @@
 
 #include <stddef.h>
 
+OSR_MODULE("mako", mako, OSR_POSIX, THEMABLE)
+/* Its Wayland protocols are ones mutter does not implement. */
+OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_mako(void) {
     static const char *const pkgs[] = { "mako", NULL };
     Str dst;

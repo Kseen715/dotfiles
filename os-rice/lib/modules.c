@@ -1,27 +1,18 @@
 /* lib/modules.c -- the registry: every module, on either system.
  *
- * A rice manifest names modules and the runner runs each one. A module is
- * modules/<name>.c exporting `int osrm_<name>(void)`, registered in the one
- * table below, and everything it may call is lib/module.h.
+ * A rice manifest names modules and the runner runs each one. A module is one
+ * file, modules/<name>.c, that describes itself with OSR_MODULE and
+ * OSR_NEED (lib/module.h); nob.c collects those rows into
+ * build/modules.gen.h, and the table below is made from them.
  *
- * Both systems share this file and the one signature: lib/module.c is the
- * module runtime on each, so a module reads its context (repo root, theme,
- * theme-only pass) through osr_mod_* rather than through its signature.
- *
- * Rows are listed per system: a module only one system can run is still one
- * file in modules/ with an empty branch for the other (modules/win-tweaks.c,
- * modules/flameshot.c), but the registry does not offer its name where
- * running it would do nothing. `osr module has flameshot` answering yes on
- * Windows and then installing nothing is worse than answering no, because the
- * runner's next move depends on the answer.
- *
- * The `session` field (x11 / wayland / x11+wayland) is what answers "what
- * breaks if I move this rice to Wayland" without reading every module.
- * Windows rows carry `windows`, which is the same kind of statement.
+ * A module only one system can run is not offered on the other: `osr module
+ * has flameshot` answering yes on Windows and then installing nothing is
+ * worse than answering no, because the runner's next move depends on it.
  *
  *   osr module list           every module, one per line
  *   osr module has <name>     exit 0 when this build owns that name
- *   osr module session <name> its session marker
+ *   osr module needs [name]   what it needs of the machine (lib/needs.c)
+ *   osr module check <name>   its packages on every distro (lib/modcheck.c)
  *   osr module themable <name>  exit 0 when it consumes the theme
  *   osr module run <name>     install it
  *   osr module run --theme-only <name>   only its theme layer (§6a)
@@ -37,15 +28,21 @@
 #include "common.h"
 #include "cmds.h"
 #include "module.h"
+#include "needs.h"
 
-/* One registry row: the name, its session marker, whether it reads the
- * resolved theme, and its entry point. */
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
+/* One registry row. */
 typedef struct {
     const char *name;
-    const char *session;
+    int systems;  /* OSR_POSIX, OSR_WINDOWS or both */
     int themable; /* does it read the resolved theme at all? */
     int (*run)(void);
 } ModuleRow;
+
+enum { NOT_THEMABLE, THEMABLE };
 
 /* Runtime builds keep this table as the authoritative POSIX module catalog but
  * do not create references to module objects. Static builds retain the direct
@@ -56,215 +53,29 @@ typedef struct {
 #define MODULE_RUN(fn) fn
 #endif
 
-/* The module list, once. Each row is name, the osrm_ function's suffix, the
- * session marker, and whether the module reads the resolved theme. The
- * prototypes and the table below both expand from here, so a module cannot be
- * declared and left out of the registry, or listed with a prototype that does
- * not exist. Keep each list alphabetical: it is also the listing order.
- *
- * Rows appearing in both lists are the modules both systems have. */
-#define OSR_MODULES_WIN(X)                      \
-    X("cadcraft", cadcraft, "windows", 0)       \
-    X("dbdelve", dbdelve, "windows", 0)         \
-    X("deckcraft", deckcraft, "windows", 0)     \
-    X("designcraft", designcraft, "windows", 0) \
-    X("effectcraft", effectcraft, "windows", 0) \
-    X("fastfetch", fastfetch, "windows", 1)     \
-    X("figcraft", figcraft, "windows", 0)       \
-    X("filmcraft", filmcraft, "windows", 0)     \
-    X("gridcraft", gridcraft, "windows", 0)     \
-    X("lightcraft", lightcraft, "windows", 0)   \
-    X("noctty", noctty, "windows", 1)           \
-    X("oh-my-posh", oh_my_posh, "windows", 1)   \
-    X("osrvv", osrvv, "windows", 0)             \
-    X("pdfcraft", pdfcraft, "windows", 0)       \
-    X("photocraft", photocraft, "windows", 0)   \
-    X("pwsh", pwsh, "windows", 0)               \
-    X("rust", rust, "windows", 0)               \
-    X("soundcraft", soundcraft, "windows", 0)   \
-    X("starship", starship, "windows", 1)       \
-    X("vectorcraft", vectorcraft, "windows", 0) \
-    X("wezterm", wezterm, "windows", 1)         \
-    X("win-debloat", win_debloat, "windows", 0) \
-    X("win-tweaks", win_tweaks, "windows", 0)   \
-    X("win-update", win_update, "windows", 0)   \
-    X("win-winutil", win_winutil, "windows", 0) \
-    X("wordcraft", wordcraft, "windows", 0)
-
-#define OSR_MODULES_POSIX(X)                                \
-    X("alacritty", alacritty, "x11+wayland", 1)             \
-    X("amacc", amacc, "x11+wayland", 0)                     \
-    X("amnezia-vpn", amnezia_vpn, "x11+wayland", 0)         \
-    X("arandr", arandr, "x11", 0)                           \
-    X("archives", archives, "x11+wayland", 0)               \
-    X("arocc", arocc, "x11+wayland", 0)                     \
-    X("audio", audio, "x11+wayland", 0)                     \
-    X("autoscroll", autoscroll, "x11+wayland", 0)           \
-    X("avahi", avahi, "x11+wayland", 0)                     \
-    X("benchmark", benchmark, "x11+wayland", 0)             \
-    X("blueman", blueman, "x11+wayland", 0)                 \
-    X("brightnessctl", brightnessctl, "x11+wayland", 0)     \
-    X("btop", btop, "x11+wayland", 1)                       \
-    X("cadcraft", cadcraft, "x11+wayland", 0)               \
-    X("celluloid", celluloid, "x11+wayland", 0)             \
-    X("clang", clang, "x11+wayland", 0)                     \
-    X("clang-23", clang_23, "x11+wayland", 0)               \
-    X("clang-format", clang_format, "x11+wayland", 0)       \
-    X("clang-format-23", clang_format_23, "x11+wayland", 0) \
-    X("cliphist", cliphist, "wayland", 1)                   \
-    X("codecs", codecs, "x11+wayland", 0)                   \
-    X("copyq", copyq, "x11", 1)                             \
-    X("cproc", cproc, "x11+wayland", 0)                     \
-    X("cpu-microcodes", cpu_microcodes, "x11+wayland", 0)   \
-    X("cuik", cuik, "x11+wayland", 0)                       \
-    X("curseforge", curseforge, "x11+wayland", 0)           \
-    X("datagrip", datagrip, "x11+wayland", 0)               \
-    X("dbdelve", dbdelve, "x11+wayland", 0)                 \
-    X("deckcraft", deckcraft, "x11+wayland", 0)             \
-    X("designcraft", designcraft, "x11+wayland", 0)         \
-    X("discord", discord, "x11+wayland", 0)                 \
-    X("disks", disks, "x11+wayland", 0)                     \
-    X("dkms", dkms, "x11+wayland", 0)                       \
-    X("dnscrypt", dnscrypt, "x11+wayland", 0)               \
-    X("docker", docker, "x11+wayland", 0)                   \
-    X("dunst", dunst, "x11+wayland", 1)                     \
-    X("easyeffects", easyeffects, "x11+wayland", 0)         \
-    X("effectcraft", effectcraft, "x11+wayland", 0)         \
-    X("evolution", evolution, "x11+wayland", 1)             \
-    X("fans", fans, "x11+wayland", 0)                       \
-    X("fastfetch", fastfetch, "x11+wayland", 1)             \
-    X("fcitx5", fcitx5, "x11+wayland", 1)                   \
-    X("feh", feh, "x11", 0)                                 \
-    X("figcraft", figcraft, "x11+wayland", 0)               \
-    X("filmcraft", filmcraft, "x11+wayland", 0)             \
-    X("firefox", firefox, "x11+wayland", 1)                 \
-    X("flameshot", flameshot, "x11", 0)                     \
-    X("flatpak", flatpak, "x11+wayland", 0)                 \
-    X("foot", foot, "wayland", 1)                           \
-    X("fuzzel", fuzzel, "wayland", 1)                       \
-    X("gh", gh, "x11+wayland", 0)                           \
-    X("ghostty", ghostty, "x11+wayland", 1)                 \
-    X("git-base", git_base, "x11+wayland", 0)               \
-    X("gnome-focus", gnome_focus, "wayland", 0)             \
-    X("gnome-layout", gnome_layout, "x11+wayland", 0)       \
-    X("gnome-overview", gnome_overview, "x11+wayland", 0)   \
-    X("gnome-panel", gnome_panel, "x11+wayland", 1)         \
-    X("go", go, "x11+wayland", 0)                           \
-    X("gpaste", gpaste, "x11+wayland", 0)                   \
-    X("gpu-drivers", gpu_drivers, "x11+wayland", 0)         \
-    X("gridcraft", gridcraft, "x11+wayland", 0)             \
-    X("gtklock", gtklock, "wayland", 1)                     \
-    X("gvfs", gvfs, "x11+wayland", 0)                       \
-    X("helpers", helpers, "x11+wayland", 0)                 \
-    X("helvum", helvum, "x11+wayland", 0)                   \
-    X("htop", htop, "x11+wayland", 0)                       \
-    X("hyprcursor", hyprcursor, "wayland", 0)               \
-    X("hypridle", hypridle, "wayland", 1)                   \
-    X("hyprland", hyprland, "wayland", 1)                   \
-    X("hyprlock", hyprlock, "wayland", 1)                   \
-    X("hyprpaper", hyprpaper, "wayland", 1)                 \
-    X("hyprpicker", hyprpicker, "wayland", 0)               \
-    X("i3", i3, "x11", 1)                                   \
-    X("i3lock", i3lock, "x11", 1)                           \
-    X("input", input, "x11", 0)                             \
-    X("inxi", inxi, "x11+wayland", 0)                       \
-    X("kate", kate, "x11+wayland", 1)                       \
-    X("kdeconnect", kdeconnect, "x11+wayland", 0)           \
-    X("keyring", keyring, "x11+wayland", 0)                 \
-    X("lacc", lacc, "x11+wayland", 0)                       \
-    X("lcc", lcc, "x11+wayland", 0)                         \
-    X("lightcraft", lightcraft, "x11+wayland", 0)           \
-    X("lightdm", lightdm, "x11", 1)                         \
-    X("logging", logging, "x11+wayland", 0)                 \
-    X("loupe", loupe, "x11+wayland", 0)                     \
-    X("luminance", luminance, "wayland", 0)                 \
-    X("mako", mako, "wayland", 1)                           \
-    X("micro", micro, "x11+wayland", 1)                     \
-    X("mirrors", mirrors, "x11+wayland", 0)                 \
-    X("nautilus", nautilus, "x11+wayland", 0)               \
-    X("ncdu", ncdu, "x11+wayland", 0)                       \
-    X("networkmanager", networkmanager, "x11+wayland", 0)   \
-    X("nwg-displays", nwg_displays, "wayland", 0)           \
-    X("obs-studio", obs_studio, "x11+wayland", 0)           \
-    X("onlyoffice", onlyoffice, "x11+wayland", 0)           \
-    X("openssh", openssh, "x11+wayland", 0)                 \
-    X("osrvv", osrvv, "x11+wayland", 0)                     \
-    X("pacman-multilib", pacman_multilib, "x11+wayland", 0) \
-    X("paru", paru, "x11+wayland", 0)                       \
-    X("pdfcraft", pdfcraft, "x11+wayland", 0)               \
-    X("photocraft", photocraft, "x11+wayland", 0)           \
-    X("picom", picom, "x11", 1)                             \
-    X("pipewire", pipewire, "x11+wayland", 0)               \
-    X("plasma", plasma, "x11+wayland", 0)                   \
-    X("polkit-agent", polkit_agent, "x11+wayland", 0)       \
-    X("polybar", polybar, "x11", 1)                         \
-    X("power", power, "x11+wayland", 0)                     \
-    X("printer", printer, "x11+wayland", 0)                 \
-    X("proteus", proteus, "x11+wayland", 0)                 \
-    X("pulseaudio", pulseaudio, "x11+wayland", 0)           \
-    X("qbittorrent", qbittorrent, "x11+wayland", 0)         \
-    X("qpwgraph", qpwgraph, "x11+wayland", 0)               \
-    X("redshift", redshift, "x11", 0)                       \
-    X("rofi", rofi, "x11+wayland", 1)                       \
-    X("rust", rust, "x11+wayland", 0)                       \
-    X("sddm", sddm, "x11+wayland", 1)                       \
-    X("serie", serie, "x11+wayland", 1)                     \
-    X("shecc", shecc, "x11+wayland", 0)                     \
-    X("smallerc", smallerc, "x11+wayland", 0)               \
-    X("soundcraft", soundcraft, "x11+wayland", 0)           \
-    X("sqldeveloper", sqldeveloper, "x11+wayland", 0)       \
-    X("starship", starship, "x11+wayland", 1)               \
-    X("steam", steam, "x11+wayland", 0)                     \
-    X("swap", swap, "x11+wayland", 0)                       \
-    X("swaylock", swaylock, "wayland", 1)                   \
-    X("tcc", tcc, "x11+wayland", 0)                         \
-    X("telegram", telegram, "x11+wayland", 1)               \
-    X("theming", theming, "x11", 1)                         \
-    X("thumbnails", thumbnails, "x11+wayland", 0)           \
-    X("thunar", thunar, "x11+wayland", 0)                   \
-    X("thunderbird", thunderbird, "x11+wayland", 1)         \
-    X("ufw", ufw, "x11+wayland", 0)                         \
-    X("vectorcraft", vectorcraft, "x11+wayland", 0)         \
-    X("viewers", viewers, "x11+wayland", 1)                 \
-    X("vlc", vlc, "x11+wayland", 1)                         \
-    X("vmware-init", vmware_init, "x11", 0)                 \
-    X("vscode", vscode, "x11+wayland", 0)                   \
-    X("vscode-insiders", vscode_insiders, "x11+wayland", 0) \
-    X("waybar", waybar, "wayland", 1)                       \
-    X("waydroid", waydroid, "wayland", 0)                   \
-    X("wayland", wayland, "wayland", 0)                     \
-    X("waylock", waylock, "wayland", 1)                     \
-    X("weston-rdp", weston_rdp, "wayland", 0)               \
-    X("wezterm", wezterm, "x11+wayland", 1)                 \
-    X("wleave", wleave, "wayland", 1)                       \
-    X("wlogout", wlogout, "wayland", 1)                     \
-    X("wofi", wofi, "wayland", 1)                           \
-    X("wordcraft", wordcraft, "x11+wayland", 0)             \
-    X("xcc", xcc, "x11+wayland", 0)                         \
-    X("xdg", xdg, "x11+wayland", 0)                         \
-    X("xorg", xorg, "x11", 1)                               \
-    X("yandex-browser", yandex_browser, "x11+wayland", 0)   \
-    X("yazi", yazi, "x11+wayland", 1)                       \
-    X("zen-browser", zen_browser, "x11+wayland", 1)         \
-    X("zig", zig, "x11+wayland", 0)                         \
-    X("zip", zip, "x11+wayland", 0)                         \
-    X("zsh", zsh, "x11+wayland", 1)
-
+/* ROW is what a module of this system becomes; one of the other, nothing. */
 #ifdef _WIN32
-#define OSR_MODULES(X) OSR_MODULES_WIN(X)
+#define ROW_OSR_POSIX(name, fn, systems, theme)
+#define ROW_OSR_WINDOWS(name, fn, systems, theme) ROW(name, fn, systems, theme)
 #else
-#define OSR_MODULES(X) OSR_MODULES_POSIX(X)
+#define ROW_OSR_POSIX(name, fn, systems, theme) ROW(name, fn, systems, theme)
+#define ROW_OSR_WINDOWS(name, fn, systems, theme)
 #endif
+#define ROW_OSR_BOTH(name, fn, systems, theme) ROW(name, fn, systems, theme)
 
-#define X(name, fn, session, themable) int osrm_##fn(void);
-OSR_MODULES(X)
-#undef X
+#undef OSR_MODULE
+#define OSR_MODULE(name, fn, systems, theme) \
+    ROW_##systems(name, fn, systems, theme)
+
+#define ROW(name, fn, systems, theme) int osrm_##fn(void);
+#include "../build/modules.gen.h"
+#undef ROW
 
 static const ModuleRow modules[] = {
-#define X(name, fn, session, themable) \
-    { name, session, themable, MODULE_RUN(osrm_##fn) },
-    OSR_MODULES(X)
-#undef X
+#define ROW(name, fn, systems, theme) \
+    { name, systems, theme, MODULE_RUN(osrm_##fn) },
+#include "../build/modules.gen.h"
+#undef ROW
 };
 #define MODULE_COUNT (sizeof(modules) / sizeof(modules[0]))
 
@@ -279,9 +90,60 @@ static const ModuleRow *find(const char *name) {
 
 int osr_module_has(const char *name) { return find(name) != NULL; }
 
+int osr_module_systems(const char *name) {
+    const ModuleRow *m = find(name);
+    return m != NULL ? m->systems : 0;
+}
+
+/* started -- the modules this process has begun. Each runs once however many
+ * need it, and a loop ends at the one that closes it. */
+static Str started;
+
+/* run_optional -- a module the caller can go on without, in a process of its
+ * own where there is fork: a failed step ends the process it runs in. Returns
+ * 1 when it succeeded, or ran before. */
+static int run_optional(const char *name) {
+#ifndef _WIN32
+    pid_t pid;
+
+    if (has_line(&started, name)) return 1;
+    pid = osr_fork();
+    if (pid == 0) {
+        int ok = osr_module_run(name, 0) > 0;
+        fflush(stdout);
+        _exit(ok ? 0 : 1);
+    }
+    (void)add_line(&started, name);
+    return pid > 0 && osr_wait(pid) == 0;
+#else
+    return osr_module_run(name, 0) > 0;
+#endif
+}
+
+/* run_needed -- run the modules name needs at this level, each of which first
+ * runs its own; 0 when one failed. */
+static int run_needed(const char *name, NeedLevel level, int theme_only) {
+    Str list, one;
+    const char *p;
+    int ok = 1;
+
+    str_initv(&list, &one, (Str *)NULL);
+    osr_needs_modules(&list, name, level);
+    for (p = str_text(&list); next_word(&p, &one);)
+        if (level == NEED_WARN && !theme_only
+                ? !run_optional(str_text(&one))
+                : osr_module_run(str_text(&one), theme_only) <= 0) {
+            osr_warnf("%s needs the module %s, which failed", name,
+                      str_text(&one));
+            ok = 0;
+        }
+    str_freev(&list, &one, (Str *)NULL);
+    return ok;
+}
+
 int osr_module_run(const char *name, int theme_only) {
     const ModuleRow *m;
-    int ok;
+    int ok, needed;
 
     if (theme_only) osr_set_theme_only(1);
     m = find(name);
@@ -295,11 +157,20 @@ int osr_module_run(const char *name, int theme_only) {
      * to cargo and `cliphist` to go. */
     if (theme_only && !m->themable) return 1;
 
+    if (!theme_only) {
+        NeedLevel unmet = osr_needs_check(name);
+        if (unmet != NEED_OK) return unmet == NEED_SKIP ? 1 : -1;
+    }
+    if (!add_line(&started, name)) return 1;
+    if (!run_needed(name, NEED_FAIL, theme_only)) return 0;
+    needed = run_needed(name, NEED_WARN, theme_only);
+
 #ifdef OSR_RUNTIME_MODULES
     ok = osr_module_runtime_run(name);
 #else
     ok = m->run();
 #endif
+    ok = ok && needed;
     /* Recorded so a theme apply repaints what is installed, not only what
      * the rice manifest shipped. The record exists only for that repaint, so
      * not on a theme pass (which would turn the rice's own list into state on
@@ -325,7 +196,10 @@ static int usage(void) {
     fputs("usage: osr module <subcommand> [name]\n\n", stderr);
     fputs("  list              every module this tier implements\n", stderr);
     fputs("  has <name>        exit 0 when it does implement <name>\n", stderr);
-    fputs("  session <name>    its `# session:` marker\n", stderr);
+    fputs("  needs [name]      what it needs of the machine, and is it met\n",
+          stderr);
+    fputs("  check <name>      what its packages are called on every distro\n",
+          stderr);
     fputs("  themable <name>   exit 0 when it consumes the resolved theme\n",
           stderr);
     fputs("  run <name>        install it\n", stderr);
@@ -336,7 +210,23 @@ static int usage(void) {
     return 2;
 }
 
+/* print_needs -- `osr module needs`, of one module or (NULL) of all. */
+static int print_needs(const char *name) {
+    Str out;
+
+    if (name != NULL && find(name) == NULL)
+        osr_die("module not found: %s", name);
+    str_init(&out);
+    osr_needs_list(&out, name);
+    if (out.len == 0)
+        str_addzz(&out, name, "  no requirements\n", (const char *)NULL);
+    out_flush(&out);
+    str_free(&out);
+    return 0;
+}
+
 int osr_module_main(int argc, char **argv) {
+    /* Over 40 lines: one branch per subcommand. */
     if (argc < 2) return usage();
 
     if (strcmp(argv[1], "list") == 0 && argc == 2) {
@@ -359,19 +249,24 @@ int osr_module_main(int argc, char **argv) {
     if (strcmp(argv[1], "has") == 0 && argc == 3) {
         return find(argv[2]) != NULL ? 0 : 1;
     }
-    if (strcmp(argv[1], "session") == 0 && argc == 3) {
-        const ModuleRow *m = find(argv[2]);
-        if (m == NULL) return 1;
-        printf("%s\n", m->session);
-        return 0;
+    if (strcmp(argv[1], "needs") == 0 && argc <= 3)
+        return print_needs(argc == 3 ? argv[2] : NULL);
+    if (strcmp(argv[1], "check") == 0 && argc == 3) {
+        if (find(argv[2]) == NULL) osr_die("module not found: %s", argv[2]);
+        return osr_module_check(argv[2]);
     }
+#ifdef OSR_RUNTIME_MODULES
+    if (strcmp(argv[1], "load") == 0 && argc == 3)
+        return find(argv[2]) != NULL && osr_module_runtime_load(argv[2]) ? 0
+                                                                         : 1;
+#endif
     if (strcmp(argv[1], "themable") == 0 && argc == 3) {
         return osr_module_themable(argv[2]) ? 0 : 1;
     }
     if (strcmp(argv[1], "run") == 0 && (argc == 3 || argc == 4)) {
         int theme_only = argc == 4;
         if (theme_only && strcmp(argv[2], "--theme-only") != 0) return usage();
-        return osr_module_run(argv[theme_only ? 3 : 2], theme_only) ? 0 : 1;
+        return osr_module_run(argv[theme_only ? 3 : 2], theme_only) > 0 ? 0 : 1;
     }
     return usage();
 }

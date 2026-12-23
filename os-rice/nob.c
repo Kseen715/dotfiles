@@ -292,13 +292,13 @@ static void cmd_append_args(Nob_Cmd *cmd, ...) {
  *                all of the second kind.
  * posix_srcs     the subsystems that exist only on POSIX: a GNOME session,
  *                MSRs and sysfs hwmon, the fork-based fetch layer, the suite
- *                runner, and the ~120 modules that install X11/Wayland
- *                programs.
- * win_srcs       the subsystems that exist only on Windows: process
- *                elevation, and the modules whose program or whose OS pass is
- *                Windows-only.
+ *                runner.
+ * win_srcs       the subsystems that exist only on Windows.
  * tls_srcs       the vendored TLS stack, prepended to either of those when the
  *                target carries its own TLS (target_needs_own_tls).
+ *
+ * The modules are in none of them: every modules/<name>.c is one, and says
+ * itself which systems it is for (see load_modules).
  *
  * There used to be two lists linking two different programs -- install.exe
  * from lib_srcs, build/osr from posix_srcs -- with their own module tables and
@@ -322,6 +322,8 @@ static const char *core_srcs[] = {
     "lib/config.c",
     "lib/apply.c",
     "lib/preflight.c",
+    "lib/needs.c",
+    "lib/modcheck.c",
     "lib/reload.c",
     "lib/migrate.c",
     "lib/git.c",
@@ -363,27 +365,6 @@ static const char *core_srcs[] = {
      * and ar readers and the write path are plain C and compile everywhere,
      * and only the parts that need a decoder sit under OSR_HAVE_ARCHIVE. */
     "lib/archive.c",
-    /* Modules both systems have. */
-    "modules/cadcraft.c",
-    "modules/dbdelve.c",
-    "modules/deckcraft.c",
-    "modules/designcraft.c",
-    "modules/effectcraft.c",
-    "modules/fastfetch.c",
-    "modules/figcraft.c",
-    "modules/filmcraft.c",
-    "modules/gridcraft.c",
-    "modules/lightcraft.c",
-    "modules/osrvv.c",
-    "modules/pdfcraft.c",
-    "modules/photocraft.c",
-    "modules/rust.c",
-    "modules/soundcraft.c",
-    "modules/sqldeveloper.c",
-    "modules/starship.c",
-    "modules/vectorcraft.c",
-    "modules/wezterm.c",
-    "modules/wordcraft.c",
 };
 #define CORE_SRCS_COUNT (sizeof(core_srcs) / sizeof(core_srcs[0]))
 
@@ -415,143 +396,6 @@ static const char *posix_srcs[] = {
     "lib/uv/backend.c",
     "lib/uv/generic_opp.c",
     "lib/uv/journal.c",
-    "modules/alacritty.c",
-    "modules/amacc.c",
-    "modules/amnezia-vpn.c",
-    "modules/arandr.c",
-    "modules/archives.c",
-    "modules/arocc.c",
-    "modules/audio.c",
-    "modules/autoscroll.c",
-    "modules/avahi.c",
-    "modules/benchmark.c",
-    "modules/blueman.c",
-    "modules/brightnessctl.c",
-    "modules/btop.c",
-    "modules/celluloid.c",
-    "modules/clang.c",
-    "modules/clang-23.c",
-    "modules/clang-format.c",
-    "modules/clang-format-23.c",
-    "modules/cliphist.c",
-    "modules/codecs.c",
-    "modules/copyq.c",
-    "modules/cproc.c",
-    "modules/cpu-microcodes.c",
-    "modules/cuik.c",
-    "modules/curseforge.c",
-    "modules/datagrip.c",
-    "modules/discord.c",
-    "modules/disks.c",
-    "modules/dkms.c",
-    "modules/dnscrypt.c",
-    "modules/docker.c",
-    "modules/dunst.c",
-    "modules/easyeffects.c",
-    "modules/evolution.c",
-    "modules/fans.c",
-    "modules/fcitx5.c",
-    "modules/feh.c",
-    "modules/firefox.c",
-    "modules/flameshot.c",
-    "modules/flatpak.c",
-    "modules/foot.c",
-    "modules/fuzzel.c",
-    "modules/gh.c",
-    "modules/ghostty.c",
-    "modules/git-base.c",
-    "modules/gnome-focus.c",
-    "modules/gnome-layout.c",
-    "modules/gnome-overview.c",
-    "modules/gnome-panel.c",
-    "modules/go.c",
-    "modules/gpaste.c",
-    "modules/gpu-drivers.c",
-    "modules/gtklock.c",
-    "modules/gvfs.c",
-    "modules/helpers.c",
-    "modules/helvum.c",
-    "modules/htop.c",
-    "modules/hyprcursor.c",
-    "modules/hypridle.c",
-    "modules/hyprland.c",
-    "modules/hyprlock.c",
-    "modules/hyprpaper.c",
-    "modules/hyprpicker.c",
-    "modules/i3.c",
-    "modules/i3lock.c",
-    "modules/input.c",
-    "modules/inxi.c",
-    "modules/kate.c",
-    "modules/kdeconnect.c",
-    "modules/keyring.c",
-    "modules/lacc.c",
-    "modules/lcc.c",
-    "modules/lightdm.c",
-    "modules/logging.c",
-    "modules/loupe.c",
-    "modules/luminance.c",
-    "modules/mako.c",
-    "modules/micro.c",
-    "modules/mirrors.c",
-    "modules/nautilus.c",
-    "modules/ncdu.c",
-    "modules/networkmanager.c",
-    "modules/nwg-displays.c",
-    "modules/obs-studio.c",
-    "modules/onlyoffice.c",
-    "modules/openssh.c",
-    "modules/pacman-multilib.c",
-    "modules/paru.c",
-    "modules/picom.c",
-    "modules/pipewire.c",
-    "modules/plasma.c",
-    "modules/polkit-agent.c",
-    "modules/polybar.c",
-    "modules/power.c",
-    "modules/printer.c",
-    "modules/proteus.c",
-    "modules/pulseaudio.c",
-    "modules/qbittorrent.c",
-    "modules/qpwgraph.c",
-    "modules/redshift.c",
-    "modules/rofi.c",
-    "modules/sddm.c",
-    "modules/serie.c",
-    "modules/shecc.c",
-    "modules/smallerc.c",
-    "modules/steam.c",
-    "modules/swap.c",
-    "modules/swaylock.c",
-    "modules/tcc.c",
-    "modules/telegram.c",
-    "modules/theming.c",
-    "modules/thumbnails.c",
-    "modules/thunar.c",
-    "modules/thunderbird.c",
-    "modules/ufw.c",
-    "modules/viewers.c",
-    "modules/vlc.c",
-    "modules/vmware-init.c",
-    "modules/vscode-insiders.c",
-    "modules/vscode.c",
-    "modules/waybar.c",
-    "modules/waydroid.c",
-    "modules/wayland.c",
-    "modules/waylock.c",
-    "modules/weston-rdp.c",
-    "modules/wleave.c",
-    "modules/wlogout.c",
-    "modules/wofi.c",
-    "modules/xcc.c",
-    "modules/xdg.c",
-    "modules/xorg.c",
-    "modules/yandex-browser.c",
-    "modules/yazi.c",
-    "modules/zen-browser.c",
-    "modules/zig.c",
-    "modules/zip.c",
-    "modules/zsh.c",
 };
 #define POSIX_SRCS_COUNT (sizeof(posix_srcs) / sizeof(posix_srcs[0]))
 
@@ -571,31 +415,26 @@ static const char *tls_srcs[] = {
 #define TLS_SRCS_COUNT (sizeof(tls_srcs) / sizeof(tls_srcs[0]))
 
 static const char *win_srcs[] = {
-    "lib/build_win.c",      "modules/noctty.c",      "modules/oh-my-posh.c",
-    "modules/pwsh.c",       "modules/win-debloat.c", "modules/win-tweaks.c",
-    "modules/win-update.c",
+    "lib/build_win.c",
 };
 #define WIN_SRCS_COUNT (sizeof(win_srcs) / sizeof(win_srcs[0]))
 
+/* MODULES_GEN -- the modules' OSR_MODULE and OSR_NEED rows, copied out of
+ * modules/ by load_modules(); lib/modules.c and lib/needs.c include it. */
+#define MODULES_GEN BUILD_DIR "/modules.gen.h"
+#define MAX_MODULES 1024
+
 /* MAX_HOST_SRCS -- the bound for a stack array holding what target_srcs()
  * hands back. The pick is a runtime one (see target_windows), so the array
- * has to fit either list, plus the TLS units either may carry. */
+ * has to fit either list, plus the TLS units and the modules either may
+ * carry. */
 #define MAX_HOST_SRCS                                                        \
     ((POSIX_SRCS_COUNT > WIN_SRCS_COUNT ? POSIX_SRCS_COUNT : WIN_SRCS_COUNT) \
-     + TLS_SRCS_COUNT)
+     + TLS_SRCS_COUNT + MAX_MODULES)
 
-/* The runtime host (D-4a) compiles every unit EXCEPT the modules, plus
- * lib/module_runtime.c, and loads a module's object on demand instead. So the
- * two counts below are "how many entries of each list come before its modules"
- * -- the modules are last in both, which is what makes that a count rather
- * than a filter.
- *
- * Keep them at the boundary when adding a unit: a non-module added after the
- * modules would be silently left out of the runtime host, and the failure is a
- * link error naming whatever osr.c dispatches to it. */
-#define CORE_NO_MODULES_COUNT  (CORE_SRCS_COUNT - 20)
-#define POSIX_NO_MODULES_COUNT (POSIX_SRCS_COUNT - 119)
-#define POSIX_RUNTIME_SRC      "lib/module_runtime.c"
+/* The runtime host (D-4a) compiles every unit except the modules, plus this
+ * one, which loads a module's object on demand instead. */
+#define POSIX_RUNTIME_SRC "lib/module_runtime.c"
 
 /* test_names -- tests that LINK against the built objects, and so run on
  * whichever host builds. Everything here is a pure unit reached through a
@@ -962,24 +801,314 @@ static bool target_runnable(void) {
 /* exe -- the TARGET's executable suffix (HOST_EXE is the host's). */
 static const char *exe(void) { return target_windows() ? ".exe" : ""; }
 
-/* target_srcs -- the module list for the system being built for, and its
- * length through the out parameter. The TLS units come first when this target
- * carries its own TLS -- before the modules, which is what keeps the runtime
- * host's *_NO_MODULES_COUNT boundaries meaningful. */
-static const char **target_srcs(size_t *count) {
-    static const char *with_tls[MAX_HOST_SRCS];
-    const char **base = target_windows() ? win_srcs : posix_srcs;
-    size_t n = target_windows() ? WIN_SRCS_COUNT : POSIX_SRCS_COUNT;
+/* --- the modules -------------------------------------------------------
+ *
+ * A module is one file, and everything the build and the registry need to
+ * know of it is in that file, as rows of macros (lib/module.h):
+ *
+ *   OSR_MODULE("mako", mako, OSR_POSIX, THEMABLE)
+ *   OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+ *
+ * The rows are copied, not understood: the compiler reads them out of
+ * MODULES_GEN, and a #line before each sends its errors to the module. What
+ * is looked at here is only which system a module is for. */
+static const char *all_modules[MAX_MODULES];
+static size_t all_module_count = 0;
+static const char *target_modules[MAX_MODULES];
+static size_t target_module_count = 0;
+
+/* actions -- compiler/linker commands actually issued this run; 0 means
+ * everything was already up to date and main() says so. */
+static size_t actions = 0;
+
+/* find_module -- one file under modules/, kept when it is a module: the
+ * folders there hold data and programs built on the riced machine. */
+static bool find_module(Nob_Walk_Entry entry) {
+    const char *base = nob_path_name(entry.path);
+    size_t len = strlen(base);
+
+    if (entry.type == NOB_FILE_DIRECTORY) {
+        if (entry.level > 0) *entry.action = NOB_WALK_SKIP;
+        return true;
+    }
+    if (len < 3 || strcmp(base + len - 2, ".c") != 0) return true;
+    if (all_module_count == MAX_MODULES) {
+        nob_log(NOB_ERROR, "more than %d modules: raise MAX_MODULES",
+                MAX_MODULES);
+        return false;
+    }
+    all_modules[all_module_count++] =
+        nob_temp_strdup(nob_temp_sprintf("modules/%s", base));
+    return true;
+}
+
+/* by_module_name -- qsort order: by name, so that clang comes before
+ * clang-23, which '.' and '-' in the file names would swap. */
+static int by_module_name(const void *a, const void *b) {
+    const char *x = *(const char *const *)a;
+    const char *y = *(const char *const *)b;
+    size_t n = strlen(x) - 2, m = strlen(y) - 2;
+    int c = strncmp(x, y, n < m ? n : m);
+    return c != 0 ? c : (n > m) - (n < m);
+}
+
+/* find_modules -- fill all_modules, once per run. */
+static bool find_modules(void) {
+    if (all_module_count > 0) return true;
+    if (!nob_walk_dir("modules", find_module)) return false;
+    qsort(all_modules, all_module_count, sizeof(all_modules[0]),
+          by_module_name);
+    return true;
+}
+
+/* row_end -- just past the ')' that closes the row at p, which may be
+ * wrapped over several lines; NULL when nothing does. */
+static const char *row_end(const char *p) {
+    int depth = 0;
+    bool quoted = false;
+
+    for (; *p; p++) {
+        if (*p == '"') quoted = !quoted;
+        if (quoted) continue;
+        if (*p == '(') depth++;
+        if (*p == ')' && --depth == 0) return p + 1;
+    }
+    return NULL;
+}
+
+/* has_word -- does the text from p to end contain word? */
+static bool has_word(const char *p, const char *end, const char *word) {
+    size_t n = strlen(word);
+    for (; p + n <= end; p++)
+        if (strncmp(p, word, n) == 0) return true;
+    return false;
+}
+
+/* row_string -- the n-th string literal of the row at p, counted from 0; ""
+ * when it has fewer. */
+static const char *row_string(const char *p, const char *end, int n) {
+    for (; p < end; p++) {
+        const char *close;
+        if (*p != '"') continue;
+        close = strchr(p + 1, '"');
+        if (close == NULL) break;
+        if (n-- == 0)
+            return nob_temp_sprintf("%.*s", (int)(close - p - 1), p + 1);
+        p = close;
+    }
+    return "";
+}
+
+/* --- modules that need modules ------------------------------------------
+ *
+ * module_links holds every OSR_NEED("module", "==", "<to>", ...) with the
+ * module it is a need of, and one { name, NULL } for each module. Checked
+ * here, whatever the system and the distro, so that a loop or a misspelled
+ * name is a build error at the row's author rather than a surprise on the one
+ * machine where it matters. */
+typedef struct {
+    const char *from;
+    const char *to;
+    const char *where; /* "<file>:<line>" */
+} Link;
+static Link module_links[4 * MAX_MODULES];
+static size_t module_link_count = 0;
+
+/* add_link -- remember what the row at p says of modules; from is the module
+ * its file has named last. */
+static bool add_link(const char *p, const char *end, const char **from,
+                     const char *where) {
+    Link *l = &module_links[module_link_count];
+    bool module = strncmp(p, "OSR_MODULE(", 11) == 0;
+
+    if (module) *from = row_string(p, end, 0);
+    if (!module && strcmp(row_string(p, end, 0), "module") != 0) return true;
+    if (strncmp(p, "OSR_RELEASE(", 12) == 0) return true;
+    if (module_link_count == sizeof(module_links) / sizeof(module_links[0])) {
+        nob_log(NOB_ERROR, "too many modules: raise MAX_MODULES");
+        return false;
+    }
+    l->from = *from;
+    l->to = module ? NULL : row_string(p, end, 2);
+    l->where = where;
+    module_link_count++;
+    return true;
+}
+
+/* is_module -- is there a module called name? */
+static bool is_module(const char *name) {
+    size_t i;
+    for (i = 0; i < module_link_count; i++)
+        if (module_links[i].to == NULL
+            && strcmp(module_links[i].from, name) == 0)
+            return true;
+    return false;
+}
+
+/* finds_loop -- follow what name needs; true, and said, when that leads back to
+ * a module of path ("a -> b"), which ends in name. */
+static bool finds_loop(const char *name, const char *path) {
     size_t i;
 
-    if (!target_needs_own_tls()) {
-        *count = n;
-        return base;
+    for (i = 0; i < module_link_count; i++) {
+        const Link *l = &module_links[i];
+        const char *next;
+
+        if (l->to == NULL || strcmp(l->from, name) != 0) continue;
+        next = nob_temp_sprintf("%s-> %s ", path, l->to);
+        if (strstr(path, nob_temp_sprintf(" %s ", l->to)) != NULL) {
+            nob_log(NOB_ERROR, "%s: modules need each other in a loop:%s",
+                    l->where, next);
+            return true;
+        }
+        if (finds_loop(l->to, next)) return true;
     }
-    for (i = 0; i < TLS_SRCS_COUNT; i++) with_tls[i] = tls_srcs[i];
-    for (i = 0; i < n; i++) with_tls[TLS_SRCS_COUNT + i] = base[i];
-    *count = n + TLS_SRCS_COUNT;
-    return with_tls;
+    return false;
+}
+
+/* links_ok -- does every needed module exist, and is there no loop? */
+static bool links_ok(void) {
+    size_t i;
+
+    for (i = 0; i < module_link_count; i++) {
+        const Link *l = &module_links[i];
+        if (l->to != NULL && !is_module(l->to)) {
+            nob_log(NOB_ERROR, "%s: there is no module called '%s'", l->where,
+                    l->to);
+            return false;
+        }
+    }
+    for (i = 0; i < module_link_count; i++)
+        if (module_links[i].to == NULL
+            && finds_loop(module_links[i].from,
+                          nob_temp_sprintf(" %s ", module_links[i].from)))
+            return false;
+    return true;
+}
+
+/* row_error -- why the row at p cannot be used, or NULL. A file's first row
+ * must name the module after the file: one copied from another module and not
+ * renamed would otherwise register that one twice and itself never. */
+static const char *row_error(const char *path, const char *p, bool first) {
+    const char *base = nob_path_name(path);
+    const char *want =
+        nob_temp_sprintf("OSR_MODULE(\"%.*s\",", (int)strlen(base) - 2, base);
+
+    if (row_end(p) == NULL) return "this row is never closed";
+    if (first && strncmp(p, want, strlen(want)) != 0)
+        return nob_temp_sprintf("the first row must be %s ...)", want);
+    return NULL;
+}
+
+/* is_row -- does a module's row start at p? */
+static bool is_row(const char *p) {
+    return strncmp(p, "OSR_MODULE(", 11) == 0 || strncmp(p, "OSR_NEED(", 9) == 0
+           || strncmp(p, "OSR_RELEASE(", 12) == 0;
+}
+
+/* copy_rows -- append the rows of the module at path, whose source is text,
+ * to out. *mine is set when one of them is for the target system. */
+static bool copy_rows(const char *path, const char *text,
+                      Nob_String_Builder *out, bool *mine) {
+    const char *target = target_windows() ? "OSR_WINDOWS" : "OSR_POSIX";
+    const char *p = text;
+    const char *name = "";
+    unsigned long line = 1;
+    bool first = true;
+
+    *mine = false;
+    while (*p) {
+        if (is_row(p)) {
+            const char *end = row_end(p);
+            const char *wrong = row_error(path, p, first);
+            if (wrong != NULL) {
+                nob_log(NOB_ERROR, "%s:%lu: %s", path, line, wrong);
+                return false;
+            }
+            first = false;
+            if (!add_link(p, end, &name,
+                          nob_temp_sprintf("%s:%lu", path, line)))
+                return false;
+            if (has_word(p, end, target) || has_word(p, end, "OSR_BOTH"))
+                *mine = true;
+
+            nob_sb_append_cstr(
+                out, nob_temp_sprintf("#line %lu \"%s\"\n", line, path));
+            for (; p < end; p++) {
+                if (*p == '\n') line++;
+                nob_da_append(out, *p);
+            }
+            nob_da_append(out, '\n');
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+        line++;
+    }
+    if (first)
+        nob_log(NOB_ERROR, "%s: no OSR_MODULE row (see lib/module.h)", path);
+    return !first;
+}
+
+/* write_if_changed -- write path unless it holds exactly this already, so
+ * that what includes it is not compiled again for nothing. */
+static bool write_if_changed(const char *path, Nob_String_Builder *out) {
+    Nob_String_Builder old = { 0 };
+    bool same = nob_file_exists(path) == 1 && nob_read_entire_file(path, &old)
+                && old.count == out->count
+                && memcmp(old.items, out->items, out->count) == 0;
+
+    nob_sb_free(old);
+    if (same) return true;
+    nob_log(NOB_INFO, "GEN      %s", path);
+    actions++;
+    return nob_write_entire_file(path, out->items, out->count);
+}
+
+/* load_modules -- read every module's rows: MODULES_GEN is written from them,
+ * and target_modules filled with the ones to compile. */
+static bool load_modules(void) {
+    Nob_String_Builder out = { 0 };
+    Nob_String_Builder text = { 0 };
+    size_t i;
+    bool ok = find_modules();
+
+    target_module_count = 0;
+    module_link_count = 0;
+    nob_sb_append_cstr(
+        &out, "/* Generated by nob.c from modules/ -- do not edit. */\n");
+    for (i = 0; ok && i < all_module_count; i++) {
+        bool mine;
+        text.count = 0;
+        ok = nob_read_entire_file(all_modules[i], &text);
+        if (!ok) break;
+        nob_sb_append_null(&text);
+        ok = copy_rows(all_modules[i], text.items, &out, &mine);
+        if (ok && mine) target_modules[target_module_count++] = all_modules[i];
+    }
+    ok = ok && links_ok() && mkdir_if_needed(BUILD_DIR)
+         && write_if_changed(MODULES_GEN, &out);
+    nob_sb_free(out);
+    nob_sb_free(text);
+    return ok;
+}
+
+/* target_srcs -- what the system being built for adds to core_srcs: its own
+ * list, the TLS units when this target carries its own TLS, and its modules,
+ * which load_modules() must have read. The length goes to the out parameter.
+ */
+static const char **target_srcs(size_t *count) {
+    static const char *srcs[MAX_HOST_SRCS];
+    const char **base = target_windows() ? win_srcs : posix_srcs;
+    size_t base_count = target_windows() ? WIN_SRCS_COUNT : POSIX_SRCS_COUNT;
+    size_t n = 0;
+    size_t i;
+
+    if (target_needs_own_tls())
+        for (i = 0; i < TLS_SRCS_COUNT; i++) srcs[n++] = tls_srcs[i];
+    for (i = 0; i < base_count; i++) srcs[n++] = base[i];
+    for (i = 0; i < target_module_count; i++) srcs[n++] = target_modules[i];
+    *count = n;
+    return srcs;
 }
 
 /* cc_basename_is -- is $CC's program name (path stripped) exactly `name`?
@@ -1306,10 +1435,6 @@ static Nob_File_Paths deps = { 0 };
 static bool deps_collected = false;
 static bool deps_usable = false;
 
-/* actions -- compiler/linker commands actually issued this run; 0 means
- * everything was already up to date and main() says so. */
-static size_t actions = 0;
-
 static bool collect_dep(Nob_Walk_Entry entry) {
     size_t len;
     if (entry.type == NOB_FILE_DIRECTORY) {
@@ -1361,6 +1486,7 @@ static void collect_deps(void) {
     deps_collected = true;
     deps_usable = nob_walk_dir(".", collect_dep);
     nob_da_append(&deps, "nob.c");
+    nob_da_append(&deps, MODULES_GEN);
     for (i = 0; i < UNITY_SRCS_COUNT; i++) nob_da_append(&deps, unity_srcs[i]);
 }
 
@@ -1880,8 +2006,7 @@ static void append_common_libs(Nob_Cmd *cmd) {
  * it dlopens what it compiles. */
 static bool link_runtime(const char *bin) {
     Nob_Cmd cmd = { 0 };
-    const char *inputs[CORE_NO_MODULES_COUNT + POSIX_NO_MODULES_COUNT
-                       + TLS_SRCS_COUNT + 2];
+    const char *inputs[CORE_SRCS_COUNT + POSIX_SRCS_COUNT + TLS_SRCS_COUNT + 2];
     size_t count = 0;
     size_t i;
     /* The host links what lib/tls.c calls into, the same as the single binary
@@ -1891,9 +2016,8 @@ static bool link_runtime(const char *bin) {
 
     if (own_tls && !gen_cacert()) return false;
     inputs[count++] = "osr.c";
-    for (i = 0; i < CORE_NO_MODULES_COUNT; i++) inputs[count++] = core_srcs[i];
-    for (i = 0; i < POSIX_NO_MODULES_COUNT; i++)
-        inputs[count++] = posix_srcs[i];
+    for (i = 0; i < CORE_SRCS_COUNT; i++) inputs[count++] = core_srcs[i];
+    for (i = 0; i < POSIX_SRCS_COUNT; i++) inputs[count++] = posix_srcs[i];
     if (own_tls)
         for (i = 0; i < TLS_SRCS_COUNT; i++) inputs[count++] = tls_srcs[i];
     inputs[count++] = POSIX_RUNTIME_SRC;
@@ -1910,10 +2034,8 @@ static bool link_runtime(const char *bin) {
      * options (-Wl takes the flags with no comma: -Wl,arg is a lone token). */
     cmd_append_args(&cmd, "-DOSR_RUNTIME_MODULES=1",
                     is_lcc() ? "-Wl-E" : "-rdynamic", "-o", bin, "osr.c", NULL);
-    for (i = 0; i < CORE_NO_MODULES_COUNT; i++)
-        nob_cmd_append(&cmd, core_srcs[i]);
-    for (i = 0; i < POSIX_NO_MODULES_COUNT; i++)
-        nob_cmd_append(&cmd, posix_srcs[i]);
+    for (i = 0; i < CORE_SRCS_COUNT; i++) nob_cmd_append(&cmd, core_srcs[i]);
+    for (i = 0; i < POSIX_SRCS_COUNT; i++) nob_cmd_append(&cmd, posix_srcs[i]);
     if (own_tls)
         for (i = 0; i < TLS_SRCS_COUNT; i++) nob_cmd_append(&cmd, tls_srcs[i]);
     cmd_append_args(&cmd, POSIX_RUNTIME_SRC, "-ldl", NULL);
@@ -2378,6 +2500,10 @@ static bool run_runtime_module_tests(void) {
     return run_script_test("runtime_modules", "test/runtime_modules.sh");
 }
 
+static bool run_nob_module_tests(void) {
+    return run_script_test("nob_modules", "test/nob_modules.sh");
+}
+
 /* The released binary run from a directory with no checkout in it: it detects
  * the box and fetches its own tree (osr.c's provision_tree). A sandbox cannot
  * stand in for that -- the whole scenario IS the absence of a tree, and the
@@ -2426,7 +2552,7 @@ static bool run_all_tests(void) {
     }
     NOB_UNUSED(i);
     tests_total = (int)(TEST_COUNT + UNITY_TEST_COUNT)
-                  + (target_windows() ? 0 : (int)POSIX_TEST_COUNT + 2);
+                  + (target_windows() ? 0 : (int)POSIX_TEST_COUNT + 3);
     started = now_secs();
     if (!verbose_mode) {
         export_readout_env();
@@ -2439,10 +2565,10 @@ static bool run_all_tests(void) {
     measure_name_col(test_names, TEST_COUNT);
     measure_name_col(unity_test_names, UNITY_TEST_COUNT);
     if (!target_windows()) {
-        static const char *const scripts[] = { "runtime_modules",
+        static const char *const scripts[] = { "nob_modules", "runtime_modules",
                                                "standalone_tree" };
         measure_name_col(posix_test_names, POSIX_TEST_COUNT);
-        measure_name_col(scripts, 2);
+        measure_name_col(scripts, 3);
     }
 
     /* One chdir for the whole pool rather than one per test: the children
@@ -2455,10 +2581,11 @@ static bool run_all_tests(void) {
         ok = false;
     if (!nob_set_current_dir("../..")) return false;
 
-    /* The two integration tests stay serial and stay last: they are scripts
+    /* The integration tests stay serial and stay last: they are scripts
      * that drive a real git clone and a real compiler, so they are neither
-     * short nor quiet, and there are two of them. */
+     * short nor quiet. */
     if (!target_windows()) {
+        if (!run_nob_module_tests()) ok = false;
         if (!run_runtime_module_tests()) ok = false;
         if (!run_standalone_tree_tests()) ok = false;
     }
@@ -2489,6 +2616,9 @@ static bool clean(void) {
     for (i = 0; i < CORE_SRCS_COUNT; i++) delete_built(core_srcs[i]);
     for (i = 0; i < POSIX_SRCS_COUNT; i++) delete_built(posix_srcs[i]);
     for (i = 0; i < WIN_SRCS_COUNT; i++) delete_built(win_srcs[i]);
+    if (!find_modules()) return false;
+    for (i = 0; i < all_module_count; i++) delete_built(all_modules[i]);
+    delete_if_exists(MODULES_GEN);
     for (i = 0; i < TLS_SRCS_COUNT; i++) delete_built(tls_srcs[i]);
     delete_if_exists(CACERT_SRC);
     for (i = 0; i < TEST_COUNT; i++) {
@@ -2582,7 +2712,7 @@ static bool build_all(void) {
     size_t i, n;
     const char **host;
 
-    if (!cc_toolchain_check()) return false;
+    if (!cc_toolchain_check() || !load_modules()) return false;
 
     host = target_srcs(&n);
     srcs[count++] = "osr.c";
@@ -2610,8 +2740,7 @@ static bool build_runtime(void) {
                 "runtime C modules are supported only by the POSIX build");
         return false;
     }
-    if (!cc_toolchain_check()) return false;
-    if (!mkdir_if_needed(BUILD_DIR)) return false;
+    if (!cc_toolchain_check() || !load_modules()) return false;
     return link_runtime(bin_path("osr-runtime"));
 }
 

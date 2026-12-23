@@ -272,20 +272,14 @@ static int cmd_meta(const char *name, const char *key) {
     return 0;
 }
 
-/* split_words -- value's space-separated words appended to out, one per
- * line. */
-static void split_words(Str *out, const char *value) {
-    const char *p = value;
-    while (*p != '\0') {
-        const char *start;
-        while (*p == ' ') p++;
-        start = p;
-        while (*p != '\0' && *p != ' ') p++;
-        if (p > start) {
-            str_add(out, start, (size_t)(p - start));
-            str_addc(out, '\n');
-        }
-    }
+/* add_words -- value's words appended to out, one per line. */
+static void add_words(Str *out, const char *value) {
+    Str word;
+
+    str_init(&word);
+    while (next_word(&value, &word))
+        str_addzz(out, str_text(&word), "\n", (const char *)NULL);
+    str_free(&word);
 }
 
 void osr_theme_configs(Str *out, const char *name) {
@@ -299,7 +293,7 @@ void osr_theme_configs(Str *out, const char *name) {
         for (i = 0; i < d.count; i++) {
             const char *v;
             if (match_prefix(str_text(&d.items[i]), "config", &v))
-                split_words(out, v);
+                add_words(out, v);
         }
         directives_free(&d);
     }
@@ -604,7 +598,7 @@ static int cmd_rice_themes(const char *rice) {
         (void)first_value(&value, str_text(&manifest), "theme");
     }
     str_init(&out);
-    split_words(&out, str_text(&value));
+    add_words(&out, str_text(&value));
     out_flush(&out);
     str_freev(&out, &value, &manifest, (Str *)NULL);
     return 0;

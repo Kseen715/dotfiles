@@ -12,8 +12,11 @@
  * Idempotent (§2), user-local (~/.local/share/cproc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("cproc", cproc, OSR_POSIX, NOT_THEMABLE)
 
 int osrm_cproc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };

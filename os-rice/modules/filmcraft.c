@@ -1,14 +1,16 @@
 /* modules/filmcraft.c -- FilmCraft, video editing.
- * The vendor's native package (provide_filmcraft, lib/build_apps.c); a rerun
+ * The vendor's native package (lib/build_apps.c); a rerun
  * installs a newer release.
  *
  * C89, both systems.
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_filmcraft(void) {
-    static const char *const pkgs[] = { "filmcraft", NULL };
-    return osr_pkg_install_step("Installing FilmCraft", pkgs);
-}
+OSR_MODULE("filmcraft", filmcraft, OSR_BOTH, NOT_THEMABLE)
+/* glibc: the newest symbol version the release asks for (objdump -T). */
+OSR_NEED("arch", "==", "x86_64|aarch64", NEED_FAIL)
+OSR_NEED("glibc", ">=", "2.35", NEED_FAIL)
+OSR_RELEASE(filmcraft, "FilmCraft", "storytold/filmcraft", "craft-deps",
+            "filmcraft-{version}-linux-{arch}{pkg}",
+            "filmcraft-{version}-windows-{arch}.msi", RELEASE_PACKAGE)
+OSR_PACKAGES(filmcraft, "Installing FilmCraft", "filmcraft")

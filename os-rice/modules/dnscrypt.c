@@ -21,6 +21,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("dnscrypt", dnscrypt, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_dnscrypt(void) {
     static const char *const pkgs[] = { "dnscrypt-proxy", "openresolv", NULL };
     int ok;

@@ -15,7 +15,7 @@
  * acting, read out of the sources so the list cannot drift from the code. */
 void osr_apply_verbs(Str *out);
 
-/* osr_theme_modules -- append the themable modules (lib/modules.c), one per
+/* osr_theme_modules -- append the THEMABLE modules (lib/module.h), one per
  * line: the rice's manifest in its order, then those installed since; with
  * rice "" or unknown, every themable module in byte order. Narrowing keeps an
  * apply from writing configs for programs this box does not have. */

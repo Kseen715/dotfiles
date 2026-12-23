@@ -259,6 +259,15 @@ static const Builder *lookup(const char *fn) {
 
 int osr_build_has(const char *fn) { return lookup(fn) != NULL; }
 
+int osr_build_app(const char *name) {
+    static const char prefix[] = "provide_";
+    const Builder *b;
+
+    for (b = bld_apps; b->name != NULL; b++)
+        if (strcmp(b->name + sizeof(prefix) - 1, name) == 0) return 1;
+    return 0;
+}
+
 int osr_build_upgrades(const char *fn) {
     const Builder *b = lookup(fn);
     return b != NULL && b->upgrades;

@@ -16,29 +16,30 @@
  * C89.
  */
 #include "../lib/module.h"
-#include "../lib/elevate.h"
 #include "../lib/build.h"
 
 #include <stddef.h>
 
+OSR_MODULE("win-debloat", win_debloat, OSR_WINDOWS, NOT_THEMABLE)
+/* 10240 is the first Windows 10. */
+OSR_NEED("windows", ">=", "10240", NEED_FAIL)
+OSR_NEED("admin", "==", "yes", NEED_FAIL)
+
+OSR_MODULE("win-winutil", win_winutil, OSR_WINDOWS, NOT_THEMABLE)
+OSR_NEED("windows", ">=", "10240", NEED_FAIL)
+OSR_NEED("admin", "==", "yes", NEED_FAIL)
+
 #ifdef _WIN32
 
-/* run_vendor_tool -- elevate, then run the vendor script at url through
+/* run_vendor_tool -- run the vendor script at url through
  * osr_run_install_script (`irm <url> | iex`, as each vendor's README says).
- * Returns 1 when it completed. Elevation comes first: these tools write HKLM
- * and remove provisioned packages, so unelevated they fail after the
- * download. */
+ * Returns 1 when it completed. */
 static int run_vendor_tool(const char *name, const char *url,
                            const char *what) {
     osr_infof("%s: %s", name, what);
     osr_infof("%s: this runs code fetched from %s -- read it there if you have "
               "not before",
               name, url);
-
-    if (!osr_elevate_now("this tool makes machine-wide changes.")) {
-        osr_warnf("%s: needs Administrator rights -- skipped", name);
-        return 0;
-    }
 
     if (!osr_run_install_script(url, name)) {
         osr_warnf("%s: the vendor script did not complete", name);

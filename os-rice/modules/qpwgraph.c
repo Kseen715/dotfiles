@@ -4,9 +4,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_qpwgraph(void) {
-    static const char *const pkgs[] = { "qpwgraph", NULL };
-    return osr_pkg_install_step("Installing qpwgraph", pkgs);
-}
+OSR_MODULE("qpwgraph", qpwgraph, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(qpwgraph, "Installing qpwgraph", "qpwgraph")

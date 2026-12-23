@@ -268,7 +268,7 @@ static int provide_paru(void) {
 
     bld_pkg(deps);
     str_init(&repo);
-    str_addzz(&repo, osr_tmpdir(), "/osr-paru-build", (const char *)NULL);
+    str_addzz(&repo, osr_mod_home(), BLD_SRC_DIR "paru", (const char *)NULL);
 
     (void)osr_rm_rf_user(repo.p);
     argv[0] = (char *)"git";
@@ -496,29 +496,13 @@ static int provide_ghostty_deb(void) {
     static const char url[] =
         "https://raw.githubusercontent.com/mkasberg/ghostty-ubuntu/HEAD/install.sh";
     static const char *const deps[] = { "bash", NULL };
-    const char *backend;
     char *argv[2];
-    int fds[2];
-    pid_t dl;
-    int rc;
 
     if (!osr_have_cmd("bash")) bld_pkg(deps);
-    backend = osr_fetch_ensure();
-    if (*backend == '\0')
-        osr_die("no downloader found (need curl, wget, or busybox)");
-    if (pipe(fds) != 0) osr_die("ghostty-ubuntu install failed (exit 1)");
-    dl = osr_fetch_child(backend, url, fds[1]);
-    close(fds[1]);
-    if (dl < 0) {
-        close(fds[0]);
-        osr_die("ghostty-ubuntu install failed (exit 1)");
-    }
     argv[0] = (char *)"bash";
     argv[1] = NULL;
-    rc = osr_run_root_in(argv, fds[0]);
-    close(fds[0]);
-    (void)osr_wait(dl);
-    if (rc != 0) osr_die("ghostty-ubuntu install failed (exit %d)", rc);
+    if (!osr_fetch_pipe_root(url, argv))
+        osr_die("ghostty-ubuntu install failed");
     return 1;
 }
 
@@ -607,9 +591,9 @@ static int provide_ghostty(void) {
 
 /* provide_wezterm -- build WezTerm from source, the route upstream documents
  * and the one recipe for every distro: no AppImage or flatpak. A full Rust
- * compile, so a real-desktop concern (§9). Needs `rust` before `wezterm` in
- * the rice (§4); the build deps come from the repo's own ./get-deps, which
- * knows every distro. */
+ * compile, so a real-desktop concern (§9). The rust module runs first where
+ * there is no cargo (§4); the build deps come from the repo's own ./get-deps,
+ * which knows every distro. */
 static int provide_wezterm(void) {
     /* Over 40 lines: clone, get-deps, build and install, each failing alone. */
     static const char *const deps[] = { "build", "git", NULL };
@@ -628,7 +612,7 @@ static int provide_wezterm(void) {
     /* A failed build keeps the checkout, so a retry resumes instead of
      * compiling from scratch; only a successful install removes it. */
     str_init(&src);
-    str_addzz(&src, osr_tmpdir(), "/osr-wezterm-src", (const char *)NULL);
+    str_addzz(&src, osr_mod_home(), BLD_SRC_DIR "wezterm", (const char *)NULL);
     str_init(&cargo_tmpl);
     str_addzz(&cargo_tmpl, str_text(&src), "/Cargo.toml", (const char *)NULL);
     if (file_exists(str_text(&cargo_tmpl))) {

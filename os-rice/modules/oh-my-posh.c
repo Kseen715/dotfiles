@@ -25,9 +25,11 @@
 #include <stddef.h>
 #include <string.h>
 
-#ifdef _WIN32
+OSR_MODULE("oh-my-posh", oh_my_posh, OSR_WINDOWS, THEMABLE)
+/* The engine the prompt actually runs on. */
+OSR_NEED("module", "==", "starship", NEED_WARN)
 
-int osrm_starship(void);
+#ifdef _WIN32
 
 /* posh_themes_dir -- oh-my-posh's own themes directory into out (reset
  * first), asked in the three places it can be, most authoritative first.
@@ -91,9 +93,6 @@ int osrm_oh_my_posh(void) {
 
     ok = osr_pkg_install_step("Installing oh-my-posh", pkgs);
     ok = osr_step_nerd_font() && ok;
-
-    /* The engine the prompt actually runs on. */
-    if (!osrm_starship()) ok = 0;
 
     str_init(&themes_dir);
     posh_themes_dir(&themes_dir);

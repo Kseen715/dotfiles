@@ -5,9 +5,8 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_nwg_displays(void) {
-    static const char *const pkgs[] = { "nwg-displays", NULL };
-    return osr_pkg_install_step("Installing nwg-displays", pkgs);
-}
+OSR_MODULE("nwg-displays", nwg_displays, OSR_POSIX, NOT_THEMABLE)
+/* Its Wayland protocols are ones mutter does not implement. */
+OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+OSR_PACKAGES(nwg_displays, "Installing nwg-displays", "nwg-displays")

@@ -10,6 +10,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("hyprcursor", hyprcursor, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 /* point_toolkits_at -- make GTK (gsettings) and flatpak apps use the Bibata
  * cursor in icons, each only where its tool exists: a bare WM has neither,
  * and neither is worth failing the module over. */

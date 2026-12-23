@@ -24,6 +24,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("noctty", noctty, OSR_WINDOWS, THEMABLE)
+
 #ifdef _WIN32
 
 static const char FEATURES[] =
@@ -73,8 +75,7 @@ int osrm_noctty(void) {
 
 #else /* !_WIN32 */
 
-/* noctty runs on Windows only, and the module has no POSIX row in
- * lib/modules.c, so this is never reached. */
+/* noctty runs on Windows only and its row says so: this is never reached. */
 int osrm_noctty(void) { return 0; }
 
 #endif /* _WIN32 */

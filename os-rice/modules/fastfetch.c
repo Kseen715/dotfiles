@@ -19,6 +19,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("fastfetch", fastfetch, OSR_BOTH, THEMABLE)
+
 int osrm_fastfetch(void) {
     static const char *const pkgs[] = { "fastfetch", NULL };
     Str dst;

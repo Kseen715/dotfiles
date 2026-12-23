@@ -8,6 +8,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("wleave", wleave, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_wleave(void) {
     static const char *const pkgs[] = { "wleave", "scdoc", NULL };
     int ok;

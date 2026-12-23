@@ -26,6 +26,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("yazi", yazi, OSR_POSIX, THEMABLE)
+
 /* build_chafa -- the one builder this module calls by name rather than through
  * a pkgmap row. The rows route the releases known to be behind straight to
  * provide_chafa; this catches the rest: a box that ALREADY had an old distro

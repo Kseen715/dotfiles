@@ -4,7 +4,9 @@
 #
 # Format:  <logical name> = <spec>
 #   spec with no method:   native package name(s), space-separated (one-to-many)
-#   script:<url> [args]    pipe a remote installer to sh, args forwarded
+#   script:[github:<owner/name> ]<url> [args]
+#                          run a remote installer with sh, args forwarded;
+#                          the repository says when there is a newer one
 #   source:<builder-fn>    build via a builder in lib/build_*.c
 
 # starship has no row here: it is native on arch/alpine/void/gentoo and recent
@@ -14,7 +16,7 @@
 # wezterm is built from source on every target, not from an AppImage or
 # flatpak, so one recipe serves all. Upstream's ./get-deps installs the
 # per-distro build deps, so the row needs no distro variants; the toolchain is
-# not among them, so list `rust` before `wezterm` in a rice (§4). Verified on
+# not among them: the rust module runs first where there is no cargo (§4). Verified on
 # Ubuntu (apt).
 wezterm = source:provide_wezterm
 
@@ -41,30 +43,16 @@ telegram-desktop = source:provide_telegram
 # noarch RPM), no repo anywhere, so the zip is the route on every target.
 sqldeveloper = source:provide_sqldeveloper
 
-# The ArtCraft apps (github.com/storytold): no repo anywhere, but every release
-# carries a .deb, an .rpm and an Arch package, which the builder hands to the
-# system's manager; elsewhere it unpacks the tarball into /usr/local. glibc
-# 2.35 or newer. craft-deps is what the package does not pull in by itself:
+# An app whose module has an OSR_RELEASE row (lib/module.h) needs no row here:
+# it installs from its GitHub release wherever no map names it.
+#
+# craft-deps is what the ArtCraft apps' packages do not pull in by themselves:
 # nothing for the .deb and .rpm.
 craft-deps =
-cadcraft = source:provide_cadcraft
-deckcraft = source:provide_deckcraft
-designcraft = source:provide_designcraft
-effectcraft = source:provide_effectcraft
-figcraft = source:provide_figcraft
-filmcraft = source:provide_filmcraft
-gridcraft = source:provide_gridcraft
-lightcraft = source:provide_lightcraft
-pdfcraft = source:provide_pdfcraft
-photocraft = source:provide_photocraft
-soundcraft = source:provide_soundcraft
-vectorcraft = source:provide_vectorcraft
-wordcraft = source:provide_wordcraft
 
-# dbdelve publishes a tarball with its own per-user installer (a bash script)
-# and no packages, so the libraries its binary links are installed by name.
+# dbdelve publishes a tarball with a bash installer and no packages, so the
+# libraries its binary links are installed by name.
 dbdelve-deps = bash libstdc++ libxkbcommon-x11
-dbdelve = source:provide_dbdelve
 
 # 32-bit libnm is an Arch-ism: it exists to let 32-bit apps (Steam's runtime,
 # wine) talk to NetworkManager, and outside Arch it is either absent (Debian,

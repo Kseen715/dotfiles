@@ -117,6 +117,18 @@ int main(void) {
      * ================================================================ */
     gpu("AD102 [GeForce RTX 4090]", "NVIDIA Corporation");
     installs("nvidia-open-dkms", "Ada gets the open driver");
+    {
+        const char *log = osr_sb_log(&sb);
+        const char *dkms = strstr(log, " dkms\n");
+        const char *driver = strstr(log, "nvidia-open-dkms");
+        char *conf = h_slurp(osr_sb_at(&sb, "pacman.conf"));
+
+        osr_assert_true(dkms != NULL && driver != NULL && dkms < driver,
+                        "the dkms module it needs runs first");
+        osr_assert_true(conf != NULL && strstr(conf, "[multilib]") != NULL,
+                        "and so does pacman-multilib, for the lib32- packages");
+        free(conf);
+    }
 
     gpu("GP104 [GeForce GTX 1080]", "NVIDIA Corporation");
     installs("nvidia-570xx-dkms", "Pascal gets the 570xx branch");

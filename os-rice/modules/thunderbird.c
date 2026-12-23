@@ -17,6 +17,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+OSR_MODULE("thunderbird", thunderbird, OSR_POSIX, THEMABLE)
+
 /* build_thunderbird -- the osr_step body: run the tarball builder. */
 static int build_thunderbird(void *ctx) {
     (void)ctx;
@@ -127,10 +129,7 @@ static void thunderbird_install_addon(const char *root) {
             "python3 is missing - skipping the Thunderbird Exchange quota add-on");
         goto done;
     }
-    str_setz(&xpi, osr_tmpdir(), "/osr-ews-quota-", (const char *)NULL);
-    str_addl(&xpi, osr_pid());
-    str_addz(&xpi, ".xpi");
-    ok = pack_addon(src.p, xpi.p);
+    ok = osr_tmp_file(&xpi, "ews-quota", ".xpi") && pack_addon(src.p, xpi.p);
     if (ok) osr_mozilla_profiles(&profiles, root);
     while (ok && next_line(str_text(&profiles), profiles.len, &pos, &line)) {
         str_reset(&dst);

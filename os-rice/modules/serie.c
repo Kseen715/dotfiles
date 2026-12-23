@@ -1,6 +1,6 @@
 /* modules/serie.c -- serie, a rich git-commit-graph TUI. Native on
  * arch/alpine; everywhere else it is installed from crates.io via the cargo:
- * provider, so the Rust toolchain is installed here first.
+ * provider, which runs the rust module first where there is no cargo.
  *
  * config.toml is a pure palette here (§5): serie has no include mechanism
  * and we ship no non-color settings, so the whole file is the rice-owned
@@ -15,21 +15,12 @@
 #include <stddef.h>
 #include <string.h>
 
-int osrm_rust(void);
+OSR_MODULE("serie", serie, OSR_POSIX, THEMABLE)
 
 int osrm_serie(void) {
     static const char *const pkgs[] = { "serie", NULL };
-    Str rhs, dst;
+    Str dst;
     int ok;
-
-    /* serie is packaged almost nowhere, so on most targets it is a `cargo:`
-     * row, and a cargo row needs a toolchain that nothing else in a minimal
-     * rice installs. Pulling `rust` in HERE rather than listing it in every
-     * rice keeps the dependency where the reason for it is. */
-    str_init(&rhs);
-    osr_pkgmap_resolve(&rhs, "serie");
-    if (strncmp(str_text(&rhs), "cargo:", 6) == 0) (void)osrm_rust();
-    str_free(&rhs);
 
     ok = osr_pkg_install_step("Installing serie", pkgs);
 

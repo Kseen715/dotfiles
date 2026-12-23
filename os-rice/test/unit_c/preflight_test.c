@@ -161,6 +161,40 @@ int main(void) {
                                   (const char *)NULL),
                   0, "an empty predicate is skipped, not failed");
 
+    /* --- 6. the operators --------------------------------------------------
+     * Versions compare by number, not as text: 5.4 is older than 5.10. */
+    osr_sb_env(&sb, "OSR_KERNEL", "5.10.0-28-amd64");
+    osr_sb_env(&sb, "OSR_GLIBC", "2.31");
+    osr_sb_env(&sb, "OSR_RAM_TOTAL", "14.84GiB");
+    osr_sb_env(&sb, "OSR_CPU_VENDOR", "AuthenticAMD");
+    osr_sb_env(&sb, "XDG_CURRENT_DESKTOP", "ubuntu:GNOME");
+    holds("kernel>=5.10", ">=: holds at the minimum itself");
+    holds("kernel>5.4", ">: 5.10 is newer than 5.4");
+    fails("kernel>5.10", ">: and does not hold at equality");
+    holds("kernel<=5.10", "<=: holds at equality");
+    fails("kernel<5.10", "<: and does not hold there");
+    fails("glibc>=2.35", ">=: an older glibc does not meet a newer minimum");
+    holds("glibc==2.31", "==: the same as the colon");
+    holds("glibc!=2.35", "!=: another version");
+    holds("libc:glibc", "libc: named");
+    holds("ram<24GiB", "ram: the unit may be written out");
+    holds("ram<24", "ram: compared in GiB, whatever unit follows it");
+    holds("cpu:intel|amd", "cpu: by the short vendor name");
+    holds("desktop:gnome", "desktop: found inside the session's own list");
+    fails("desktop!=gnome", "!=: the opposite of == for a probe too");
+    fails("distro!=debian|void", "!=: fails when ANY alternative matches");
+    holds("distro!=debian|ubuntu", "!=: holds when none does");
+    holds("arch>5", "an operator with no meaning for the fact passes");
+    osr_assert_err(&sb, "unknown require predicate", "and says so");
+
+    osr_sb_stub_body(&sb, "modprobe", "[ \"$3\" = loadable ]\n");
+    osr_sb_mkdir(&sb, "sysmod/loaded");
+    hs_path(&p, hs_text(&sb.root), "sysmod");
+    osr_sb_env(&sb, "OSR_SYSMOD", hs_text(&p));
+    holds("kmod:loaded", "kmod: a driver in the running kernel");
+    holds("kmod:loadable", "kmod: one modprobe could load counts too");
+    fails("kmod:absent", "kmod: one the kernel does not have");
+
     hs_free(&p);
     osr_sb_free(&sb);
     return osr_finish();

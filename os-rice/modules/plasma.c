@@ -16,10 +16,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_plasma(void) {
-    static const char *const pkgs[] = { "plasma-desktop", "plasma-wayland",
-                                        NULL };
-    return osr_pkg_install_step("Installing KDE Plasma", pkgs);
-}
+OSR_MODULE("plasma", plasma, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(plasma, "Installing KDE Plasma", "plasma-desktop plasma-wayland")

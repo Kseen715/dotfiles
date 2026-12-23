@@ -63,6 +63,9 @@ static int run(const char *a, const char *b, const char *c, const char *d,
     return rc;
 }
 
+/* tty_answer -- what run_tty types when the run asks a [y/N] question. */
+static const char *tty_answer = NULL;
+
 /* run_tty -- run() with stdout on a pseudo-terminal, the one place the board
  * is up; what the terminal received is the capture. No controlling terminal
  * (setsid, O_NOCTTY), so nothing in the run can reach the suite's own. When
@@ -124,6 +127,12 @@ static int run_tty(const char *a, const char *b, const char *c,
         fwrite(buf, 1, (size_t)got, out);
         buf[got] = '\0';
         hs_add(&seen, buf);
+        if (tty_answer != NULL && !sent
+            && strstr(hs_text(&seen), "[y/N]") != NULL) {
+            if (write(master, tty_answer, strlen(tty_answer)) < 0)
+                osr_fail("run_tty", "write");
+            sent = 1;
+        }
         if (interrupt_at != NULL && !sent
             && strstr(hs_text(&seen), interrupt_at) != NULL) {
             kill(-pid, SIGINT); /* setsid made the child its group's leader */
@@ -165,6 +174,19 @@ static void said(const char *needle, const char *label) {
 /* quiet_about -- assert the last run's output does not contain needle. */
 static void quiet_about(const char *needle, const char *label) {
     osr_assert_true(strstr(osr_sb_capture_both(&sb), needle) == NULL, label);
+}
+
+/* logged -- how many log lines start with command. */
+static int logged(const char *command) {
+    const char *p = osr_sb_log(&sb);
+    int count = 0;
+
+    while (p != NULL && *p != '\0') {
+        if (strncmp(p, command, strlen(command)) == 0) count++;
+        p = strchr(p, '\n');
+        if (p != NULL) p++;
+    }
+    return count;
 }
 
 /* order -- did `first` appear before `second` in the run's output? */
@@ -248,6 +270,7 @@ int main(void) {
                  "require: cmd:sed\n"
                  "zip",
                  0644);
+    osr_sb_write(&sb, "tree/rices/partly/rice.list", "telegram\nhtop\n", 0644);
     /* A rice directory with no rice.list in it. */
     osr_sb_write(&sb, "tree/rices/broken/nothing-here", "htop\n", 0644);
 
@@ -355,14 +378,43 @@ int main(void) {
         order("module: htop", "module: ncdu")
             && order("module: ncdu", "module: inxi")
             && order("module: inxi", "module: zip"),
-        "manifest: the modules run in the order the manifest lists them -- "
-        "that order IS the dependency graph, which is why there is no DAG");
+        "manifest: the modules run in the order the manifest lists them");
 
     said("[01/04] module: htop",
          "the step counter counts the modules the manifest yielded, so a "
          "directive that leaked in would show up as a wrong total");
     said("theme: nord",
          "the rice's own `theme:` line is the default when none is asked for");
+
+    /* A module this machine cannot run changes nothing, so the rice goes on
+     * without it; asked for by name, it is an error. */
+    osr_sb_env(&sb, "OSR_GLIBC", "2.17");
+    osr_assert_rc(run("partly", NULL, NULL, NULL, NULL), 0,
+                  "needs: a rice survives a module this machine cannot run");
+    said("telegram needs", "needs: the module says what is missing");
+    said("Installing htop", "needs: and the next module still runs");
+    said("skipped, see above: telegram",
+         "needs: the last line names it, instead of claiming everything");
+    osr_assert_rc(run("--module", "telegram", NULL, NULL, NULL), 1,
+                  "needs: the same module asked for by name fails");
+    {
+        HStr osr;
+        char *argv[] = { NULL, (char *)"module", (char *)"needs",
+                         (char *)"telegram", NULL };
+
+        hs_init(&osr);
+        hs_path(&osr, hs_text(&sb.root), "tree/osr");
+        argv[0] = (char *)hs_text(&osr);
+        osr_sb_reset(&sb);
+        osr_assert_rc(h_run(&sb, argv), 0,
+                      "needs: `osr module needs` asks, and installs nothing");
+        said("telegram  NOK  glibc >= 2.28 (2.17 here)",
+             "needs: and answers for the module named");
+        hs_free(&osr);
+    }
+    osr_sb_env(&sb, "OSR_GLIBC", "");
+    osr_assert_rc(run("demo", NULL, NULL, NULL, NULL), 0,
+                  "and the plain rice installs again");
 
     /* The state is written at the end, and it records both axes. */
     {
@@ -560,6 +612,32 @@ int main(void) {
                         "board: and none of them had the terminal on stdin");
         free(log);
     }
+    /* Each module runs in a process of its own under the board, and one
+     * refresh of the index still does for all of them. */
+    osr_sb_stub(&sb, "apt-get", 0);
+    osr_assert_rc(run_tty("--module", "htop", "ncdu", NULL), 0,
+                  "refresh: two modules install");
+    osr_assert_true(
+        logged("apt-get update") == 1,
+        "refresh: the index is refreshed once, not once per module");
+
+    /* Arch: the full upgrade is the user's to agree to, before anything. */
+    osr_sb_rm(&sb, "bin/apt-get");
+    osr_sb_write(&sb, "pacman-sync/core.db", "", 0644);
+    osr_sb_stub_body(&sb, "pacman",
+                     "case \"$1\" in -Q|-Si) exit 1 ;; esac\n"
+                     "printf 'pacman %s\\n' \"$*\" >>\"$LOG\"\n");
+    tty_answer = "\n";
+    run_tty("--module", "htop", NULL, NULL);
+    said("archlinux.org/news", "upgrade: the question says what to read first");
+    osr_refute_log(&sb, "-Sy", "upgrade: Enter means no");
+    osr_assert_log(&sb, "pacman -S --needed", "upgrade: and it still installs");
+    tty_answer = "y\n";
+    run_tty("--module", "htop", "ncdu", NULL);
+    osr_assert_log(&sb, "pacman -Syu --noconfirm", "upgrade: y upgrades");
+    osr_assert_true(logged("pacman -Syu") == 1,
+                    "upgrade: once for the whole run");
+    tty_answer = NULL;
     osr_sb_env(&sb, "OSR_LOG", "");
     osr_sb_env(&sb, "COLUMNS", "");
     osr_sb_env(&sb, "OSR_VERBOSE", "1");

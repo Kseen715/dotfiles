@@ -40,6 +40,11 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("lcc", lcc, OSR_POSIX, NOT_THEMABLE)
+/* Its x86 backend is all that is built here. */
+OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
+OSR_NEED("libc", "==", "glibc", NEED_FAIL)
+
 #define LCC_URL "https://github.com/drh/lcc/archive/refs/heads/master.tar.gz"
 #define LCC_REL ".local/share/lcc"
 

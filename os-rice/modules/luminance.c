@@ -4,9 +4,6 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_luminance(void) {
-    static const char *const pkgs[] = { "luminance", NULL };
-    return osr_pkg_install_step("Installing Luminance (AUR)", pkgs);
-}
+OSR_MODULE("luminance", luminance, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+OSR_PACKAGES(luminance, "Installing Luminance (AUR)", "luminance")

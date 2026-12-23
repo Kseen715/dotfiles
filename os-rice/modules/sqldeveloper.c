@@ -34,6 +34,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("sqldeveloper", sqldeveloper, OSR_POSIX, NOT_THEMABLE)
+
 /* build_sqldeveloper -- osr_step body: run the provide_sqldeveloper
  * builder, which installs or upgrades the tree. 1 on success. */
 static int build_sqldeveloper(void *ctx) {

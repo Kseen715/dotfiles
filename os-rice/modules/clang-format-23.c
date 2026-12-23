@@ -13,6 +13,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("clang-format-23", clang_format_23, OSR_POSIX, NOT_THEMABLE)
+
 /* build_clang_format_23 -- osr_step's thunk for the builder. */
 static int build_clang_format_23(void *ctx) {
     (void)ctx;

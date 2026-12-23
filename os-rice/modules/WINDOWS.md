@@ -24,8 +24,8 @@ name, never listed in a `rice.list`. A `--theme-only` run treats every one of
 them as a no-op, on purpose.
 
 They are ordinary modules in every other respect: `int osrm_win_tweaks(void)`,
-one row each in `lib/modules.c`, run by the same `osr module run` as any
-other. The row is guarded so the name is not offered on a system where it
+an `OSR_MODULE` row each, run by the same `osr module run` as any other. The
+row says `OSR_WINDOWS`, so the name is not offered on a system where it
 would do nothing; see
 [[os-rice/DESIGN#13a. One core for POSIX and Windows|DESIGN 13a]].
 

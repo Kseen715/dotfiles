@@ -5,9 +5,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_inxi(void) {
-    static const char *const pkgs[] = { "inxi", NULL };
-    return osr_pkg_install_step("Installing inxi", pkgs);
-}
+OSR_MODULE("inxi", inxi, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(inxi, "Installing inxi", "inxi")

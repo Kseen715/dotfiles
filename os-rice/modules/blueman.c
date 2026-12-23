@@ -16,6 +16,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("blueman", blueman, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_blueman(void) {
     static const char *const pkgs[] = { "bluez", "bluez-obex", "blueman",
                                         NULL };

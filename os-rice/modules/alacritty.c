@@ -40,6 +40,8 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+OSR_MODULE("alacritty", alacritty, OSR_POSIX, THEMABLE)
+
 int osrm_alacritty(void) {
     static const char *const pkgs[] = { "alacritty", "unzip", "fontconfig",
                                         NULL };

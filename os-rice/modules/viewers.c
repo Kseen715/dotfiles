@@ -20,6 +20,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("viewers", viewers, OSR_POSIX, THEMABLE)
+
 int osrm_viewers(void) {
     static const char *const pkgs[] = { "zathura", "zathura-pdf-mupdf",
                                         "nsxiv",   "imv",

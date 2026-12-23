@@ -13,6 +13,10 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("hyprland", hyprland, OSR_POSIX, THEMABLE)
+OSR_NEED("gpu", "==", "present", NEED_WARN)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 #define SESSIONS_DIR "/usr/share/wayland-sessions"
 
 /* make_dirs -- the session's own config dir plus the three the autostart

@@ -208,6 +208,12 @@ void osr_log_argv(char *const argv[]);
  * line, a path, or a package name. */
 #define OSR_LOG_MSG_MAX 2048
 
+/* osr_ver_cmp -- component-wise numeric compare, -1/0/1.
+ * Missing components count as 0 (3 == 3.0.0, and 3.21 < 3.21.3), and each
+ * component keeps its leading digits only, which is what makes 15-SP5,
+ * 3.24_alpha and Ubuntu's 24.04 comparable at all. */
+int osr_ver_cmp(const char *a, const char *b);
+
 /* osr_infof -- osr_info with a printf format, cut at OSR_LOG_MSG_MAX. Here
  * and in the four below, the formatted text is never itself used as a
  * format. */
@@ -231,11 +237,6 @@ void osr_die(const char *fmt, ...);
  * lines rather than a \r-redrawn meter: the step window is a tail over a log
  * file, where a redraw reads as one endless line. */
 void osr_meter_line(const char *label, long done, long total);
-
-/* osr_stepf -- osr_infof carrying the runner's "[03/12] " step counter.
- * total == 0 prints no counter at all, which is what a standalone
- * `osr module <name>` gets. */
-void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...);
 
 /* ---------------------------------------------------------------------
  * small file helpers every command needs
@@ -273,6 +274,18 @@ typedef struct {
 /* next_line -- the line of buf at *pos into out, advancing *pos past it; 0
  * at the end. A final line without a newline is still a line, as to sed. */
 int next_line(const char *buf, size_t buf_len, size_t *pos, Line *out);
+/* has_line -- is text one of the lines of list? */
+int has_line(const Str *list, const char *text);
+/* add_line -- append text as a line unless it is one already; 1 when it was
+ * added. */
+int add_line(Str *list, const char *text);
+/* osr_split_words -- cut s in place at whitespace and store each word in argv
+ * from argv[argc] on; returns the new count. argv must have the room, which
+ * strlen(s) / 2 + 1 words always is. */
+size_t osr_split_words(char *s, char **argv, size_t argc);
+/* next_word -- the next whitespace-separated word at *p into word, advancing
+ * *p past it; 0 when none is left. */
+int next_word(const char **p, Str *word);
 /* osr_read_trim -- a file's contents with surrounding whitespace removed,
  * appended to out; 1 when it was readable. For short sysfs values. */
 int osr_read_trim(Str *out, const char *path);
@@ -306,6 +319,9 @@ int osr_append_bounded(char *dst, unsigned long dst_sz, const char *suffix);
  * Windows API this tree calls takes it. */
 int osr_path_join(char *out, unsigned long out_sz, const char *a,
                   const char *b);
+/* osr_dir_of -- out set to `dirname path`: "." without a separator, the root
+ * for a file in it. */
+void osr_dir_of(Str *out, const char *path);
 /* osr_dirname -- the directory holding path, "." when it has none. Both
  * separators count: argv[0] on Windows carries whichever was typed. Unlike
  * the helpers above, cut short to fit out. */
@@ -316,10 +332,6 @@ const char *osr_basename(const char *path);
 /* osr_home -- the riced account's home: $OSR_HOME first (a sudo'd or
  * elevated run is not that account), else $HOME or %USERPROFILE%. */
 const char *osr_home(void);
-/* osr_expand_home -- path into out with a leading "~" replaced by osr_home();
- * a path without one is copied as is. */
-void osr_expand_home(const char *path, char *out, unsigned long out_sz);
-
 /* osr_mkdir_parents -- `mkdir -p`, without the fork; 0 when the last
  * component could not be made. A bare drive letter ("C:") is skipped. */
 int osr_mkdir_parents(const char *dir);
@@ -373,8 +385,13 @@ long osr_pid(void);
  * is obeyed wherever it runs. */
 const char *osr_tmpdir(void);
 
+/* osr_tmp_file -- a new empty file of this process's under osr_tmpdir(), its
+ * name made of stem and suffix, its path into out; 0, warned, when it cannot
+ * be made. Every account may read it; the caller removes it. */
+int osr_tmp_file(Str *out, const char *stem, const char *suffix);
+
 /* osr_scratch_fd -- len bytes of text in a private scratch file
- * (`osr-<tag>-<pid>` under osr_tmpdir), as a descriptor rewound to the start,
+ * (osr_tmp_file's name), as a descriptor rewound to the start,
  * or -1. The name is gone once the file is open; osr_scratch_close frees it.
  * For feeding a child more than a pipe holds: a pipe written to before the
  * child runs would wedge the writer. */

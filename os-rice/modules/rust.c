@@ -4,8 +4,8 @@
  * user-space toolchain. All user work runs AS that account, never as root
  * followed by a chown (§8).
  *
- * A prerequisite module: list it in a rice BEFORE any cargo: row (manifest
- * order is the dependency graph, §4). ~/.cargo/bin is added to PATH by the
+ * lib/pkg.c runs this module by itself before the first cargo: row on a box
+ * without cargo (§4). ~/.cargo/bin is added to PATH by the
  * dotfiles 00-env.zsh layer (§5); this module does not touch PATH.
  *
  * cargo-binstall + cargo-update turn every later cargo: row into a
@@ -38,6 +38,8 @@
 
 #include <stddef.h>
 #include <string.h>
+
+OSR_MODULE("rust", rust, OSR_BOTH, NOT_THEMABLE)
 
 #define BINSTALL_URL                                                    \
     "https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/" \
@@ -314,11 +316,6 @@ int osrm_rust(void) {
     static const char *const native[] = { "build", "curl", "rust", NULL };
     Str cargo;
     int ok;
-
-    /* No theme layer in a toolchain, and rustup and cargo are plain commands
-     * theme-only does not neutralise. Guarded here, not in the module table,
-     * because modules/serie.c calls this directly. */
-    if (osr_theme_only()) return 1;
 
     /* Termux: rustup refuses to run (it compares $HOME against the euid
      * home, and an Android app uid has no passwd entry), and cargo-binstall's

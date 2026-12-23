@@ -19,8 +19,13 @@
  * Idempotent (§2), user-local (~/.local/share/cuik), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("cuik", cuik, OSR_POSIX, NOT_THEMABLE)
+/* It has one backend, x86-64. */
+OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
 
 int osrm_cuik(void) {
     static const char *const pkgs[] = { "build", "git", "cuik-build-deps",

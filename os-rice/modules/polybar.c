@@ -22,6 +22,9 @@
 #include <dirent.h>
 #include <string.h>
 
+OSR_MODULE("polybar", polybar, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* install_scripts -- the .sh files of the dotfiles' polybar/scripts into
  * <dir>/scripts, executable: a script that is not is a bar segment that
  * silently stays empty. 0 when an install failed; no scripts dir is success. */

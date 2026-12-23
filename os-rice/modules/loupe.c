@@ -5,9 +5,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_loupe(void) {
-    static const char *const pkgs[] = { "loupe", NULL };
-    return osr_pkg_install_step("Installing Loupe", pkgs);
-}
+OSR_MODULE("loupe", loupe, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(loupe, "Installing Loupe", "loupe")

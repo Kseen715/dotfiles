@@ -30,6 +30,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("helpers", helpers, OSR_POSIX, NOT_THEMABLE)
+
 /* The role -> helper-id map exo reads. The values are helper IDS, not binaries:
  * exo expands each through a .desktop under /usr/share/xfce4/helpers/. */
 static const char helpers_rc[] =

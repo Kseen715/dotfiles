@@ -6,19 +6,17 @@
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <string.h>
+
+OSR_MODULE("vmware-init", vmware_init, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_SKIP)
+OSR_NEED("virt", "==", "vmware", NEED_SKIP)
+OSR_NEED("session", "==", "x11", NEED_HINT)
 
 int osrm_vmware_init(void) {
     static const char *const tools[] = { "open-vm-tools", "mesa", NULL };
     static const char *const xorg[] = { "xf86-video-vmware", NULL };
     int ok;
 
-    if (strcmp(osr_mod_pkg(), "pacman") != 0) return 1;
-    if (strcmp(env_str("OSR_VIRT", "none"), "vmware") != 0) {
-        osr_infof("not a VMware guest (virt=%s) - skipping",
-                  env_str("OSR_VIRT", "none"));
-        return 1;
-    }
     ok = osr_pkg_install_step("Installing VMware guest tools", tools);
     ok =
         osr_pkg_install_step("Installing VMware Xorg driver (AUR)", xorg) && ok;

@@ -24,6 +24,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("wofi", wofi, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_wofi(void) {
     static const char *const pkgs[] = { "wofi", NULL };
     Str dst;

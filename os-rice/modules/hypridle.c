@@ -7,6 +7,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("hypridle", hypridle, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_hypridle(void) {
     static const char *const pkgs[] = { "hypridle", NULL };
     int ok;

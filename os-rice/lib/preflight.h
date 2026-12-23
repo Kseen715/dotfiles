@@ -7,13 +7,9 @@
  * data-only (no installs) -- a functional capability probe (Vulkan init) is an
  * early module instead (§10 Tier 2), not a require: predicate.
  *
- * Predicates (DESIGN §10 table):
- *   arch:<m>       uname -m / OSR_ARCH matches
- *   init:<i>       OSR_INIT matches (systemd/openrc/runit/sysvinit)
- *   distro:<d>     OSR_DISTRO matches
- *   release:<c>    OSR_CODENAME or OSR_VERSION_ID matches
- *   cmd:<bin>      command -v <bin> succeeds
- *   gpu:present    a GPU exists (OSR_DRI:-/dev/dri/renderD* or OSR_GPU_COUNT)
+ * A predicate is a fact, an operator and a value: `init:systemd`, or with an
+ * operator in the colon's place, `kernel>=5.10`. Written without spaces: a
+ * line may hold several. lib/needs.h lists the facts and the operators.
  *
  * The value half may list alternatives with `|`, and the predicate holds when
  * ANY of them does: `require: distro:void|debian|ubuntu`. That is the shape a

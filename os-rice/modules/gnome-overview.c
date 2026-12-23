@@ -21,12 +21,13 @@
 
 #include <stddef.h>
 
+OSR_MODULE("gnome-overview", gnome_overview, OSR_POSIX, NOT_THEMABLE)
+/* A mutter setting: elsewhere nothing reads it. */
+OSR_NEED("desktop", "==", "gnome", NEED_SKIP)
+
 int osrm_gnome_overview(void) {
     char *argv[6];
 
-    /* Only under GNOME: the Super-tap overview is a mutter setting, and setting
-     * it anywhere else writes a key nothing reads. */
-    if (!osr_gnome_is_session()) return 1;
     argv[0] = (char *)osr_gsettings();
     argv[1] = (char *)"set";
     argv[2] = (char *)"org.gnome.mutter";

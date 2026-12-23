@@ -40,7 +40,7 @@ os-rice/
                        question differently, both answers are in that unit
     module.h/.c        the API a module may call, and its runtime
     module_runtime.c   compile/cache/load backend for build/osr-runtime
-    modules.c          the module registry (`osr module`)
+    modules.c needs.c  the module registry (`osr module`), what each needs
     common.h/.c        strings, paths, files, processes, logging
     cmds.h             one declaration per command entry point
     install.c          `osr install`: the runner, listings, report
@@ -61,6 +61,7 @@ os-rice/
     reload.c           tell the running apps to re-read their config
     wallpaper.c        `osr wallpaper`
     preflight.c        the require: predicates
+    needs.c            what each module needs, and the facts behind both
     fonts.c gnome.c    Nerd Fonts; GNOME keybindings
     migrate.c          in-place migrations of seeded layers
     update.c elevate.c `osr update`; one privilege prompt per run
@@ -114,6 +115,7 @@ proteus                                # the GUI picker (X11 + Wayland)
 ```sh
 os-rice/osr module <name>              # one module, nothing else
 os-rice/osr modules                    # list them
+os-rice/osr module needs [<name>]      # what they need, and is it met here
 os-rice/osr update                     # replace osr with the latest release
 os-rice/osr update --src               # fetch the sources and rebuild instead
 os-rice/osr undervolt cpu probe        # never writes anything
@@ -127,6 +129,10 @@ Every log line and every command run is also appended, with its time and pid,
 to the action log: `/var/log/os-rice.log` when osr may write there (a root
 run), else `os-rice-uid<uid>.log` in `$TMPDIR` or `/tmp`, one per user. Set
 `$OSR_ACTION_LOG` to choose the file.
+
+On Arch, osr asks before it upgrades the system with `pacman -Syu`, and does
+not without a yes. Set `OSR_SYSTEM_UPGRADE=1` or `=0` to answer in advance,
+for example where there is no terminal to ask on.
 
 On a barebone box with no clone yet:
 
@@ -341,8 +347,10 @@ aarch64:
   provider tag (`script:`, `source:`, `cargo:`, `aur:`); untagged names pass
   through unchanged
   ([[os-rice/DESIGN#4. Provider-tagged install methods|DESIGN 4]]).
-- **Every module declares its session.** Its `lib/modules.c` row says `x11`,
-  `wayland` or `x11+wayland`.
+- **Every module describes itself.** Its file says which systems it is for,
+  whether it reads the theme and what it needs (kernel, glibc, arch, driver,
+  desktop, session), checked before it runs
+  ([[os-rice/DESIGN#10. Rice preconditions - declare, fail before mutation|DESIGN 10]]).
 - **Service name, per init.** One `osr_service_enable("bluetooth")` reaches
   `bluetooth.service` on systemd and `/etc/sv/bluetoothd` on runit through
   `lib/servicemap/`; no module branches on the init system.
@@ -363,18 +371,31 @@ A module installs one thing: a C translation unit `modules/<name>.c`.
 /* modules/flameshot.c */
 #include "../lib/module.h"
 
-int osrm_flameshot(void) {
-    static const char *const pkgs[] = { "flameshot", "maim", "slop", "xclip",
-                                        NULL };
-    return osr_pkg_install_step("Installing screenshot tools", pkgs);
-}
+OSR_MODULE("flameshot", flameshot, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+OSR_PACKAGES(flameshot, "Installing screenshot tools",
+             "flameshot maim slop xclip")
 ```
 
-Then add one row in `lib/modules.c` (name, function, session marker,
-themable flag) and one line in `nob.c`'s POSIX module source list. Static
-builds link that source into `build/osr`; runtime builds use the registry row
-as their allowlist and compile the source only when requested. Everything a
-module may call is `lib/module.h`: packages (resolved through `lib/pkgmap/`),
+That file is all there is to add: `nob` reads the `OSR_MODULE` row of every
+`modules/*.c` and makes the registry and its own source list from them. What
+the module needs of the machine goes under it, one row each, for example
+`OSR_NEED("glibc", ">=", "2.35", NEED_FAIL)`. Another module it cannot work
+without is a row too, `OSR_NEED("module", "==", "dkms", NEED_FAIL)`: that one
+and whatever it needs run first. An app that comes from its
+GitHub releases names them in an `OSR_RELEASE` row. A module that does more than
+install packages has a function, `int osrm_flameshot(void)`, in place of
+`OSR_PACKAGES`. `lib/module.h` explains each.
+
+A package whose name differs between distros also takes a row in
+`lib/pkgmap/<mgr>.map`. `osr module check flameshot` shows what each package
+becomes on every distro and which names do not exist there (it asks
+repology.org; `?` marks a name it cannot look up). `sh test/glibc.sh` compares the glibc rows with the newest
+releases.
+
+Static builds link the source into `build/osr`; runtime builds use the
+registry as their allowlist and compile the source only when requested.
+Everything a module may call is `lib/module.h`: packages (resolved through `lib/pkgmap/`),
 steps, services, running commands as root or as the user, the config-file
 primitives, and the detected facts.
 

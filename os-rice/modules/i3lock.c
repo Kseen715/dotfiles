@@ -38,6 +38,9 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("i3lock", i3lock, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* user_x -- `test -x <path>` as the riced account, whose home root cannot
  * assume it can see. */
 static int user_x(const char *path) {

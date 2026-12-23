@@ -8,6 +8,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("wlogout", wlogout, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_wlogout(void) {
     static const char *const pkgs[] = { "wlogout", NULL };
     int ok;

@@ -20,14 +20,7 @@
 #include "../lib/module.h"
 #include "../lib/common.h"
 
-#include <stddef.h>
-
-int osrm_thunar(void) {
-    static const char *const pkgs[] = { "thunar",
-                                        "thunar-volman",
-                                        "thunar-archive-plugin",
-                                        "thunar-media-tags-plugin",
-                                        "tumbler",
-                                        NULL };
-    return osr_pkg_install_step("Installing Thunar", pkgs);
-}
+OSR_MODULE("thunar", thunar, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(thunar, "Installing Thunar",
+             "thunar thunar-volman thunar-archive-plugin "
+             "thunar-media-tags-plugin tumbler")

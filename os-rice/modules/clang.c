@@ -5,9 +5,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_clang(void) {
-    static const char *const pkgs[] = { "clang", NULL };
-    return osr_pkg_install_step("Installing clang", pkgs);
-}
+OSR_MODULE("clang", clang, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(clang, "Installing clang", "clang")

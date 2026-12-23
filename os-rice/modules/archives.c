@@ -14,6 +14,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("archives", archives, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_archives(void) {
     static const char *const guis[] = { "xarchiver", "file-roller", NULL };
     static const char *const formats[] = { "p7zip", "unrar", "unzip",

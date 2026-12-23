@@ -32,6 +32,9 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("weston-rdp", weston_rdp, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 #define RDP_DIR     "/etc/weston-rdp"
 #define RDP_CRT     RDP_DIR "/tls.crt"
 #define RDP_KEY     RDP_DIR "/tls.key"

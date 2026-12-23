@@ -1,5 +1,5 @@
-/* modules/steam.c -- Steam (native, from the [multilib] repo: enable it with
- * the pacman-multilib module first), the Wayland-scaling env var in the
+/* modules/steam.c -- Steam (native, from the [multilib] repo, which
+ * the pacman-multilib module enables), the Wayland-scaling env var in the
  * user's .bashrc and, when systemd-resolved is in use, the resolv.conf stub
  * symlink Steam expects.
  *
@@ -13,6 +13,10 @@
 
 #include <stddef.h>
 #include <sys/stat.h>
+
+OSR_MODULE("steam", steam, OSR_POSIX, NOT_THEMABLE)
+/* Skipped where the manager is not pacman. */
+OSR_NEED("module", "==", "pacman-multilib", NEED_FAIL)
 
 int osrm_steam(void) {
     static const char *const pkgs[] = { "steam", "ttf-liberation",

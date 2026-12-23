@@ -4,9 +4,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_ncdu(void) {
-    static const char *const pkgs[] = { "ncdu", NULL };
-    return osr_pkg_install_step("Installing ncdu", pkgs);
-}
+OSR_MODULE("ncdu", ncdu, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(ncdu, "Installing ncdu", "ncdu")

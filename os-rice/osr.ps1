@@ -17,6 +17,8 @@
 #                                     show/list/step/set the wallpaper
 #   osr.ps1 module <name>... [-Theme <name>]
 #                                     install module(s) directly, no rice
+#   osr.ps1 module needs [<name>]     what modules need, and is it met
+#   osr.ps1 module check <name>       its packages on every distro
 #   osr.ps1 list                      list available rices
 #   osr.ps1 themes                    list available themes
 #   osr.ps1 modules                   list available modules
@@ -63,6 +65,8 @@ function Show-Usage {
     Write-Host "  osr.ps1 theme   [<name>]         re-theme (a name) or print current (none)"
     Write-Host "  osr.ps1 wallpaper [<path>|-List|-Next]"
     Write-Host "  osr.ps1 module <name>... [-Theme <name>]"
+    Write-Host "  osr.ps1 module needs [<name>]    what modules need, and is it met"
+    Write-Host "  osr.ps1 module check <name>      its packages on every distro"
     Write-Host "  osr.ps1 list                     list available rices"
     Write-Host "  osr.ps1 themes                   list available themes"
     Write-Host "  osr.ps1 modules                  list available modules"
@@ -156,6 +160,10 @@ switch ($Command) {
     }
     "module" {
         if (-not (Ensure-Osr)) { exit 1 }
+        if ($Rest -and $Rest[0] -in "needs", "check") {
+            & $Osr module @Rest
+            exit $LASTEXITCODE
+        }
         & $Osr install run --module @(Convert-Flags $Rest)
         exit $LASTEXITCODE
     }

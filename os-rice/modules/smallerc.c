@@ -17,8 +17,11 @@
  * Idempotent (§2), user-local, no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("smallerc", smallerc, OSR_POSIX, NOT_THEMABLE)
 
 int osrm_smallerc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };

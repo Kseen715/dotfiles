@@ -23,6 +23,9 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("input", input, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* in_input_group -- is the riced account a member of the `input` group, by
  * `id -nG <user>`? */
 static int in_input_group(void) {

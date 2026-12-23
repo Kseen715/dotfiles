@@ -15,8 +15,13 @@
  * Idempotent (§2), user-local (~/.local/share/xcc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("xcc", xcc, OSR_POSIX, NOT_THEMABLE)
+/* Its backends. */
+OSR_NEED("arch", "==", "x86_64|aarch64|riscv64", NEED_FAIL)
 
 int osrm_xcc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };

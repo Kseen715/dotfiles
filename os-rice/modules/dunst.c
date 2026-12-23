@@ -11,6 +11,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("dunst", dunst, OSR_POSIX, THEMABLE)
+
 int osrm_dunst(void) {
     static const char *const pkgs[] = { "dunst", "libnotify", NULL };
     Str dst;

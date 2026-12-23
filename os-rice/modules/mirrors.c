@@ -25,6 +25,9 @@
 #include <stdio.h>
 #include <unistd.h>
 
+OSR_MODULE("mirrors", mirrors, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman|dnf", NEED_SKIP)
+
 #define ALL_URL "https://archlinux.org/mirrorlist/all/"
 
 /* pacman_dir -- /etc/pacman.d, or $OSR_PACMAN_DIR: the override a test aims
@@ -40,12 +43,6 @@ static const char *dnf_conf(void) {
 /* pac_path -- <pacman dir>/<name>, into a caller-owned Str. */
 static void pac_path(Str *out, const char *name) {
     str_setz(out, pacman_dir(), "/", name, (const char *)NULL);
-}
-
-/* tmp_path -- append <tmpdir>/<name>.<pid> to out. */
-static void tmp_path(Str *out, const char *name) {
-    str_addzz(out, osr_tmpdir(), "/", name, ".", (const char *)NULL);
-    str_addl(out, osr_pid());
 }
 
 /* has_server_line -- 1 when a line of path starts with `Server`, leading
@@ -139,6 +136,7 @@ static int has_fastestmirror(const char *path) {
  * stamp file, which the caller reads (this runs in a forked step, so a variable
  * could not carry the answer back - the filesystem can). */
 static int rank_pacman(void *ctx) {
+    /* Over 40 lines: rank into a file, check it, install it, stamp it. */
     Str out, ranked, backup, live, stamp;
     char *argv[5];
     FILE *f;
@@ -148,7 +146,10 @@ static int rank_pacman(void *ctx) {
     pac_path(&backup, "mirrorlist.backup");
     pac_path(&live, "mirrorlist");
     pac_path(&stamp, ".osr-mirrors-ranked");
-    tmp_path(&out, "osr-mirrorlist");
+    if (!osr_tmp_file(&out, "mirrorlist", "")) {
+        str_freev(&out, &backup, &live, &stamp, (Str *)NULL);
+        return 0;
+    }
 
     /* Captured and then written, because the FILE is what the validation
      * reads and what `cp` installs, and a failed run has to leave an empty one
@@ -188,8 +189,8 @@ static void fetch_mirrorlist(const char *live) {
     osr_warn(
         "no /etc/pacman.d/mirrorlist - fetching the full Arch mirror list");
     str_initv(&tmp, &body, (Str *)NULL);
-    tmp_path(&tmp, "osr-mirrorlist-all");
-    if (!osr_fetch_download(ALL_URL, str_text(&tmp), 0)) {
+    if (!osr_tmp_file(&tmp, "mirrorlist-all", "")
+        || !osr_fetch_download(ALL_URL, str_text(&tmp), 0)) {
         (void)unlink(str_text(&tmp));
         osr_die("could not fetch a mirrorlist and none exists - fix "
                 "/etc/pacman.d/mirrorlist first");
@@ -247,14 +248,8 @@ static int mirrors_pacman(void) {
 }
 
 int osrm_mirrors(void) {
-    const char *mgr = osr_mod_pkg();
+    if (strcmp(osr_mod_pkg(), "pacman") == 0) return mirrors_pacman();
 
-    if (strcmp(mgr, "pacman") == 0) return mirrors_pacman();
-
-    if (strcmp(mgr, "dnf") != 0) {
-        osr_infof("no in-tree mirror ranker for '%s' - skipping", mgr);
-        return 1;
-    }
     /* dnf ranks on its own; the config just has to ask it to, once (a value
      * the user set is left alone). */
     if (has_fastestmirror(dnf_conf())) {

@@ -46,6 +46,8 @@
 #include <windows.h>
 #endif
 
+OSR_MODULE("win-tweaks", win_tweaks, OSR_WINDOWS, NOT_THEMABLE)
+
 /* ===========================================================================
  * the vocabulary: three verbs, and the two row types that drive them
  * ======================================================================== */

@@ -22,6 +22,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("printer", printer, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_printer(void) {
     static const char *const smb[] = { "smbclient", "cups", "samba", NULL };
     static const char *const drivers[] = { "cups-pdf", "system-config-printer",

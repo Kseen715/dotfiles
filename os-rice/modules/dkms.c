@@ -9,7 +9,9 @@
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <string.h>
+
+OSR_MODULE("dkms", dkms, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_SKIP)
 
 int osrm_dkms(void) {
     static const char *const dkms[] = { "dkms", NULL };
@@ -18,10 +20,6 @@ int osrm_dkms(void) {
     size_t i;
     int ok;
 
-    if (strcmp(osr_mod_pkg(), "pacman") != 0) {
-        osr_info("dkms module is Arch-specific - skipping");
-        return 1;
-    }
     ok = osr_pkg_install_step("Installing DKMS", dkms);
     /* Headers for the kernels this box actually has, not for all three: a
      * -headers package for a kernel that is not installed is a pointless

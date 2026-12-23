@@ -1,7 +1,7 @@
-/* modules/paru.c -- bootstrap the paru AUR helper. Listed first in an Arch rice
- * so every later aur: package can dispatch through it (manifest order is the
- * dependency graph, §4). paru resolves via pacman.map to source:provide_paru,
- * so the package install builds it from the AUR once and skips it on a rerun.
+/* modules/paru.c -- bootstrap the paru AUR helper. lib/pkg.c runs this module
+ * by itself before the first aur: package on a box with no helper (§4). paru
+ * resolves via pacman.map to source:provide_paru, so the package install
+ * builds it from the AUR once and skips it on a rerun.
  * Arch-only: skipped on every other manager.
  *
  * C89.
@@ -10,14 +10,12 @@
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <string.h>
+
+OSR_MODULE("paru", paru, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_SKIP)
 
 int osrm_paru(void) {
     static const char *const pkgs[] = { "paru", NULL };
 
-    if (strcmp(osr_mod_pkg(), "pacman") != 0) {
-        osr_info("paru (AUR helper) is Arch-only - skipping");
-        return 1;
-    }
     return osr_pkg_install_step("Bootstrapping paru (AUR helper)", pkgs);
 }

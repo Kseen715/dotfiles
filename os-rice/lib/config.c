@@ -43,30 +43,6 @@
 
 /* --- local plumbing ------------------------------------------------------ */
 
-/* tmp_path -- out set to "<osr_tmpdir>/<stem><pid><suffix>", so a leftover
- * from a killed run is recognizable as os-rice's. */
-static void tmp_path(Str *out, const char *stem, const char *suffix) {
-    str_setz(out, osr_tmpdir(), "/", stem, (const char *)NULL);
-    str_addl(out, osr_pid());
-    str_addz(out, suffix);
-}
-
-/* dir_of -- out set to `dirname path`: "." without a slash, "/" for a file
- * at the root. */
-static void dir_of(Str *out, const char *path) {
-    const char *slash = strrchr(path, '/');
-    str_reset(out);
-    if (slash == NULL) {
-        str_addc(out, '.');
-        return;
-    }
-    if (slash == path) {
-        str_addc(out, '/');
-        return;
-    }
-    str_add(out, path, (size_t)(slash - path));
-}
-
 /* write_file -- len bytes of text to a path this process owns (a temporary;
  * the installed copy is made as the user). Returns 1 on success. */
 static int write_file(const char *path, const char *text, size_t len) {
@@ -82,7 +58,7 @@ static int write_file(const char *path, const char *text, size_t len) {
 static void mkdir_parent(const char *path) {
     Str dir;
     str_init(&dir);
-    dir_of(&dir, path);
+    osr_dir_of(&dir, path);
     osr_mkdir_p(str_text(&dir));
     str_free(&dir);
 }
@@ -96,8 +72,8 @@ static int install_transformed(const char *stem, const char *suffix,
     int ok;
 
     str_init(&tmp);
-    tmp_path(&tmp, stem, suffix);
-    if (!write_file(str_text(&tmp), str_text(text), text->len))
+    if (!osr_tmp_file(&tmp, stem, suffix)
+        || !write_file(str_text(&tmp), str_text(text), text->len))
         osr_die("could not write %s", str_text(&tmp));
     ok = osr_install_file(str_text(&tmp), dst);
     remove(str_text(&tmp));
@@ -147,8 +123,8 @@ static int write_as_user(const char *path, const char *text, size_t len) {
     int ok;
 
     str_init(&tmp);
-    tmp_path(&tmp, "osr-write-", "");
-    ok = write_file(str_text(&tmp), text, len)
+    ok = osr_tmp_file(&tmp, "write", "")
+         && write_file(str_text(&tmp), text, len)
          && osr_cp(str_text(&tmp), path, 0);
     remove(str_text(&tmp));
     str_free(&tmp);
@@ -315,9 +291,9 @@ static int py_merge(const char *base, const char *frag, const char *out_path) {
     int rc;
 
     str_init(&script);
-    tmp_path(&script, "osr-json-merge-", ".py");
-
-    fp = fopen(str_text(&script), "wb");
+    fp = NULL;
+    if (osr_tmp_file(&script, "json-merge", ".py"))
+        fp = fopen(str_text(&script), "wb");
     if (fp == NULL) {
         str_free(&script);
         return 0;
@@ -364,8 +340,8 @@ int osr_compose_json_config(const char *base, const char *frag,
     str_free(&name);
 
     str_init(&tmp);
-    tmp_path(&tmp, "osr-json-", ".json");
-    if (!py_merge(base, frag, str_text(&tmp))) {
+    if (!osr_tmp_file(&tmp, "json", ".json")
+        || !py_merge(base, frag, str_text(&tmp))) {
         remove(str_text(&tmp));
         str_free(&tmp);
         osr_die("compose_json_config: merging %s into %s failed", frag, base);
@@ -403,7 +379,7 @@ int osr_compose_starship_config(const char *base, const char *frag,
     free(bbuf);
     free(fbuf);
 
-    ok = install_transformed("osr-starship-", ".toml", &out, dst);
+    ok = install_transformed("starship", ".toml", &out, dst);
     str_free(&out);
     return ok;
 }
@@ -456,7 +432,7 @@ int osr_install_foot_palette(const char *src, const char *dst) {
         str_addc(&out, '\n');
     }
     free(buf);
-    ok = install_transformed("osr-foot-colors-", ".ini", &out, dst);
+    ok = install_transformed("foot-colors", ".ini", &out, dst);
     str_free(&out);
     return ok;
 }
@@ -516,7 +492,7 @@ int osr_install_alacritty_config(const char *src, const char *dst) {
         str_addc(&out, '\n');
     }
     free(buf);
-    ok = install_transformed("osr-alacritty-", ".toml", &out, dst);
+    ok = install_transformed("alacritty", ".toml", &out, dst);
     str_free(&out);
     return ok;
 }
@@ -1009,7 +985,7 @@ int osr_install_wallpaper_layer(const char *src, const char *dst) {
     free(buf);
     str_free(&wp);
 
-    ok = install_transformed("osr-wallpaper-layer-", "", &out, dst);
+    ok = install_transformed("wallpaper-layer", "", &out, dst);
     str_free(&out);
     return ok;
 }
@@ -1202,7 +1178,7 @@ static void absolute(Str *out, const char *path) {
     }
 
     str_init(&dir);
-    dir_of(&dir, path);
+    osr_dir_of(&dir, path);
     str_init(&base);
     base_of(&base, path);
     if (osr_absolute_dir(str_text(&dir), buf, sizeof(buf)))

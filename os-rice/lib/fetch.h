@@ -66,10 +66,15 @@ const char *osr_fetch_ensure(void);
  * on a failed fetch or under the theme-only flag. */
 int osr_fetch_buffer(Str *out, const char *url);
 
-/* osr_fetch_pipe_user -- `<fetch url> | <argv>`, the command run as the riced
- * account: an upstream installer script piped into an interpreter rather than
- * saved first. Returns 1 when the command exited 0; like a shell pipeline's
- * `$?`, the downloader's own status is not part of it. */
+/* osr_fetch_page -- osr_fetch_buffer for a lookup that must not hang: with
+ * curl a dead connection is given up on and retried, 20 seconds at most a
+ * try. */
+int osr_fetch_page(Str *out, const char *url);
+
+/* osr_fetch_pipe_user -- download url, then run argv as the riced account with
+ * the body on its stdin: an upstream installer script and its interpreter.
+ * Returns 1 when argv exited 0; a failed or empty download runs nothing and
+ * returns 0. */
 int osr_fetch_pipe_user(const char *url, char *const argv[]);
 
 /* osr_fetch_pipe_root -- osr_fetch_pipe_user with the command run as root. */
@@ -98,14 +103,6 @@ int osr_github_latest(Str *out, const char *repo);
 int osr_github_latest_quiet(Str *out, const char *repo);
 
 #ifndef _WIN32
-/* pid_t is POSIX-only and there is no fork on Windows, so these two stay
- * behind the guard; every caller is inside `#ifndef _WIN32` too. */
-
-/* osr_fetch_child -- fork the downloader named by backend (curl, wget,
- * busybox-wget) with its stdout on write_fd, for a payload that is piped
- * rather than saved. Returns its pid, -1 when the fork failed; the caller
- * closes write_fd and reaps the child. */
-pid_t osr_fetch_child(const char *backend, const char *url, int write_fd);
 
 /* osr_fetch_remote_size -- Content-Length of url from a HEAD (the last hop of
  * a redirect chain), -1 when unknown. */

@@ -5,6 +5,11 @@
 
 #include <stddef.h>
 
+OSR_MODULE("waylock", waylock, OSR_POSIX, THEMABLE)
+/* Its Wayland protocols are ones mutter does not implement. */
+OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_waylock(void) {
     static const char *const pkgs[] = { "waylock", NULL };
     int ok;

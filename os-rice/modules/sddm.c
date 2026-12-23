@@ -10,6 +10,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("sddm", sddm, OSR_POSIX, THEMABLE)
+
 int osrm_sddm(void) {
     static const char *const pkgs[] = { "sddm", "qt6-5compat",
                                         "qt6-declarative", "qt6-svg", NULL };

@@ -14,6 +14,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("networkmanager", networkmanager, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_networkmanager(void) {
     static const char *const pkgs[] = { "networkmanager",
                                         "network-manager-applet", "libnm",

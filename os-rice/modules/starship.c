@@ -28,7 +28,9 @@
 
 #include <stddef.h>
 
-int osrm_osrvv(void);
+OSR_MODULE("starship", starship, OSR_BOTH, THEMABLE)
+/* starship.toml is what runs osrvv. */
+OSR_NEED("module", "==", "osrvv", NEED_WARN)
 
 /* install_config -- ~/.config/starship.toml: the dotfiles base composed with
  * the theme's palette, or the base alone when the theme ships none. 1 when
@@ -72,6 +74,5 @@ int osrm_starship(void) {
 
     ok = osr_pkg_install_step("Installing Starship prompt", pkgs);
     ok = osr_step_nerd_font() && ok;
-    ok = osrm_osrvv() && ok;
     return install_config() && ok;
 }

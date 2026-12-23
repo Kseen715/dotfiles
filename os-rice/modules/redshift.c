@@ -14,6 +14,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("redshift", redshift, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 int osrm_redshift(void) {
     static const char *const pkgs[] = { "redshift", NULL };
     int ok;

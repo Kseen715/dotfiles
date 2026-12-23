@@ -13,7 +13,9 @@
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <string.h>
+
+OSR_MODULE("pipewire", pipewire, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_SKIP)
 
 int osrm_pipewire(void) {
     static const char *const old[] = {
@@ -30,10 +32,6 @@ int osrm_pipewire(void) {
                                         NULL };
     int ok;
 
-    if (strcmp(osr_mod_pkg(), "pacman") != 0) {
-        osr_info("PipeWire swap is Arch-only - skipping");
-        return 1;
-    }
     ok = osr_pkg_remove_step("Removing PulseAudio/JACK", old);
     return osr_pkg_install_step("Installing PipeWire + WirePlumber", pkgs)
            && ok;

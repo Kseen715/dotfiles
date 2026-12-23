@@ -237,7 +237,7 @@ else
     p_ok "(no non-ASCII bytes in program output, shell or C)"
 fi
 
-# A module is C, registered in lib/modules.c: nothing runs a .sh under
+# A module is a C file (lib/module.h): nothing runs a .sh under
 # modules/, so one there is dead on arrival.
 sec "no shell modules under modules/:"
 _sh_mods=""

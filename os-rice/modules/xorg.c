@@ -28,6 +28,9 @@
 #include <fnmatch.h>
 #include <stddef.h>
 
+OSR_MODULE("xorg", xorg, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* The two root-owned drop-ins this module writes, verbatim. */
 static const char *const XINITRC =
     "#!/bin/sh\n"

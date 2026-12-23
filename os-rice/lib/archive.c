@@ -1266,14 +1266,6 @@ static int extract_stream(const OsrExtract *o, int fmt) {
 
 #ifdef OSR_HAVE_ARCHIVE
 
-/* tmp_name -- out set to a scratch path under osr_tmpdir(), tagged with the
- * pid and depth so two runs and two layers cannot collide. */
-static int tmp_name(char *out, unsigned long out_sz, int depth) {
-    char base[64];
-    sprintf(base, "osr-ax-%ld-%d", osr_pid(), depth);
-    return osr_path_join(out, out_sz, osr_tmpdir(), base);
-}
-
 /* decode_into -- decompress the fmt stream at archive into out, metered as
  * phase. Returns 0, warned, when it cannot; out is left open. */
 static int decode_into(const char *archive, int fmt, FILE *out,
@@ -1417,7 +1409,7 @@ static int extract_plain(const OsrExtract *o, const char *tmp) {
  * scratch file, then extract that as the archive it is (a .tar.gz is a tar)
  * or, when it is none, as the payload itself. depth counts the layers. */
 static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
-    char tmp[OSR_PATH_MAX];
+    Str tmp;
     int inner, ok;
 
     if (depth >= MAX_DEPTH) {
@@ -1428,19 +1420,24 @@ static int extract_compressed(const OsrExtract *o, int fmt, int depth) {
     ok = stream_tar(o, fmt);
     if (ok >= 0) return ok;
 #endif
-    if (!tmp_name(tmp, sizeof(tmp), depth)) return 0;
-    ok = decode_to(o->archive, fmt, tmp);
+    str_init(&tmp);
+    if (!osr_tmp_file(&tmp, "unpack", "")) {
+        str_free(&tmp);
+        return 0;
+    }
+    ok = decode_to(o->archive, fmt, str_text(&tmp));
     if (ok) {
-        inner = sniff_file(tmp);
+        inner = sniff_file(str_text(&tmp));
         if (inner != FMT_UNKNOWN) {
             OsrExtract inner_o = *o;
-            inner_o.archive = tmp;
+            inner_o.archive = str_text(&tmp);
             ok = extract_vendored(&inner_o, inner, depth + 1);
         } else {
-            ok = extract_plain(o, tmp);
+            ok = extract_plain(o, str_text(&tmp));
         }
     }
-    remove(tmp);
+    remove(str_text(&tmp));
+    str_free(&tmp);
     return ok;
 }
 

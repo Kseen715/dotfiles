@@ -13,8 +13,11 @@
  * Idempotent (§2), user-local (~/.local/share/arocc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("arocc", arocc, OSR_POSIX, NOT_THEMABLE)
 
 int osrm_arocc(void) {
     static const char *const pkgs[] = { "build", "git", "zig", NULL };

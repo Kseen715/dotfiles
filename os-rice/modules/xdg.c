@@ -18,6 +18,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("xdg", xdg, OSR_POSIX, NOT_THEMABLE)
+
 /* refresh_caches -- rebuild the MIME and desktop-entry caches as root. Best
  * effort: a distro that regenerates them from a package hook has nothing for
  * this to do. */

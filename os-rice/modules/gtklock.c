@@ -9,6 +9,11 @@
 
 #include <stddef.h>
 
+OSR_MODULE("gtklock", gtklock, OSR_POSIX, THEMABLE)
+/* Its Wayland protocols are ones mutter does not implement. */
+OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 int osrm_gtklock(void) {
     static const char *const pkgs[] = { "gtklock", "gtklock-userinfo-module",
                                         NULL };

@@ -20,9 +20,13 @@
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
-#include "../lib/gnome.h"
 
 #include <stddef.h>
+
+OSR_MODULE("fuzzel", fuzzel, OSR_POSIX, THEMABLE)
+/* Its Wayland protocols are ones mutter does not implement. */
+OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
 
 int osrm_fuzzel(void) {
     static const char *const pkgs[] = { "fuzzel", NULL };
@@ -33,13 +37,6 @@ int osrm_fuzzel(void) {
 
     /* No osr_gnome_keybind: Super+R would move from wofi, which opens under
      * mutter, to a binary that exits on sight. */
-    if (osr_gnome_is_session()) {
-        osr_warn("fuzzel needs wlr-layer-shell, which mutter does not "
-                 "implement - it cannot open in a GNOME session");
-        osr_info("  leaving Super+R with wofi; use fuzzel from a wlroots "
-                 "session (Hyprland)");
-    }
-
     str_init(&dst);
     str_addzz(&dst, osr_mod_home(), "/.config/fuzzel/fuzzel.ini",
               (const char *)NULL);

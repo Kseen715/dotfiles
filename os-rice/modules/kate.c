@@ -19,6 +19,8 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("kate", kate, OSR_POSIX, THEMABLE)
+
 int osrm_kate(void) {
     static const char *const pkgs[] = { "kate", NULL };
     Str dst;

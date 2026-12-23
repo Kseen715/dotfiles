@@ -7,6 +7,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("qbittorrent", qbittorrent, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_qbittorrent(void) {
     static const char *const pkgs[] = { "qbittorrent", NULL };
     Str dir;

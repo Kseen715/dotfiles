@@ -19,6 +19,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("ufw", ufw, OSR_POSIX, NOT_THEMABLE)
+
 /* ufw_active -- 1 when `ufw status` reports an active firewall. */
 static int ufw_active(void) {
     char *argv[] = { (char *)"ufw", (char *)"status", NULL };

@@ -17,6 +17,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("gvfs", gvfs, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_gvfs(void) {
     static const char *const gvfs[] = { "gvfs",      "gvfs-mtp", "gvfs-gphoto2",
                                         "gvfs-smb",  "gvfs-afc", "gvfs-goa",

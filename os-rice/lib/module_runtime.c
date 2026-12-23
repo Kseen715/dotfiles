@@ -25,7 +25,6 @@
 #include <unistd.h>
 
 #define OSR_MODULE_RUNTIME_ABI "1"
-#define COMPILER_WORDS         16
 #define COMPILE_ARGS           32
 #define LOCK_TRIES             600
 #define LOCK_STALE_SECONDS     300
@@ -59,6 +58,9 @@ static unsigned long hash_bytes(unsigned long h, const char *p, size_t n) {
     }
     return h;
 }
+
+/* ModuleEntry -- a module's osrm_<name>. */
+typedef int (*ModuleEntry)(void);
 
 /* hash_file -- fold the contents of path into *h; 0 when it cannot be read. */
 static int hash_file(unsigned long *h, const char *path) {
@@ -95,22 +97,6 @@ static int mkdir_private(const char *path) {
     return ok;
 }
 
-/* split_words -- split buf in place at blanks into out; returns the word
- * count, 0 when there is none or more than cap. */
-static size_t split_words(char *buf, char **out, size_t cap) {
-    char *p = buf;
-    size_t n = 0;
-    while (*p != '\0') {
-        while (*p == ' ' || *p == '\t') p++;
-        if (*p == '\0') break;
-        if (n == cap) return 0;
-        out[n++] = p;
-        while (*p != '\0' && *p != ' ' && *p != '\t') p++;
-        if (*p != '\0') *p++ = '\0';
-    }
-    return n;
-}
-
 /* add_path -- out = a/b, without doubling a slash that ends a. */
 static void add_path(Str *out, const char *a, const char *b) {
     str_reset(out);
@@ -127,9 +113,8 @@ static int compile_module(const char *compiler, const char *root,
     /* Over 40 lines: one argv from the compiler words, the flags and the
      * paths, then the compiler's diagnostics on failure. */
     char *compiler_copy;
-    char *words[COMPILER_WORDS];
-    char *argv[COMPILE_ARGS];
-    size_t n, i, argc = 0;
+    char **argv;
+    size_t i, argc;
     Str include;
     Str diagnostics;
     int ok;
@@ -137,13 +122,16 @@ static int compile_module(const char *compiler, const char *root,
     compiler_copy = (char *)malloc(strlen(compiler) + 1);
     if (compiler_copy == NULL) osr_die_oom();
     strcpy(compiler_copy, compiler);
-    n = split_words(compiler_copy, words, COMPILER_WORDS);
-    if (n == 0) {
+    argv = (char **)malloc((strlen(compiler) / 2 + 1 + COMPILE_ARGS)
+                           * sizeof(char *));
+    if (argv == NULL) osr_die_oom();
+    argc = osr_split_words(compiler_copy, argv, 0);
+    if (argc == 0) {
+        free(argv);
         free(compiler_copy);
         osr_warn("empty module compiler command");
         return 0;
     }
-    for (i = 0; i < n; i++) argv[argc++] = words[i];
 
     str_init(&include);
     str_addzz(&include, "-I", root, "/lib", (const char *)NULL);
@@ -165,6 +153,7 @@ static int compile_module(const char *compiler, const char *root,
             osr_warnf("module compilation failed with %s", compiler);
     }
     str_freev(&diagnostics, &include, (Str *)NULL);
+    free(argv);
     free(compiler_copy);
     return ok;
 }
@@ -210,26 +199,35 @@ static const char *module_compiler(void) {
     return "cc";
 }
 
-/* module_hash -- the cache key of a module: a hash of its source, the two
- * headers it compiles against, the compiler, the flags, the ABI and the host.
- * 0 when one of the files cannot be read. */
+/* hash_headers -- fold every lib/ header into *h: a module may include any of
+ * them, and an object built against an old declaration still loads. */
+static int hash_headers(unsigned long *h, const char *root) {
+    Str dir, names, path, name;
+    const char *p;
+    int ok = 1;
+
+    str_initv(&dir, &names, &path, &name, (Str *)NULL);
+    add_path(&dir, root, "lib");
+    osr_list_dir(&names, str_text(&dir), NULL, ".h");
+    for (p = str_text(&names); ok && next_word(&p, &name);) {
+        str_addz(&name, ".h");
+        add_path(&path, str_text(&dir), str_text(&name));
+        ok = hash_file(h, str_text(&path));
+    }
+    str_freev(&dir, &names, &path, &name, (Str *)NULL);
+    return ok;
+}
+
+/* module_hash -- the cache key of a module: a hash of its source, the headers
+ * of lib/, the compiler, the flags, the ABI and the host. 0 when one of the
+ * files cannot be read. */
 static int module_hash(unsigned long *out, const char *root, const char *source,
                        const char *compiler) {
-    static const char *const headers[] = { "lib/module.h", "lib/common.h" };
     struct utsname uts;
     unsigned long hash = 2166136261UL;
-    Str header;
     size_t i;
-    int ok;
 
-    str_init(&header);
-    ok = hash_file(&hash, source);
-    for (i = 0; ok && i < sizeof(headers) / sizeof(headers[0]); i++) {
-        add_path(&header, root, headers[i]);
-        ok = hash_file(&hash, str_text(&header));
-    }
-    str_free(&header);
-    if (!ok) return 0;
+    if (!hash_file(&hash, source) || !hash_headers(&hash, root)) return 0;
 
     hash = hash_bytes(hash, compiler, strlen(compiler));
     for (i = 0; i < MODULE_CFLAGS_COUNT; i++)
@@ -283,22 +281,22 @@ static int build_object(const char *compiler, const char *root,
     return ok;
 }
 
-/* call_entry -- load object and return what its osrm_<name> returns ('-' in
- * name read as '_'), 0 when it cannot be loaded. An object that does not
- * load is deleted, so the next run compiles it again. */
-static int call_entry(const char *name, const char *object) {
+/* entry_of -- load object and return its osrm_<name> ('-' in name read as
+ * '_'), NULL when it cannot be loaded. An object that does not load is
+ * deleted, so the next run compiles it again. */
+static ModuleEntry entry_of(const char *name, const char *object) {
     Str symbol;
     const char *p;
     const char *error;
     void *handle;
     void *address;
-    int (*run)(void) = NULL;
+    ModuleEntry run = NULL;
 
     handle = dlopen(object, RTLD_NOW | RTLD_LOCAL);
     if (handle == NULL) {
         osr_warnf("cannot load module %s: %s", name, dlerror());
         unlink(object);
-        return 0;
+        return NULL;
     }
 
     str_init(&symbol);
@@ -313,12 +311,12 @@ static int call_entry(const char *name, const char *object) {
                   error != NULL ? error : "");
         dlclose(handle);
         str_free(&symbol);
-        return 0;
+        return NULL;
     }
     str_free(&symbol);
     /* ISO C has no cast from an object pointer to a function pointer. */
     memcpy(&run, &address, sizeof(run));
-    return run();
+    return run;
 }
 
 /* cache_dir -- append the module cache directory for this ABI to out, under
@@ -334,17 +332,19 @@ static void cache_dir(Str *out) {
               (const char *)NULL);
 }
 
-int osr_module_runtime_run(const char *name) {
+/* find_entry -- compile modules/<name>.c into the cache when it is not there
+ * and load it; NULL, warned, when any of that fails. */
+static ModuleEntry find_entry(const char *name) {
     const char *root = osr_mod_root();
     const char *compiler = module_compiler();
     unsigned long hash;
     char key[64];
     Str source, cache, object;
-    int ok = 0;
+    ModuleEntry entry = NULL;
 
     if (!valid_name(name)) {
         osr_warn("invalid C module name");
-        return 0;
+        return NULL;
     }
 
     str_initv(&source, &cache, &object, (Str *)NULL);
@@ -365,8 +365,17 @@ int osr_module_runtime_run(const char *name) {
               (const char *)NULL);
 
     if (build_object(compiler, root, str_text(&source), str_text(&object)))
-        ok = call_entry(name, str_text(&object));
+        entry = entry_of(name, str_text(&object));
 done:
     str_freev(&source, &cache, &object, (Str *)NULL);
-    return ok;
+    return entry;
+}
+
+int osr_module_runtime_load(const char *name) {
+    return find_entry(name) != NULL;
+}
+
+int osr_module_runtime_run(const char *name) {
+    ModuleEntry entry = find_entry(name);
+    return entry != NULL ? entry() : 0;
 }

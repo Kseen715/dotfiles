@@ -259,7 +259,7 @@ int main(void) {
     superio();
     coretemp();
     run("kvm");
-    said("guest - fans belong to the host",
+    said("fans needs virt == none, and this system has kvm - skipping",
          "in a VM the module does nothing: the hwmon it can see is not the "
          "hardware it would be steering");
     quiet_about("Installing fancontrol", "and installs nothing there either");

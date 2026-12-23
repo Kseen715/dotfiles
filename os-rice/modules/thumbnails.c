@@ -15,6 +15,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("thumbnails", thumbnails, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_thumbnails(void) {
     static const char *const thumbs[] = {
         "tumbler",    "ffmpegthumbnailer", "poppler-glib",           "libgsf",

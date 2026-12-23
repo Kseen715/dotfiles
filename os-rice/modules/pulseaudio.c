@@ -13,7 +13,9 @@
 #include "../lib/common.h"
 
 #include <stddef.h>
-#include <string.h>
+
+OSR_MODULE("pulseaudio", pulseaudio, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_SKIP)
 
 int osrm_pulseaudio(void) {
     static const char *const shims[] = { "pipewire-pulse", "pipewire-jack",
@@ -24,10 +26,6 @@ int osrm_pulseaudio(void) {
                                         "jack2",           NULL };
     int ok;
 
-    if (strcmp(osr_mod_pkg(), "pacman") != 0) {
-        osr_info("PulseAudio swap is Arch-only - skipping");
-        return 1;
-    }
     /* Removal first: the two stacks provide the same sockets, and installing
      * over the other one leaves whichever the package manager resolved last. */
     ok = osr_pkg_remove_step("Removing PipeWire audio shims", shims);

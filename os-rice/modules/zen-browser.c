@@ -16,6 +16,10 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("zen-browser", zen_browser, OSR_POSIX, THEMABLE)
+OSR_NEED("arch", "==", "x86_64|aarch64", NEED_FAIL)
+OSR_NEED("libc", "==", "glibc", NEED_FAIL)
+
 int osrm_zen_browser(void) {
     static const char *const pkgs[] = { "zen-browser", NULL };
     Str css, root;

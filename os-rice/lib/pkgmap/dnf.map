@@ -23,7 +23,7 @@ ueberzugpp-build-deps = vips-devel libsixel-devel openssl-devel tbb-devel libxcb
 
 # Fedora has no official starship package, so the official install script
 # (fastfetch is native on Fedora and passes through).
-starship = script:https://starship.rs/install.sh --yes
+starship = script:github:starship/starship https://starship.rs/install.sh --yes
 
 # fzf: needs >= 0.66 for --gutter (FZF_MIN, lib/build.h). Fedora rebuilds fzf
 # on every supported branch; an EOL branch keeps whatever it had when updates
@@ -317,3 +317,6 @@ PearDarkCursors =
 
 # JDK 17 for modules/sqldeveloper.c: the -no-jre zip carries no Java.
 jdk17 = java-17-openjdk-devel
+
+# onlyoffice: the vendor's own rpm repo.
+onlyoffice = source:provide_onlyoffice

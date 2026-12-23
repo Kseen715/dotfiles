@@ -13,6 +13,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("clang-23", clang_23, OSR_POSIX, NOT_THEMABLE)
+
 /* build_llvm -- osr_step's thunk for the LLVM builder. */
 static int build_llvm(void *ctx) {
     (void)ctx;

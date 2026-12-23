@@ -5,9 +5,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_helvum(void) {
-    static const char *const pkgs[] = { "helvum", NULL };
-    return osr_pkg_install_step("Installing Helvum", pkgs);
-}
+OSR_MODULE("helvum", helvum, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(helvum, "Installing Helvum", "helvum")

@@ -21,6 +21,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("cpu-microcodes", cpu_microcodes, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_cpu_microcodes(void) {
     static const char *const intel[] = { "intel-ucode", NULL };
     static const char *const amd[] = { "amd-ucode", NULL };

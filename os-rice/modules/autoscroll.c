@@ -33,6 +33,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("autoscroll", autoscroll, OSR_POSIX, NOT_THEMABLE)
+
 #define AS_BLINK "--enable-blink-features=MiddleClickAutoscroll"
 
 /* Mozilla profile roots: the classic one, the XDG one Firefox 154+ uses, the

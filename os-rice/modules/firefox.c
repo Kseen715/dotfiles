@@ -25,6 +25,8 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("firefox", firefox, OSR_POSIX, THEMABLE)
+
 /* Firefox's own profile roots after the classic ~/.mozilla/firefox, which it
  * still prefers when it exists:
  *

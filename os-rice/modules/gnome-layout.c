@@ -27,6 +27,10 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("gnome-layout", gnome_layout, OSR_POSIX, NOT_THEMABLE)
+/* A GNOME setting: elsewhere nothing reads it. */
+OSR_NEED("desktop", "==", "gnome", NEED_SKIP)
+
 #define GL_SCHEMA "org.gnome.desktop.input-sources"
 #define GL_TOGGLE "grp:alt_shift_toggle"
 
@@ -52,9 +56,6 @@ int osrm_gnome_layout(void) {
     Str value;
     char *argv[6];
     int rc;
-
-    /* Off GNOME the write lands in a database nothing reads. */
-    if (!osr_gnome_is_session()) return 1;
 
     str_initv(&existing, &value, (Str *)NULL);
     argv[0] = (char *)osr_gsettings();

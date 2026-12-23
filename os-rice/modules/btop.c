@@ -18,6 +18,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("btop", btop, OSR_POSIX, THEMABLE)
+
 int osrm_btop(void) {
     static const char *const pkgs[] = { "btop", NULL };
     Str dst;

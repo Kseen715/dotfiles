@@ -20,10 +20,12 @@
  */
 #include "../lib/module.h"
 #include "../lib/common.h"
+#include "../lib/needs.h"
 #include "../lib/service.h"
 
 #include <stddef.h>
-#include <string.h>
+
+OSR_MODULE("power", power, OSR_POSIX, NOT_THEMABLE)
 
 int osrm_power(void) {
     static const char *const pkgs[] = { "tlp",       "tlp-rdw",  "upower",
@@ -32,7 +34,6 @@ int osrm_power(void) {
     static const char *const ppd[] = { "power-profiles-daemon", NULL };
     static const char *const thermal[] = { "thermald", NULL };
     static const char *const switcheroo[] = { "switcheroo-control", NULL };
-    const char *cpu = env_str("OSR_CPU_MODEL", "");
     int ok;
 
     /* Never both: tlp and power-profiles-daemon each own the same knobs, and a
@@ -46,7 +47,7 @@ int osrm_power(void) {
     }
     ok = osr_pkg_install_step("Installing power management", pkgs);
 
-    if (strstr(cpu, "Intel") != NULL || strstr(cpu, "intel") != NULL) {
+    if (osr_need_met("cpu", "==", "intel")) {
         ok = osr_pkg_install_step("Installing thermald (Intel)", thermal) && ok;
         if (!osr_service_enable("thermald"))
             osr_warn("could not enable thermald");

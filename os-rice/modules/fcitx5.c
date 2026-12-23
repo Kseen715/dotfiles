@@ -25,6 +25,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("fcitx5", fcitx5, OSR_POSIX, THEMABLE)
+
 int osrm_fcitx5(void) {
     static const char *const base[] = { "fcitx5", "fcitx5-gtk", "fcitx5-qt",
                                         "fcitx5-configtool", NULL };

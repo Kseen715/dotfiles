@@ -7,6 +7,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("obs-studio", obs_studio, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_obs_studio(void) {
     static const char *const pkgs[] = { "obs-studio", NULL };
     Str dir;

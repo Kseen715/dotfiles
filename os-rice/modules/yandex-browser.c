@@ -29,6 +29,11 @@
 
 #include <stddef.h>
 
+OSR_MODULE("yandex-browser", yandex_browser, OSR_POSIX, NOT_THEMABLE)
+/* glibc: the newest symbol version the release asks for (objdump -T). */
+OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
+OSR_NEED("glibc", ">=", "2.25", NEED_FAIL)
+
 /* flatten_flags -- append flags.conf (one switch per line, `#` comments) to
  * out as the single argument string the browser takes: comments dropped,
  * every whitespace run (newlines, a CRLF's CR) one space, ends trimmed. */

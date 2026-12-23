@@ -21,6 +21,11 @@
 
 #include <stddef.h>
 
+OSR_MODULE("telegram", telegram, OSR_POSIX, THEMABLE)
+/* glibc: the newest symbol version the release asks for (objdump -T). */
+OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
+OSR_NEED("glibc", ">=", "2.28", NEED_FAIL)
+
 /* build_telegram -- the osr_step body: run the provide_telegram builder. */
 static int build_telegram(void *ctx) {
     (void)ctx;

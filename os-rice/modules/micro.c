@@ -19,6 +19,8 @@
 #include <stddef.h>
 #include <unistd.h>
 
+OSR_MODULE("micro", micro, OSR_POSIX, THEMABLE)
+
 int osrm_micro(void) {
     static const char *const pkgs[] = { "micro", NULL };
     Str dir, base, dst, frag;

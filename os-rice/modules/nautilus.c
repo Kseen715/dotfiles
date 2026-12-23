@@ -5,9 +5,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_nautilus(void) {
-    static const char *const pkgs[] = { "nautilus", NULL };
-    return osr_pkg_install_step("Installing Nautilus", pkgs);
-}
+OSR_MODULE("nautilus", nautilus, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(nautilus, "Installing Nautilus", "nautilus")

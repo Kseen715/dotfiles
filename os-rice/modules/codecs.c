@@ -15,6 +15,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("codecs", codecs, OSR_POSIX, NOT_THEMABLE)
+
 /* add_vaapi_drivers -- append to hw (n entries so far, room for max) the
  * VA-API/VDPAU drivers for each vendor in the OSR_GPU_VENDOR word list; a
  * laptop with switchable graphics has two, and wants both. Words past the

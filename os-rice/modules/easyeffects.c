@@ -9,6 +9,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("easyeffects", easyeffects, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_easyeffects(void) {
     static const char *const pkgs[] = { "easyeffects", NULL };
     static const char *const plugins[] = {

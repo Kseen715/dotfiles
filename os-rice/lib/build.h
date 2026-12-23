@@ -19,6 +19,10 @@
 /* osr_build_has -- is there a builder of this name in this build? */
 int osr_build_has(const char *fn);
 
+/* osr_build_app -- does the package name install from a GitHub release its
+ * module names (OSR_RELEASE, lib/module.h)? */
+int osr_build_app(const char *name);
+
 /* osr_build_run -- run the builder named fn and return its result; 0 for an
  * unknown name. A theme-only run skips it. */
 int osr_build_run(const char *fn);
@@ -213,19 +217,6 @@ int osr_run_installer(osr_artifact_kind kind, const char *file,
  * elevation is requested: a script that needs admin belongs behind a source:
  * builder that declares it. Returns 1 when the script exits 0. */
 int osr_run_install_script(const char *url, const char *name);
-
-/* osr_install_artifact -- fetch one artifact and install it, the body a
- * simple builder would otherwise repeat. `spec` is `[<kind>:]<source>`, where
- * <source> is as osr_artifact_url accepts and <kind> is inferred from the file
- * extension unless written (SETUP carries its silent switches comma-separated
- * after the kind: `setup,/S:<url>`).
- *
- * ZIP and EXE land under %LOCALAPPDATA%\osr\bin\<name> and go on PATH; MSI
- * and SETUP are handed to the vendor's installer. Returns 1 when
- * `test_command` resolves afterwards (or an installer succeeded); warns and
- * returns 0 otherwise. */
-int osr_install_artifact(const char *spec, const char *name,
-                         const char *test_command);
 
 /* OSR_CMD_MAX -- how long a command line a builder composes. Paths are
  * OSR_PATH_MAX (lib/common.h); a command line holds two of them plus flags. */

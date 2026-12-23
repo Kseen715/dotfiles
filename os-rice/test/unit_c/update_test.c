@@ -123,7 +123,7 @@ int main(void) {
     osr_sb_mkdir(&sb, "alone");
     osr_assert_rc(update("alone", (const char *)NULL), 0,
                   "a release update that downloaded its artifact succeeds");
-    osr_assert_log(&sb, "install -m 0755 ROOT/tmp/osr-v9.9.9-linux-",
+    osr_assert_log(&sb, "install -m 0755 ROOT/tmp/osr-update-",
                    "and installs the downloaded artifact over this binary");
 
     osr_sb_free(&sb);

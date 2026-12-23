@@ -470,15 +470,20 @@ int bld_install_local_pkg(const char *url, const char *file, const char *what) {
     const char *const *cmd = strcmp(mgr, "dnf") == 0      ? dnf
                              : strcmp(mgr, "pacman") == 0 ? pacman
                                                           : apt;
-    Str path;
+    Str path, suffix;
     char *argv[8];
     size_t n;
     int rc;
 
-    str_init(&path);
-    str_setz(&path, osr_tmpdir(), "/", file, (const char *)NULL);
-    if (!osr_fetch_download(url, path.p, 0))
+    /* The file's own name last: a manager tells the kind by the extension. */
+    str_initv(&path, &suffix, (Str *)NULL);
+    str_setz(&suffix, "-", file, (const char *)NULL);
+    if (!osr_tmp_file(&path, "pkg", str_text(&suffix))
+        || !osr_fetch_download(url, path.p, 0)) {
+        (void)unlink(str_text(&path));
         osr_die("failed to download %s", url);
+    }
+    str_free(&suffix);
 
     /* The package's dependencies come from the index. */
     osr_pkg_refresh_once();
@@ -624,12 +629,22 @@ void bld_rm_rf_root(const char *path) {
     (void)osr_run_root(argv);
 }
 
+/* move_root -- `mv <from> <to>` as root; 1 when it exited 0. */
+static int move_root(const char *from, const char *to) {
+    char *argv[4];
+    argv[0] = (char *)"mv";
+    argv[1] = (char *)from;
+    argv[2] = (char *)to;
+    argv[3] = NULL;
+    return osr_run_root(argv) == 0;
+}
+
 void bld_opt_install_tree(const char *prefix, const char *url, long size,
                           const char *marker, const char *what) {
+    /* Over 40 lines: stage, fetch, check, swap, each failing on its own. */
     Str tmp, archive, src, probe;
     char parent[OSR_PATH_MAX];
-    char *argv[4];
-    int ok;
+    int ok, had;
 
     str_initv(&tmp, &archive, &src, &probe, (Str *)NULL);
     osr_dirname(prefix, parent, sizeof(parent));
@@ -655,12 +670,17 @@ void bld_opt_install_tree(const char *prefix, const char *url, long size,
                 marker);
     }
 
-    bld_rm_rf_root(prefix);
-    argv[0] = (char *)"mv";
-    argv[1] = src.p;
-    argv[2] = (char *)prefix;
-    argv[3] = NULL;
-    ok = osr_run_root(argv) == 0;
+    /* The old tree is set aside, not deleted, until the new one is in place:
+     * a failed move puts it back. */
+    str_setz(&probe, str_text(&tmp), "/.previous", (const char *)NULL);
+    had = dir_exists(prefix);
+    ok = !had || move_root(prefix, str_text(&probe));
+    if (ok && !move_root(str_text(&src), prefix)) {
+        ok = 0;
+        if (had && !move_root(str_text(&probe), prefix))
+            osr_die("failed to install %s - the previous one is in %s", what,
+                    str_text(&probe));
+    }
     bld_rm_rf_root(str_text(&tmp));
     if (!ok) osr_die("failed to install %s into %s", what, prefix);
     str_freev(&tmp, &archive, &src, &probe, (Str *)NULL);

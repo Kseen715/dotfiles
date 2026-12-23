@@ -19,8 +19,8 @@
 
 /* provide_proteus -- build the theme and wallpaper picker from this repo's
  * Rust crate (../proteus, beside config/) into $OSR_HOME/.local/bin. It
- * reads this repo's themes, so source is the only route. Needs `rust`
- * before `proteus` in the rice (§4). */
+ * reads this repo's themes, so source is the only route. The rust
+ * module runs first where there is no cargo (§4). */
 static int provide_proteus(void) {
     Str cargo, src, manifest, root;
     char *argv[9];
@@ -130,6 +130,28 @@ static void apt_vendor_repo(const char *name, const char *key_url,
     str_freev(&tmp, &key, &list, &line, (Str *)NULL);
 }
 
+/* dnf_vendor_repo -- add a vendor's rpm repository at baseurl, its packages
+ * checked against the key at key_url, and refresh the index. $OSR_YUM_DIR
+ * stands in for /etc/yum.repos.d. Dies when the file cannot be written. */
+static void dnf_vendor_repo(const char *name, const char *key_url,
+                            const char *baseurl) {
+    Str path, body;
+
+    str_initv(&path, &body, (Str *)NULL);
+    str_setz(&path, env_str("OSR_YUM_DIR", "/etc/yum.repos.d"), "/", name,
+             ".repo", (const char *)NULL);
+    if (!file_exists(str_text(&path))) {
+        osr_infof("adding the %s dnf repository", name);
+        str_setz(&body, "[", name, "]\nname=", name, "\nbaseurl=", baseurl,
+                 "\nenabled=1\ngpgcheck=1\ngpgkey=", key_url, "\n",
+                 (const char *)NULL);
+        if (!osr_write_root(str_text(&path), str_text(&body)))
+            osr_die("failed to write %s", str_text(&path));
+        osr_pkg_refresh(); /* versions are looked up in dnf's cache alone */
+    }
+    str_freev(&path, &body, (Str *)NULL);
+}
+
 /* apt_install_from -- `apt-get install` one package from a repo just added,
  * dying on failure. */
 static void apt_install_from(const char *pkg) {
@@ -166,6 +188,32 @@ static int provide_yandex_browser(void) {
         osr_warn(
             "apt-get update failed after handing the Yandex repo to the vendor list");
     return 1;
+}
+
+/* provide_onlyoffice -- ONLYOFFICE Desktop Editors on Debian, Ubuntu and
+ * Fedora from the vendor's repositories, which no distro package replaces.
+ * The install is a native one, so a rerun upgrades it and a hold is kept. */
+static int provide_onlyoffice(void) {
+    static const char key[] =
+        "https://download.onlyoffice.com/GPG-KEY-ONLYOFFICE";
+    static const char uri[] = "download.onlyoffice.com/repo/debian";
+    static const char *const pkgs[] = { "onlyoffice-desktopeditors", NULL };
+    Str list;
+
+    str_init(&list);
+    str_setz(&list, env_str("OSR_APT_DIR", "/etc/apt"), "/sources.list.d/",
+             (const char *)NULL);
+    if (strcmp(osr_mod_pkg(), "dnf") == 0)
+        dnf_vendor_repo(
+            "onlyoffice", key,
+            "https://download.onlyoffice.com/repo/centos/main/noarch/");
+    else if (!osr_apt_repo_configured(uri, str_text(&list)))
+        /* "squeeze" is the vendor's one suite, for every release. */
+        apt_vendor_repo(
+            "onlyoffice", key, uri, "",
+            "https://download.onlyoffice.com/repo/debian squeeze main");
+    str_free(&list);
+    return osr_pkg_install(pkgs);
 }
 
 /* provide_gh_apt -- the GitHub CLI from GitHub's own apt repository, for the
@@ -599,6 +647,7 @@ const Builder bld_vendor[] = {
     { "provide_fastfetch_ppa", provide_fastfetch_ppa, 0, 0 },
     { "provide_firefox_mozilla", provide_firefox_mozilla, 0, 0 },
     { "provide_yandex_browser", provide_yandex_browser, 0, 0 },
+    { "provide_onlyoffice", provide_onlyoffice, 1, 0 },
     { "provide_proteus", provide_proteus, 0, 0 },
     { "provide_betterlockscreen", provide_betterlockscreen, 1, 0 },
     { "provide_autotiling", provide_autotiling, 0, 0 },

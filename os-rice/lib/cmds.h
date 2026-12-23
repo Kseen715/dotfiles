@@ -243,8 +243,28 @@ int osr_module_themable(const char *name);
 /* osr_module_has -- 1 when a module of that name exists. */
 int osr_module_has(const char *name);
 
-/* osr_module_run -- run a module in this process; 1 on success, and the
- * caller decides whether a failure ends the run. theme_only is the §6a pass:
+/* OSR_POSIX, OSR_WINDOWS, OSR_BOTH -- the systems a module is for, as its
+ * OSR_MODULE row says. */
+enum { OSR_POSIX = 1, OSR_WINDOWS = 2, OSR_BOTH = 3 };
+
+/* osr_module_systems -- which of them the module called name is for; 0 when
+ * there is none. */
+int osr_module_systems(const char *name);
+
+/* osr_module_packages -- the packages modules/<name>.c names, read out of its
+ * source, into the lines of names; the one its OSR_RELEASE row wants first
+ * into deps. Returns 0 when it also installs one whose name is not written
+ * there, -1 when there is no source to read. */
+int osr_module_packages(Str *names, Str *deps, const char *name);
+
+/* osr_module_check -- `osr module check`: print what each package of module and
+ * of the modules it needs is called on every distro. Returns 1 when one is not
+ * there. Overwrites the detected distro, so nothing may follow it. */
+int osr_module_check(const char *module);
+
+/* osr_module_run -- run a module in this process; 1 on success, 0 when it
+ * failed, -1 when this machine lacks something it needs and nothing was done.
+ * The caller decides whether either ends the run. theme_only is the §6a pass:
  * every mutating verb becomes a no-op for the rest of this process, and a
  * module with no theme layer is skipped. A real run of a themable module is
  * recorded with osr_installed_add. */

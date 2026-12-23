@@ -10,6 +10,10 @@
 
 #include <stddef.h>
 
+OSR_MODULE("curseforge", curseforge, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_FAIL)
+OSR_NEED("module", "==", "paru", NEED_FAIL)
+
 int osrm_curseforge(void) {
     const char *helper;
     char *argv[10];

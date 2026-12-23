@@ -108,14 +108,17 @@ and edit.
 
 ### D-4. A module is a C unit
 
-`modules/<name>.c` exports `int osrm_<name>(void)`, is registered in
-`lib/modules.c`, and calls only `lib/module.h`. The runner asks
+`modules/<name>.c` exports `int osrm_<name>(void)`, describes itself with
+`OSR_MODULE` and `OSR_NEED` rows, and calls only `lib/module.h`. `nob.c`
+collects the rows into `build/modules.gen.h`, from which `lib/modules.c` and
+`lib/needs.c` make their tables, so no list has to be kept in step with the
+files. The runner asks
 `osr_module_has(<name>)` per manifest entry. There are no shell modules
 (§11a).
 
 **One file, not one per OS.** A module both systems have is one function; it
 differs inside its body under one `#ifdef`, if at all. `modules/fastfetch.c`
-is the example. `nob.c` gives the object to whichever core the host builds.
+is the example, and its row says `OSR_BOTH`.
 
 ### D-4a. Static and runtime module backends
 
@@ -126,7 +129,7 @@ API:
   with every registry function pointer resolved at link time. It requires no
   compiler when modules run.
 - `./build/nob runtime` produces `build/osr-runtime`, with registry names,
-  session metadata and themable flags but no POSIX module objects. The first
+  needs and themable flags but no POSIX module objects. The first
   run of a registered name compiles its `modules/<name>.c` into a shared
   object, loads `osrm_<name>` with `dlopen`/`dlsym`, and invokes it through
   the same return contract. `./build/nob both` produces both outputs.
@@ -282,7 +285,16 @@ system and keeps the user's modified config files (`apt-get --only-upgrade`
 with `--force-confold`, `dnf upgrade`, `apk add -u`), and printed as
 `upgrading <pkg> <old> -> <new>`. On pacman, xbps and portage it is only
 reported: upgrading one package of a rolling distro is a partial upgrade, and
-the system upgrade brings it. The rule itself is in `AGENTS.md`.
+the system upgrade brings it. A `cargo:` package is upgraded, a `script:` one
+too when its row names the repository its releases are in, and an `aur:` one is
+reported. The rule itself is in `AGENTS.md`.
+
+On Arch, installing from newer package lists than the system was upgraded to
+is a partial upgrade as well, so lists are never refreshed alone. On a
+terminal osr asks once, before the first install, whether it may run
+`pacman -Syu`, and points at the Arch news, since some upgrades need manual
+steps. Without a yes it upgrades nothing and installs from the lists that are
+there. `OSR_SYSTEM_UPGRADE=1` or `=0` answers in advance.
 
 Holds and pins are part of the contract: never reinstall, upgrade or override
 a user-held, pinned or ignored package. That is "don't destroy user-defined
@@ -334,7 +346,7 @@ a function of the program (D-3).
 ```
 zsh      = zsh                                    # native (default)
 build    = gcc gcc-c++ make                       # native, one-to-many
-starship = script:https://starship.rs/install.sh  # curl | sh
+starship = script:https://starship.rs/install.sh  # downloaded, then run
 xcolor   = cargo:xcolor                           # where no package exists
 wleave   = aur:wleave                             # pacman.map only
 paru     = source:provide_paru                    # a builder in lib/build_*.c
@@ -345,7 +357,8 @@ each group; native rows still batch into one call. Every `source:` row names
 a builder in a `lib/build_*.c` table; a row naming one that does not exist is
 fatal rather than silently installing nothing, and a test asserts every row
 resolves. The package index is refreshed once per run, right before the
-first native install that needs it (`refresh_once`).
+first native install that needs it (`osr_pkg_refresh_once`), though each
+module runs in a process of its own.
 
 **Each provider owns its idempotency probe** - the tag drives the skip check,
 not just the install, or the §2 contract breaks.
@@ -354,17 +367,26 @@ not just the install, or the §2 contract breaks.
 | --- | --- | --- |
 | native | apt / dnf / pacman / ... | `dpkg -s` / `rpm -q` / `pacman -Q` |
 | cargo | `cargo install` | `cargo install --list` |
-| script | `curl ... \| sh` | `command -v <bin>` |
+| script | download, then `sh` | `command -v <bin>` |
 | aur | `$AUR_HELPER -S` | `pacman -Q` |
 | source | builder in `lib/build_*.c` | `command -v <bin>` or a marker file |
 
-**Prerequisites are ordinary manifest lines, in order** - `rust` before any
-`cargo:` row, `paru` before any `aur:` row. Manifest order **is** the
-dependency graph.
+**Modules run in manifest order, each after what it needs.** A module that
+cannot work without another names it in a row (§10):
+`OSR_NEED("module", "==", "pacman-multilib", NEED_FAIL)`. That one runs
+first, after its own needs, and once per run however many modules need it or
+whether the rice lists it too. The needs of the whole chain are checked
+before anything is installed. `nob` refuses to build modules that need each
+other in a loop, or one that needs a module that does not exist.
+
+Two modules need no row, because the package map already says so: `rust` runs
+before the first `cargo:` package on a machine without cargo, and `paru`
+before the first `aur:` package on one without an AUR helper.
 
 > [!note] `script:` installers are not checksum-pinned
 > Upstream drift is accepted for the convenience. Revisit only if a drifting
-> installer actually burns a run.
+> installer actually burns a run. A failed or cut-off download runs nothing:
+> the installer starts only once all of it is here.
 
 ---
 
@@ -554,7 +576,7 @@ bespoke, add a role rather than a literal file.
 Modules go through `osr_install_theme_layer(app, name, dst)`, which returns
 non-zero when the theme has neither a literal nor a template: the module's
 cue to fall back to its dotfiles default. Which modules carry a theme layer is
-the `themable` flag of their `lib/modules.c` row.
+the `THEMABLE` of their `OSR_MODULE` row.
 
 The GUI half is **[[proteus/README|Proteus]]**, a standalone Rust crate. It
 reads `theme.list` directly and shells out to `osr theme`, so neither half
@@ -661,21 +683,58 @@ require: init:systemd
 require: gpu:present
 ```
 
-| predicate | check |
-| --- | --- |
-| `arch:<m>` | `uname -m` (or `OSR_ARCH`) |
-| `init:<i>` | `OSR_INIT` |
-| `distro:<d>` | `OSR_DISTRO` |
-| `release:<c>` | `OSR_CODENAME` or `OSR_VERSION_ID` |
-| `cmd:<bin>` | `command -v` |
-| `gpu:present` | `/dev/dri/renderD*` or a detected GPU |
+| fact | compared with | is |
+| --- | --- | --- |
+| `kernel` | all | `uname -r` |
+| `windows` | all | the Windows build number: `10240` is the first Windows 10 |
+| `glibc` | all | `getconf GNU_LIBC_VERSION`; none on musl |
+| `release` | all | `OSR_VERSION_ID`; `==` and `!=` also `OSR_CODENAME` |
+| `ram`, `disk` | all | GiB installed; GiB free for `/opt`: `ram>=16GiB` |
+| `arch` | `==` `!=` | `uname -m` (or `OSR_ARCH`), or Debian's name |
+| `init`, `distro`, `pkg` | `==` `!=` | the detected facts |
+| `virt` | `==` `!=` | `OSR_VIRT`, `none` on bare metal |
+| `libc` | `==` `!=` | `glibc`, `musl` or `other` |
+| `cpu` | `==` `!=` | `intel`, `amd` |
+| `desktop` | `==` `!=` | a name in `XDG_CURRENT_DESKTOP` |
+| `session` | `==` `!=` | `x11`, `wayland`; met in any other session |
+| `admin` | `==` `!=` | `yes` with Administrator rights (Windows) |
+| `cmd` | `==` `!=` | `command -v` |
+| `kmod` | `==` `!=` | a driver in the kernel, or loadable into it |
+| `module` | `==` | another module, which runs first (§4); in a module only |
+| `gpu` | `==` `!=` | `present`: `/dev/dri/renderD*` or a detected GPU |
+
+"All" is `==` `!=` `<` `<=` `>` `>=`, by version number. `:` is the same as
+`==`, and a line has no spaces inside a predicate: `require: kernel>=5.10`.
 
 The value half may list alternatives with `|`
-(`require: distro:void|debian|ubuntu`) and holds when any branch does. Two
-`require:` lines already mean AND, so `|` is the only combinator needed.
+(`require: distro:void|debian|ubuntu`): `==` holds when any branch does, `!=`
+when none does. Two `require:` lines already mean AND, so `|` is the only
+combinator needed.
 
-`lib/preflight.c` dispatches each. Preflight runs on `osr switch` too: you
-cannot switch into a rice the hardware cannot run.
+`lib/preflight.c` parses each and `lib/needs.c` answers it. Preflight runs on
+`osr switch` too: you cannot switch into a rice the hardware cannot run.
+
+### A module's own needs
+
+A module states them in its own file with the same facts, one row each:
+`OSR_NEED("glibc", ">=", "2.28", NEED_FAIL)`. They are checked before the
+module runs. A module for both systems lists its needs of each together: one
+about a fact this system does not have, such as `glibc` on Windows or
+`windows` on Linux, does not apply. The last field says what an unmet one
+means:
+
+| level | meaning |
+| --- | --- |
+| `NEED_SKIP` | not meant for this system: skipped, a success |
+| `NEED_FAIL` | cannot work: a rice goes on without it, `osr module` fails |
+| `NEED_WARN` | may not work: said, and installed anyway |
+| `NEED_HINT` | about the running session: said by `osr module` only |
+
+A rice may be installed from a console or from the session it replaces, so
+the session never rules a module out. `osr module needs [name]` lists the
+rows and whether this machine meets them, for one module together with those
+of every module it needs. A row must hold on
+every distro; what one install route needs is that builder's own check.
 
 ### Tier 2 - functional capability probe, as an early module
 
@@ -867,7 +926,7 @@ one. `lib/ui.c` holds the ANSI step window and the console-API one.
 over two bodies.
 
 **A module is one function.** `int osrm_<name>(void)`, reading its context
-through `osr_mod_*`, registered once in `lib/modules.c`; `lib/module.c` is
+through `osr_mod_*`, described by its own `OSR_MODULE` row; `lib/module.c` is
 the module runtime on both systems. `modules/fastfetch.c` has a single
 `#ifdef`, over the one thing that differs (what to fall back to when a theme
 renders nothing).
@@ -920,7 +979,7 @@ Each difference is documented at the place it happens:
 | TOML/YAML manifests | a newline list is more readable and needs no parser |
 | per-commit QEMU CI | too slow; containers carry the per-commit matrix |
 | a plugin/hook framework | YAGNI: a module is one C function |
-| auto-resolved provider dependency DAG | manifest order is the graph (§4) |
+| choosing a provider by its dependencies | the map names one; its module runs first (§4) |
 | package removal on switch | risky, and hard to make idempotent |
 | provider fallback chains | non-deterministic; explicit tags are predictable |
 | pinning `curl \| sh` installers | accept upstream drift for the convenience |

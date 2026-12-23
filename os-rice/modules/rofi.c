@@ -14,6 +14,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("rofi", rofi, OSR_POSIX, THEMABLE)
+
 /* bind_gnome_launcher -- Super+R on a GNOME session runs rofi, taking the
  * chord from GNOME Shell and from wofi. Last launcher module installed owns
  * Super+R; wofi does the same to rofi. */

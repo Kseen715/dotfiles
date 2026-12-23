@@ -15,6 +15,10 @@
 
 #include <stddef.h>
 
+OSR_MODULE("pwsh", pwsh, OSR_WINDOWS, NOT_THEMABLE)
+/* The first Windows 10. */
+OSR_NEED("windows", ">=", "10240", NEED_FAIL)
+
 #ifdef _WIN32
 
 int osrm_pwsh(void) {
@@ -57,7 +61,7 @@ int osrm_pwsh(void) {
 #else /* !_WIN32 */
 
 /* Nothing in this tree's POSIX shell layers reads a pwsh profile, and the
- * module has no POSIX row in lib/modules.c, so this is never reached. */
+ * module's row says OSR_WINDOWS, so this is never reached. */
 int osrm_pwsh(void) { return 0; }
 
 #endif /* _WIN32 */

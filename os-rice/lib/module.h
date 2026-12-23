@@ -1,10 +1,10 @@
 /* lib/module.h -- the API a module written in C calls, on either system.
  *
  * A module is one translation unit at modules/<name>.c, exporting
- * `int osrm_<name>(void)` and registered in lib/modules.c, that installs one
- * thing: package, config, service. It is one file with one signature on every
- * system; where the systems differ, they differ inside lib/module.c, which has
- * a POSIX body and a Win32 body under this one contract.
+ * `int osrm_<name>(void)` and describing itself with OSR_MODULE, that installs
+ * one thing: package, config, service. It is one file with one signature on
+ * every system; where the systems differ, they differ inside lib/module.c,
+ * which has a POSIX body and a Win32 body under this one contract.
  *
  * The runner calls a module after osr_detect and osr_resolve_user, so the
  * facts are already exported (OSR_PKG, OSR_DISTRO, OSR_USER, OSR_HOME,
@@ -22,6 +22,59 @@
 #define OSR_MODULE_H
 
 #include "common.h"
+
+/* --- how a module describes itself -----------------------------------------
+ * Under the includes of modules/<name>.c:
+ *
+ *   OSR_MODULE("mako", mako, OSR_POSIX, THEMABLE)
+ *   OSR_NEED("desktop", "!=", "gnome", NEED_HINT)
+ *
+ * OSR_MODULE is the name `osr module` takes, the function's suffix, the
+ * systems it runs on (OSR_POSIX, OSR_WINDOWS, OSR_BOTH) and whether it reads
+ * the resolved theme (THEMABLE, NOT_THEMABLE).
+ *
+ * Each OSR_NEED after it is one thing that module needs of the machine: a
+ * fact, an operator, a value and what an unmet one means (lib/needs.h). It
+ * must hold on every distro the module runs on; what one install route needs
+ * is that builder's own check. A need of something only the other system has,
+ * a glibc or a Windows build, does not apply here and is passed over.
+ *
+ *   OSR_NEED("module", "==", "osrvv", NEED_FAIL)
+ *
+ * runs the osrvv module first, once per run however many need it, and holds
+ * only when that one's own needs do; with NEED_WARN this module still runs
+ * when that one fails. nob.c refuses a name that is no module
+ * and modules that need each other in a loop. rust and paru need no row: a
+ * cargo: or aur: package brings them (osr_pkg_module).
+ *
+ * nob.c copies these rows, and OSR_RELEASE, out of every modules/ file, by the
+ * macro's name at the start of a line, into build/modules.gen.h, from which
+ * lib/modules.c, lib/needs.c and lib/build_apps.c make their tables. Here they
+ * only declare the function. No semicolon: ISO C has no empty declaration.
+ * ------------------------------------------------------------------------- */
+#define OSR_MODULE(name, fn, systems, theme) int osrm_##fn(void);
+#define OSR_NEED(fact, op, value, unmet)
+
+/* OSR_RELEASE -- a GitHub release that installs the package app: its title,
+ * its repository, a package to install first (a name for lib/pkgmap/, where it
+ * may be empty), the asset for Linux and for Windows, and how the Linux one
+ * installs (lib/build_apps.c):
+ *
+ *   RELEASE_PACKAGE  a native package where the manager is apt, dnf or
+ *                    pacman, else a tarball of bin/ and share/. It carries
+ *                    `<app>-cli`, asked for the installed version.
+ *   RELEASE_SCRIPT   a tarball whose install.sh writes ~/.local
+ *
+ * In an asset's name {version} is the release, {arch} the machine (x86_64 or
+ * aarch64; x64 or arm64 on Windows) and {pkg} the package's suffix, .tar.gz
+ * for a tarball. The package needs no map row: a row overrides the release. */
+#define OSR_RELEASE(app, title, repo, deps, posix_asset, win_asset, how)
+
+/* OSR_PACKAGES -- the whole of a module that only installs packages: names is
+ * one string of them, separated by spaces, installed in one step called
+ * desc. */
+#define OSR_PACKAGES(fn, desc, names) \
+    int osrm_##fn(void) { return osr_pkg_install_words(desc, names); }
 
 /* --- what the module was given --------------------------------------------
  * Each accessor returns a string borrowed from the environment, never NULL.
@@ -91,6 +144,13 @@ int osr_step_try(const char *desc, int (*fn)(void *ctx), void *ctx);
 /* osr_pkg_install_step -- osr_pkg_install inside a step, fatal on failure:
  * the shape almost every module opens with. */
 int osr_pkg_install_step(const char *desc, const char *const names[]);
+/* osr_pkg_install_words -- the same for names in one string, separated by
+ * spaces. */
+int osr_pkg_install_words(const char *desc, const char *names);
+/* osr_pkg_module -- the module that provides what a map row's right-hand side
+ * installs through ("cargo:ouch" -> "rust"), NULL when it needs none. The
+ * install steps above run it first on a box without. */
+const char *osr_pkg_module(const char *spec);
 /* osr_pkg_install_step_try -- the same, non-fatal: for a package the rice
  * would like but can live without. Returns 1 on success. */
 int osr_pkg_install_step_try(const char *desc, const char *const names[]);
@@ -158,6 +218,10 @@ int osr_run_root_capture(char *const argv[], Str *out);
  * whose answer depends on that account (git's view of a repo it owns). */
 int osr_run_user_capture(char *const argv[], Str *out);
 
+/* osr_free_mib -- the free space of the filesystem dir is on, in MiB; 0 when
+ * it cannot be read. POSIX only. */
+long osr_free_mib(const char *dir);
+
 /* osr_have_cmd -- `command -v <name>`: 1 when name is on PATH. */
 int osr_have_cmd(const char *name);
 
@@ -217,6 +281,16 @@ int osr_pkg_remove(const char *const names[]);
 /* osr_pkg_remove_step -- osr_pkg_remove inside a step, fatal on failure. */
 int osr_pkg_remove_step(const char *desc, const char *const names[]);
 
+/* osr_pkg_share_refresh -- call once before a run's first step: from then on
+ * one refresh counts for every step, though each runs in its own process. */
+void osr_pkg_share_refresh(void);
+/* osr_pkg_ask_upgrade -- on Arch and a terminal, ask whether this run may
+ * upgrade the whole system before it installs ($OSR_SYSTEM_UPGRADE=1 or 0
+ * answers in advance). Without a yes nothing is upgraded. */
+void osr_pkg_ask_upgrade(void);
+/* osr_pacman_has_list -- did pacman ever fetch the package list of repo (NULL:
+ * of any)? $OSR_PACMAN_SYNC is where the lists are, for the unit tests. */
+int osr_pacman_has_list(const char *repo);
 /* osr_pkg_refresh -- bring the package index up to date, every call. Call it
  * after changing what the index covers (enabling a repository); the install
  * path already refreshes once per run on its own. */
@@ -360,6 +434,9 @@ int osr_install_theme_layer(const char *app, const char *name, const char *dst);
  * stale, load it into this process, and call its osrm_<name>. Only in the
  * runtime-module build; static builds dispatch directly. */
 int osr_module_runtime_run(const char *name);
+/* osr_module_runtime_load -- all of that but the running: does the module
+ * compile, and does this host have everything it calls? */
+int osr_module_runtime_load(const char *name);
 #endif
 
 #endif /* OSR_MODULE_H */

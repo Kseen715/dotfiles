@@ -10,10 +10,12 @@
  * C89.
  */
 #include "../lib/module.h"
-#include "../lib/elevate.h"
 #include "../lib/ui.h"
 
 #include <stddef.h>
+
+OSR_MODULE("win-update", win_update, OSR_WINDOWS, NOT_THEMABLE)
+OSR_NEED("admin", "==", "yes", NEED_FAIL)
 
 #ifdef _WIN32
 
@@ -30,9 +32,6 @@ static void try_step(const char *desc, const char *cmd) {
 
 int osrm_win_update(void) {
     if (osr_theme_only()) return osr_theme_only_skip("win-update");
-
-    /* One prompt, before any trigger: both drive a machine-wide service. */
-    osr_elevate_now("installing Windows updates is a machine-wide change.");
 
     try_step("windows update: scan (wuauclt)", "wuauclt /detectnow");
     try_step("windows update: install (wuauclt)", "wuauclt /updatenow");

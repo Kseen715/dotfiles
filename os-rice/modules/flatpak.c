@@ -13,6 +13,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("flatpak", flatpak, OSR_POSIX, NOT_THEMABLE)
+
 int osrm_flatpak(void) {
     static const char *const pkgs[] = { "flatpak", NULL };
     char *argv[8];

@@ -288,7 +288,9 @@ int main(void) {
     osr_assert_log_is(
         &sb,
         "sudo -u tester mkdir -p ROOT/home/.config/osr\n"
-        "sudo -u tester tee ROOT/home/.config/osr/state.yaml\n",
+        "sudo -u tester tee ROOT/home/.config/osr/state.yaml.new\n"
+        "sudo -u tester mv -f ROOT/home/.config/osr/state.yaml.new "
+        "ROOT/home/.config/osr/state.yaml\n",
         "both the mkdir and the write run as the target user, so everything "
         "under their home stays theirs");
     file_is(HEAD "theme: \"nord\"\n",
@@ -350,9 +352,36 @@ int main(void) {
     osr_assert_log_is(
         &sb,
         "sudo -u tester mkdir -p ROOT/home/.config/osr\n"
-        "sudo -u tester tee ROOT/home/.config/osr/state.yaml\n",
+        "sudo -u tester tee ROOT/home/.config/osr/state.yaml.new\n"
+        "sudo -u tester mv -f ROOT/home/.config/osr/state.yaml.new "
+        "ROOT/home/.config/osr/state.yaml\n",
         "installed add: written as the target user, exactly as a scalar write "
         "is -- a root-owned file here would break the next apply they run");
+
+    /* A typo from a hand edit: what stands above it is still known, and a
+     * write keeps the whole file beside the one it can no longer extend. */
+    seed("rice: xin\nbad: [unclosed\napplied: today\n");
+    osr_assert_rc(set("theme", "nord"), 0, "syntax error: the write succeeds");
+    osr_assert_err(&sb, "has a syntax error", "syntax error: and it is said");
+    file_is(HEAD "rice: \"xin\"\ntheme: \"nord\"\n",
+            "syntax error: the keys above it are kept");
+    {
+        char *bad = h_slurp(osr_sb_at(&sb, STATE ".bad"));
+        osr_assert_eq("rice: xin\nbad: [unclosed\napplied: today\n", bad,
+                      "syntax error: and the broken file is kept whole");
+        free(bad);
+    }
+
+    /* Where it cannot be kept, it is not written over either. */
+    seed("rice: xin\nbad: [unclosed\napplied: today\n");
+    osr_sb_mkdir(&sb, STATE ".bad/x");
+    osr_sb_stub(&sb, "cp", 1);
+    osr_assert_rc(set("theme", "nord"), 1,
+                  "syntax error: no copy of it, no write");
+    file_is("rice: xin\nbad: [unclosed\napplied: today\n",
+            "syntax error: and the file is as it was");
+    osr_sb_rm(&sb, "bin/cp");
+    osr_sb_real(&sb, "cp");
 
     /* ================================================================
      * 7. The flat file that came before
@@ -420,7 +449,7 @@ int main(void) {
     if (access("/dev/full", W_OK) == 0) {
         seed_legacy("rice=i3\ntheme=nord\n");
         osr_sb_mkdir(&sb, "home/.config/osr");
-        if (symlink("/dev/full", osr_sb_at(&sb, STATE)) != 0)
+        if (symlink("/dev/full", osr_sb_at(&sb, STATE ".new")) != 0)
             h_die("symlink /dev/full");
         osr_sb_env(&sb, "OSR_USER", "");
         osr_sb_reset(&sb);

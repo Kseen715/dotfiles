@@ -18,6 +18,11 @@
 #include "../lib/common.h"
 #include "../lib/gnome.h"
 
+OSR_MODULE("gnome-focus", gnome_focus, OSR_POSIX, NOT_THEMABLE)
+/* An extension of the GNOME Shell. */
+OSR_NEED("cmd", "==", "gnome-shell", NEED_FAIL)
+OSR_NEED("session", "==", "wayland", NEED_HINT)
+
 #define GF_UUID "stealmyfocus@kleinernik.gmail.com"
 
 int osrm_gnome_focus(void) {

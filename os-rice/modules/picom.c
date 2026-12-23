@@ -21,6 +21,9 @@
 
 #include <stddef.h>
 
+OSR_MODULE("picom", picom, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 int osrm_picom(void) {
     static const char *const pkgs[] = { "picom", NULL };
     Str src, dst;

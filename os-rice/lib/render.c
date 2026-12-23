@@ -181,11 +181,11 @@ int osr_theme_source(Str *out, const char *app, const char *name,
                      int *is_temp) {
     const char *theme_dir = osr_mod_theme_dir();
     const char *theme = osr_mod_theme();
-    Str path, tmp, base;
+    Str path, tmp, base, suffix;
     int ok = 0;
 
     *is_temp = 0;
-    str_initv(&path, &tmp, &base, (Str *)NULL);
+    str_initv(&path, &tmp, &base, &suffix, (Str *)NULL);
     if (*theme_dir != '\0') {
         str_addzz(&path, theme_dir, "/config/", app, "/", name,
                   (const char *)NULL);
@@ -197,15 +197,17 @@ int osr_theme_source(Str *out, const char *app, const char *name,
         str_setz(&path, osr_mod_dotfiles(), "/", app, "/", name, ".tmpl",
                  (const char *)NULL);
         base_of(&base, name);
-        str_addzz(&tmp, osr_tmpdir(), "/osr-theme-", app, "-",
-                  (const char *)NULL);
-        str_addl(&tmp, osr_pid());
-        str_addzz(&tmp, "-", str_text(&base), (const char *)NULL);
+        str_setz(&suffix, "-", str_text(&base), (const char *)NULL);
         ok = file_exists(str_text(&path))
-             && osr_render_template(str_text(&path), str_text(&tmp), theme);
+             && osr_tmp_file(&tmp, "theme", str_text(&suffix));
+        if (ok
+            && !osr_render_template(str_text(&path), str_text(&tmp), theme)) {
+            remove(str_text(&tmp));
+            ok = 0;
+        }
         if (ok) str_add(out, str_text(&tmp), tmp.len);
         *is_temp = ok;
     }
-    str_freev(&path, &tmp, &base, (Str *)NULL);
+    str_freev(&path, &tmp, &base, &suffix, (Str *)NULL);
     return ok;
 }

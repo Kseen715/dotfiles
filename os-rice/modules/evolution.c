@@ -34,6 +34,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("evolution", evolution, OSR_POSIX, THEMABLE)
+
 /* trim_line -- the len bytes at start into out, without leading blanks, a
  * trailing comment and trailing blanks. Only a # after whitespace starts a
  * comment, so a hex color (`citation-color '#d98cae'`) survives; a whole-line

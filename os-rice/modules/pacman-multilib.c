@@ -10,17 +10,31 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("pacman-multilib", pacman_multilib, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("pkg", "==", "pacman", NEED_SKIP)
+
+/* pacman_conf -- the file to enable the repo in ($OSR_PACMAN_CONF for the unit
+ * tests, §11). */
+static const char *pacman_conf(void) {
+    return env_str("OSR_PACMAN_CONF", "/etc/pacman.conf");
+}
+
+/* has_packages -- can pacman install from [multilib]? Its list comes with a
+ * full upgrade, which is the user's to agree to: 0, saying so, without one. */
+static int has_packages(void) {
+    if (!osr_pacman_has_list(NULL) || osr_pacman_has_list("multilib")) return 1;
+    osr_warn("[multilib] is enabled but its package list is not here yet - "
+             "run `pacman -Syu`, then this again");
+    return 0;
+}
+
 int osrm_pacman_multilib(void) {
     char *buf;
     size_t len;
-    char *argv[5];
+    char *argv[6];
     int enabled = 0;
 
-    if (strcmp(osr_mod_pkg(), "pacman") != 0) {
-        osr_info("multilib is Arch-only - skipping");
-        return 1;
-    }
-    buf = slurp("/etc/pacman.conf", &len);
+    buf = slurp(pacman_conf(), &len);
     if (buf != NULL) {
         size_t pos = 0;
         Line l;
@@ -29,8 +43,8 @@ int osrm_pacman_multilib(void) {
         free(buf);
     }
     if (enabled) {
-        osr_info("[multilib] already enabled in /etc/pacman.conf - skipping");
-        return 1;
+        osr_infof("[multilib] already enabled in %s - skipping", pacman_conf());
+        return has_packages();
     }
     /* A shell, deliberately: the append IS the mutation, and `sh -c` keeps it
      * one privileged command rather than a read, an edit and a write. */
@@ -38,10 +52,12 @@ int osrm_pacman_multilib(void) {
     argv[1] = (char *)"-c";
     argv[2] = (char *)"printf \"\\n[multilib]\\n"
                       "Include = /etc/pacman.d/mirrorlist\\n\" "
-                      ">> /etc/pacman.conf";
-    argv[3] = NULL;
+                      ">> \"$1\"";
+    argv[3] = (char *)"sh";
+    argv[4] = (char *)pacman_conf();
+    argv[5] = NULL;
     if (!osr_run_step_root("Enabling [multilib] repository", argv)) return 0;
     /* The index does not know about the repo that was just enabled. */
     osr_pkg_refresh();
-    return 1;
+    return has_packages();
 }

@@ -26,6 +26,8 @@
 
 #include <stddef.h>
 
+OSR_MODULE("ghostty", ghostty, OSR_POSIX, THEMABLE)
+
 static const char GSK_CAIRO_SCRIPT[] =
     "sed -i \"/^GSK_RENDERER=/d\" /etc/environment\n"
     "printf \"GSK_RENDERER=cairo\\n\" >>/etc/environment\n";

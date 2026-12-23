@@ -111,13 +111,19 @@ Configured to the rules above; `sh test/lint.sh` fails on unformatted code.
 - `lib/`: the core. `lib/module.h` is the API a module calls;
   `lib/pkgmap/` and `lib/servicemap/` translate package and service names
   per manager and init.
-- `modules/<name>.c`: one module each, `int osrm_<name>(void)`, registered
-  in `lib/modules.c`. `modules/src/`: payloads built on the target machine.
+- `modules/<name>.c`: one module each, `int osrm_<name>(void)`, described by
+  its own `OSR_MODULE`, `OSR_NEED` and `OSR_RELEASE` rows (`lib/module.h`),
+  which `nob.c` collects: there is no list to add it to. `osr module check
+  <name>` shows what its packages are called on every distro.
+  `modules/src/`: payloads built on the target machine.
   `modules/WINDOWS.md`: the `win-` modules.
 - `rices/<name>/rice.list`: what a rice installs. `themes/<name>/`: its
   palette, wallpapers and theme-owned config layers.
 - `test/unit_c/`: the C unit tests, run by `./build/nob test`.
   `test/lint.sh`: the checks above. `test/matrix.sh`: the install run in
   distro containers. `test/xp.sh`: the Windows XP import check.
+  `test/glibc.sh`: the glibc needs against the newest releases.
+  `test/nob_modules.sh`, `test/runtime_modules.sh`: what `nob` refuses, and
+  that every module loads in the runtime build; `nob test` runs both.
 - `thirdparty/`: vendored single-header libraries and the scripts that
   amalgamate them; `thirdparty/VENDOR.md` says why each is there.

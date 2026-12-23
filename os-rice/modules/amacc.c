@@ -22,8 +22,11 @@
  * Idempotent (§2), user-local (~/.local/share/amacc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("amacc", amacc, OSR_POSIX, NOT_THEMABLE)
 
 int osrm_amacc(void) {
     static const char *const pkgs[] = { "build", "git", "arm-cross", NULL };

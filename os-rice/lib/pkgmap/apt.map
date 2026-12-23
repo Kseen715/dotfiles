@@ -44,10 +44,10 @@ fastfetch@bookworm = source:provide_fastfetch_deb
 fastfetch@jammy    = source:provide_fastfetch_ppa
 fastfetch@noble    = source:provide_fastfetch_ppa
 
-starship@bullseye = script:https://starship.rs/install.sh --yes
-starship@bookworm = script:https://starship.rs/install.sh --yes
-starship@jammy    = script:https://starship.rs/install.sh --yes
-starship@noble    = script:https://starship.rs/install.sh --yes
+starship@bullseye = script:github:starship/starship https://starship.rs/install.sh --yes
+starship@bookworm = script:github:starship/starship https://starship.rs/install.sh --yes
+starship@jammy    = script:github:starship/starship https://starship.rs/install.sh --yes
+starship@noble    = script:github:starship/starship https://starship.rs/install.sh --yes
 
 # chafa: yazi needs >= 1.16.0 (it passes --probe, added in that release) or the
 # image preview renders nothing (CHAFA_MIN in lib/build.h). Every apt release
@@ -120,6 +120,9 @@ libadwaita-dev = libadwaita-1-dev
 # Yandex Browser is in no Debian/Ubuntu archive; the vendor runs its own apt
 # repo (modules/yandex-browser.c), which the builder adds before installing.
 yandex-browser = source:provide_yandex_browser
+
+# onlyoffice: the vendor's own apt repo, for every release alike.
+onlyoffice = source:provide_onlyoffice
 
 # Zen Browser is in no Debian/Ubuntu archive and runs no apt repo: the upstream
 # release tarball, which updates itself, in /opt/zen (no flatpak).

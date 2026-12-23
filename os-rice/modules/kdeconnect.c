@@ -14,9 +14,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_kdeconnect(void) {
-    static const char *const pkgs[] = { "kdeconnect", NULL };
-    return osr_pkg_install_step("Installing KDE Connect", pkgs);
-}
+OSR_MODULE("kdeconnect", kdeconnect, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(kdeconnect, "Installing KDE Connect", "kdeconnect")

@@ -4,9 +4,6 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_discord(void) {
-    static const char *const pkgs[] = { "discord", NULL };
-    return osr_pkg_install_step("Installing Discord", pkgs);
-}
+OSR_MODULE("discord", discord, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
+OSR_PACKAGES(discord, "Installing Discord", "discord")

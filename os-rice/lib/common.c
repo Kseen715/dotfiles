@@ -450,6 +450,21 @@ static void say(void (*emit)(const char *), const char *fmt, va_list ap) {
     emit(buf);
 }
 
+int osr_ver_cmp(const char *a, const char *b) {
+    while (*a != '\0' || *b != '\0') {
+        long x = 0;
+        long y = 0;
+        while (*a >= '0' && *a <= '9') x = x * 10 + (*a++ - '0');
+        while (*b >= '0' && *b <= '9') y = y * 10 + (*b++ - '0');
+        if (x != y) return x > y ? 1 : -1;
+        while (*a != '\0' && *a != '.') a++;
+        while (*b != '\0' && *b != '.') b++;
+        if (*a == '.') a++;
+        if (*b == '.') b++;
+    }
+    return 0;
+}
+
 void osr_infof(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -491,22 +506,6 @@ void osr_die(const char *fmt, ...) {
     say(osr_error_line, fmt, ap);
     va_end(ap);
     exit(1);
-}
-
-void osr_stepf(unsigned long n, unsigned long total, const char *fmt, ...) {
-    char msg[OSR_LOG_MSG_MAX];
-    char prefix[48]; /* fits two 20-digit unsigned longs */
-    va_list ap;
-
-    va_start(ap, fmt);
-    format_msg(msg, fmt, ap);
-    va_end(ap);
-
-    if (total > 0)
-        sprintf(prefix, "[%02lu/%02lu] ", n, total);
-    else
-        prefix[0] = '\0';
-    log_now(stdout, "OSR_CYAN", "[INFO]", prefix, msg);
 }
 
 void osr_info(const char *msg) {
@@ -659,6 +658,41 @@ int osr_on_termux(void) {
     }
     answer = dir_exists("/data/data/com.termux/files/usr");
     return answer;
+}
+
+int has_line(const Str *list, const char *text) {
+    size_t n = strlen(text), pos = 0;
+    Line line;
+
+    while (next_line(str_text(list), list->len, &pos, &line))
+        if (line.len == n && memcmp(line.start, text, n) == 0) return 1;
+    return 0;
+}
+
+int add_line(Str *list, const char *text) {
+    if (has_line(list, text)) return 0;
+    str_addzz(list, text, "\n", (const char *)NULL);
+    return 1;
+}
+
+size_t osr_split_words(char *s, char **argv, size_t argc) {
+    while (*s != '\0') {
+        while (is_space(*s)) *s++ = '\0';
+        if (*s == '\0') break;
+        argv[argc++] = s;
+        while (*s != '\0' && !is_space(*s)) s++;
+    }
+    return argc;
+}
+
+int next_word(const char **p, Str *word) {
+    const char *s = *p;
+
+    str_reset(word);
+    while (is_space(*s)) s++;
+    while (*s != '\0' && !is_space(*s)) str_addc(word, *s++);
+    *p = s;
+    return word->len > 0;
 }
 
 int next_line(const char *buf, size_t buf_len, size_t *pos, Line *out) {
@@ -1076,6 +1110,20 @@ int osr_path_join(char *out, unsigned long out_sz, const char *a,
     return 1;
 }
 
+void osr_dir_of(Str *out, const char *path) {
+    const char *slash = strrchr(path, '/');
+#ifdef _WIN32
+    const char *back = strrchr(path, '\\');
+
+    if (back != NULL && (slash == NULL || back > slash)) slash = back;
+#endif
+    str_reset(out);
+    if (slash == NULL)
+        str_addc(out, '.');
+    else
+        str_add(out, path, slash == path ? 1 : (size_t)(slash - path));
+}
+
 void osr_dirname(const char *path, char *out, unsigned long out_sz) {
     const char *fwd = strrchr(path, '/');
     const char *back = strrchr(path, '\\');
@@ -1108,19 +1156,6 @@ const char *osr_home(void) {
 #else
     return env_str("OSR_HOME", env_str("HOME", ""));
 #endif
-}
-
-void osr_expand_home(const char *path, char *out, unsigned long out_sz) {
-    if (path[0] == '~'
-        && (path[1] == '\0' || path[1] == '/' || path[1] == '\\')) {
-        const char *home = osr_home();
-        if (*home != '\0') {
-            osr_copy_bounded(out, out_sz, home);
-            osr_append_bounded(out, out_sz, path + 1);
-            return;
-        }
-    }
-    osr_copy_bounded(out, out_sz, path);
 }
 
 /* make_one_dir -- one component, "already there" counting as success. */
@@ -1229,23 +1264,63 @@ const char *osr_tmpdir(void) {
 #endif
 }
 
-/* osr_scratch_fd's calls under MSVC's underscored names. _O_TEMPORARY deletes
- * the file on close, its answer to unlinking an open file; _O_BINARY keeps
- * text mode from rewriting the payload's newlines. */
+/* The calls below under MSVC's underscored names. _O_TEMPORARY deletes the file
+ * on close, its answer to unlinking an open file; _O_BINARY keeps text mode
+ * from rewriting the payload's newlines. */
 #ifdef _WIN32
-#define OSR_SCRATCH_OPEN(path)                                              \
-    _open((path), _O_RDWR | _O_CREAT | _O_TRUNC | _O_TEMPORARY | _O_BINARY, \
-          _S_IREAD | _S_IWRITE)
+#define OSR_TMP_EXCL                 (_O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY)
+#define OSR_TMP_GONE                 _O_TEMPORARY
+#define OSR_TMP_OPEN(path, extra, m) _open((path), OSR_TMP_EXCL | (extra), (m))
+#define OSR_TMP_SHARED               (_S_IREAD | _S_IWRITE)
+#define OSR_TMP_PRIVATE              OSR_TMP_SHARED
 #define OSR_SCRATCH_WRITE(fd, buf, n) \
     ((long)_write((fd), (buf), (unsigned int)(n)))
 #define OSR_SCRATCH_LSEEK _lseek
 #define OSR_SCRATCH_CLOSE _close
 #else
-#define OSR_SCRATCH_OPEN(path) open((path), O_RDWR | O_CREAT | O_TRUNC, 0600)
+#define OSR_TMP_EXCL                  (O_RDWR | O_CREAT | O_EXCL)
+#define OSR_TMP_GONE                  0
+#define OSR_TMP_OPEN(path, extra, m)  open((path), OSR_TMP_EXCL | (extra), (m))
+#define OSR_TMP_SHARED                0644
+#define OSR_TMP_PRIVATE               0600
 #define OSR_SCRATCH_WRITE(fd, buf, n) ((long)write((fd), (buf), (n)))
 #define OSR_SCRATCH_LSEEK             lseek
 #define OSR_SCRATCH_CLOSE             close
 #endif
+/* TMP_TRIES -- names tried before giving up on a full or hostile $TMPDIR. */
+#define TMP_TRIES 100
+
+/* tmp_create -- a new empty file <tmpdir>/osr-<stem>-<pid>-<n><suffix>, its
+ * path into out; an open descriptor, or -1. O_EXCL: in a shared /tmp a name
+ * someone else made first is passed over, never opened. */
+static int tmp_create(Str *out, const char *stem, const char *suffix, int extra,
+                      int mode) {
+    int n, fd = -1;
+
+    for (n = 0; fd < 0 && n < TMP_TRIES; n++) {
+        str_setz(out, osr_tmpdir(), (const char *)NULL);
+        str_trim_trailing(out, '/');
+        str_addzz(out, "/osr-", stem, "-", (const char *)NULL);
+        str_addl(out, osr_pid());
+        str_addc(out, '-');
+        str_addl(out, n);
+        str_addz(out, suffix);
+        fd = OSR_TMP_OPEN(str_text(out), extra, mode);
+        if (fd < 0 && errno != EEXIST) break;
+    }
+    return fd;
+}
+
+int osr_tmp_file(Str *out, const char *stem, const char *suffix) {
+    int fd = tmp_create(out, stem, suffix, 0, OSR_TMP_SHARED);
+
+    if (fd < 0) {
+        osr_warnf("cannot create %s", str_text(out));
+        return 0;
+    }
+    OSR_SCRATCH_CLOSE(fd);
+    return 1;
+}
 
 int osr_scratch_fd(const char *tag, const char *text, size_t len) {
     Str path;
@@ -1253,12 +1328,7 @@ int osr_scratch_fd(const char *tag, const char *text, size_t len) {
     size_t off = 0;
 
     str_init(&path);
-    str_addz(&path, osr_tmpdir());
-    str_trim_trailing(&path, '/');
-    str_addzz(&path, "/osr-", tag, "-", (const char *)NULL);
-    str_addl(&path, osr_pid());
-
-    fd = OSR_SCRATCH_OPEN(str_text(&path));
+    fd = tmp_create(&path, tag, "", OSR_TMP_GONE, OSR_TMP_PRIVATE);
     /* On Windows _O_TEMPORARY stands in: remove() fails on an open file. */
 #ifndef _WIN32
     if (fd >= 0) remove(str_text(&path));

@@ -14,6 +14,8 @@
 #include <stddef.h>
 #include <string.h>
 
+OSR_MODULE("clang-format", clang_format, OSR_POSIX, NOT_THEMABLE)
+
 /* build_clang_format -- osr_step's thunk for the apt.llvm.org builder. */
 static int build_clang_format(void *ctx) {
     (void)ctx;

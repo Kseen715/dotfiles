@@ -31,16 +31,8 @@
 #include "module.h"
 #include "fetch.h"
 #include "build.h"
+#include "buildkit.h"
 #include "ui.h"
-
-/* OSR_ANY_MAP -- does any.map back <manager>.map? Not on Windows: its rows
- * name Linux builders and scripts, and a name with no windows.map row is a
- * gap to fix, not a lookup to continue. */
-#ifdef _WIN32
-#define OSR_ANY_MAP 0
-#else
-#define OSR_ANY_MAP 1
-#endif
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -48,8 +40,16 @@
 #include "elevate.h"
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
+
+/* EXE -- the suffix of a program's file. */
+#ifdef _WIN32
+#define EXE ".exe"
+#else
+#define EXE ""
 #endif
 
 /* --- packages ------------------------------------------------------------- */
@@ -108,25 +108,6 @@ static int map_lookup(Str *out, const char *map_path, const char *key) {
     return found;
 }
 
-/* ver_cmp -- component-wise numeric compare, -1/0/1.
- * Missing components count as 0 (3 == 3.0.0, and 3.21 < 3.21.3), and each
- * component keeps its leading digits only, which is what makes 15-SP5,
- * 3.24_alpha and Ubuntu's 24.04 comparable at all. */
-static int ver_cmp(const char *a, const char *b) {
-    while (*a != '\0' || *b != '\0') {
-        long x = 0;
-        long y = 0;
-        while (*a >= '0' && *a <= '9') x = x * 10 + (*a++ - '0');
-        while (*b >= '0' && *b <= '9') y = y * 10 + (*b++ - '0');
-        if (x != y) return x > y ? 1 : -1;
-        while (*a != '\0' && *a != '.') a++;
-        while (*b != '\0' && *b != '.') b++;
-        if (*a == '.') a++;
-        if (*b == '.') b++;
-    }
-    return 0;
-}
-
 /* ver_match -- does <ver> satisfy a comparison facet (`<=3.20`, `<3.22`,
  * `>=0.66`, `>13`)? Anything not starting with an operator is not a range, so
  * a plain `name@3.20` key is never mistaken for one. */
@@ -144,7 +125,7 @@ static int ver_match(const char *ver, const char *expr) {
         return 0;
     }
     if (*expr == '\0') return 0;
-    c = ver_cmp(ver, expr);
+    c = osr_ver_cmp(ver, expr);
     switch (op) {
     case 0: return c < 0;
     case 1: return c <= 0;
@@ -221,16 +202,18 @@ static void map_path(Str *map, int which) {
 }
 
 /* find_row -- the row for key, in <manager>.map then any.map, appended to
- * out. With key NULL, the first `name@<op><ver>` row that ver satisfies.
- * 1 when a row was found. */
+ * out. Not any.map on Windows: its rows name Linux builders and scripts, and a
+ * name with no windows.map row is a gap to fix. With key NULL, the first
+ * `name@<op><ver>` row that ver satisfies. 1 when a row was found. */
 static int find_row(Str *out, const char *key, const char *name,
                     const char *ver) {
+    int maps = strcmp(osr_mod_pkg(), "windows") == 0 ? 1 : 2;
     Str map;
     int which;
     int found = 0;
 
     str_init(&map);
-    for (which = 0; !found && which < (OSR_ANY_MAP ? 2 : 1); which++) {
+    for (which = 0; !found && which < maps; which++) {
         map_path(&map, which);
         if (key != NULL)
             found = map_lookup(out, str_text(&map), key);
@@ -287,12 +270,15 @@ void osr_pkgmap_resolve(Str *out, const char *name) {
      *   name@<=3.21    version_id    comparison, first matching row wins
      *   name@x86_64    arch          exact
      *   name           -             the bare row
-     */
+     *
+     * and with no row, the app's own release (OSR_RELEASE, lib/module.h), or
+     * the name itself. */
     if (find_facet(out, name, codename) || find_facet(out, name, version)
         || find_prefixes(out, name, version)
         || (version != NULL && find_row(out, NULL, name, version))
         || find_facet(out, name, arch) || find_row(out, name, NULL, NULL))
         return;
+    if (osr_build_app(name)) str_addz(out, "source:provide_");
     str_addz(out, name);
 }
 
@@ -342,6 +328,65 @@ static const char *spec_arg(const char *rhs) {
     return p != NULL ? p + 1 : rhs;
 }
 
+const char *osr_pkg_module(const char *spec) {
+    static const char *const rows[][2] = {
+        { "cargo:", "rust" },
+#ifndef _WIN32 /* there the builder brings rustup with its packages */
+        { "source:provide_wezterm", "rust" },
+        { "source:provide_proteus", "rust" },
+#endif
+        { "aur:", "paru" },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++)
+        if (strncmp(spec, rows[i][0], strlen(rows[i][0])) == 0)
+            return rows[i][1];
+    return NULL;
+}
+
+/* have_tool_of -- is what spec installs through already here? A builder wants
+ * the riced user's own cargo; a cargo: row takes any. */
+static int have_tool_of(const char *spec) {
+    Str cargo;
+    int have;
+
+#ifndef _WIN32
+    if (strncmp(spec, "aur:", 4) == 0) return *osr_pkg_aur_helper() != '\0';
+#endif
+    if (strncmp(spec, "cargo:", 6) == 0 && osr_have_cmd("cargo")) return 1;
+    str_init(&cargo);
+    str_setz(&cargo, osr_mod_home(), "/.cargo/bin/cargo", EXE,
+             (const char *)NULL);
+    have = file_exists(str_text(&cargo));
+    str_free(&cargo);
+    return have;
+}
+
+/* run_needed_modules -- before names install: the module that provides cargo
+ * or an AUR helper, where one of them comes that way and there is none yet.
+ * Outside the install step, since a module has steps of its own. */
+static void run_needed_modules(const char *const names[]) {
+    Str spec;
+
+    if (osr_theme_only()) return;
+    str_init(&spec);
+    for (; *names != NULL; names++) {
+        const char *module;
+
+        str_reset(&spec);
+        osr_pkgmap_resolve(&spec, *names);
+        module = osr_pkg_module(str_text(&spec));
+        if (module == NULL || have_tool_of(str_text(&spec))
+            || osr_pkg_installed(*names))
+            continue;
+        osr_infof("%s installs from %s: running the module %s first", *names,
+                  str_text(&spec), module);
+        (void)osr_module_run(module, 0);
+    }
+    str_free(&spec);
+}
+
 /* pkg_install_thunk -- osr_pkg_install over the names array at ctx. */
 static int pkg_install_thunk(void *ctx) {
     return osr_pkg_install((const char *const *)ctx);
@@ -353,10 +398,27 @@ static int pkg_remove_thunk(void *ctx) {
 }
 
 int osr_pkg_install_step(const char *desc, const char *const names[]) {
+    run_needed_modules(names);
     return osr_step(desc, pkg_install_thunk, (void *)names);
 }
 
+int osr_pkg_install_words(const char *desc, const char *names) {
+    char **argv = (char **)calloc(strlen(names) / 2 + 2, sizeof(char *));
+    Str words;
+    int ok;
+
+    if (argv == NULL) osr_die_oom();
+    str_init(&words);
+    str_addz(&words, names);
+    (void)osr_split_words(words.p, argv, 0);
+    ok = osr_pkg_install_step(desc, (const char *const *)argv);
+    str_free(&words);
+    free(argv);
+    return ok;
+}
+
 int osr_pkg_install_step_try(const char *desc, const char *const names[]) {
+    run_needed_modules(names);
     return osr_step_try(desc, pkg_install_thunk, (void *)names);
 }
 
@@ -365,30 +427,6 @@ int osr_pkg_remove_step(const char *desc, const char *const names[]) {
 }
 
 #ifndef _WIN32
-
-/* next_word -- the next whitespace-separated word at *p into word, advancing
- * *p past it; 0 when none is left. */
-static int next_word(const char **p, Str *word) {
-    const char *s = *p;
-
-    str_reset(word);
-    while (is_space(*s)) s++;
-    while (*s != '\0' && !is_space(*s)) str_addc(word, *s++);
-    *p = s;
-    return word->len > 0;
-}
-
-/* split_words -- cut s in place at whitespace and store each word in argv
- * from argv[argc] on; returns the new count. argv must have the room. */
-static size_t split_words(char *s, char **argv, size_t argc) {
-    while (*s != '\0') {
-        while (is_space(*s)) *s++ = '\0';
-        if (*s == '\0') break;
-        argv[argc++] = s;
-        while (*s != '\0' && !is_space(*s)) s++;
-    }
-    return argc;
-}
 
 int osr_pkg_native_installed(const char *pkg) {
     /* Over 40 lines: one probe per package manager. */
@@ -735,9 +773,84 @@ void osr_apt_prune_bootstrap_lists(void) {
     }
 }
 
-/* refreshed -- the index was refreshed this run: set by osr_pkg_refresh, read
- * by osr_pkg_refresh_once. */
+/* refresh_fd -- an unlinked file every forked step shares: a byte in it means
+ * the index was refreshed this run. A step runs in a child, so a flag it sets
+ * in memory is gone with it. -1 outside a run, where `refreshed` will do. */
+static int refresh_fd = -1;
 static int refreshed = 0;
+
+void osr_pkg_share_refresh(void) {
+    refresh_fd = osr_scratch_fd("refresh", "", 0);
+    if (refresh_fd >= 0) (void)fcntl(refresh_fd, F_SETFD, FD_CLOEXEC);
+}
+
+/* set_refreshed -- record that the index was refreshed this run. */
+static void set_refreshed(void) {
+    refreshed = 1;
+    if (refresh_fd >= 0 && write(refresh_fd, "1", 1) != 1)
+        osr_debugf("could not record the index refresh");
+}
+
+/* was_refreshed -- did this run refresh the index, in any of its steps? */
+static int was_refreshed(void) {
+    struct stat st;
+    return refreshed
+           || (refresh_fd >= 0 && fstat(refresh_fd, &st) == 0
+               && st.st_size > 0);
+}
+
+/* UPGRADE_VAR -- "1" when the user agreed to a full pacman upgrade. */
+#define UPGRADE_VAR "OSR_SYSTEM_UPGRADE"
+
+void osr_pkg_ask_upgrade(void) {
+    char answer[16];
+
+    if (strcmp(osr_mod_pkg(), "pacman") != 0 || env_is_set(UPGRADE_VAR)
+        || !isatty(0) || !isatty(1))
+        return;
+    osr_info(
+        "Arch supports new packages only on an up-to-date system. Some "
+        "upgrades need manual steps: read https://archlinux.org/news first");
+    fputs("Run a full `pacman -Syu` before the first install? [y/N] ", stdout);
+    fflush(stdout);
+    if (fgets(answer, sizeof(answer), stdin) == NULL) answer[0] = '\0';
+    osr_setenv(UPGRADE_VAR, *answer == 'y' || *answer == 'Y' ? "1" : "0");
+}
+
+int osr_pacman_has_list(const char *repo) {
+    Str names;
+    int have;
+
+    str_init(&names);
+    osr_list_dir(&names, env_str("OSR_PACMAN_SYNC", "/var/lib/pacman/sync"),
+                 NULL, ".db");
+    have = repo == NULL ? names.len > 0 : has_line(&names, repo);
+    str_free(&names);
+    return have;
+}
+
+/* refresh_pacman -- the whole system upgraded, when the user agreed to it.
+ * Never new lists alone (`-Sy`) where there are some: a package from newer
+ * lists on older libraries is a partial upgrade, which Arch does not support.
+ * Without either, packages come from the lists of the last upgrade. */
+static void refresh_pacman(void) {
+    char *argv[4];
+    int agreed = strcmp(env_str(UPGRADE_VAR, "0"), "1") == 0;
+
+    if (!agreed && osr_pacman_has_list(NULL)) {
+        osr_info("installing from the package lists of the last `pacman -Syu`");
+        return;
+    }
+    argv[0] = (char *)"pacman";
+    argv[1] = agreed ? (char *)"-Syu" : (char *)"-Sy";
+    argv[2] = (char *)"--noconfirm";
+    argv[3] = NULL;
+    if (osr_run_root(argv) == 0) return;
+    if (agreed)
+        osr_die("pacman -Syu failed - finish the upgrade by hand, then run "
+                "this again");
+    osr_warn("package index refresh failed - continuing");
+}
 
 int osr_pkg_nonfree(const char *reason) {
     static const char *const repo[] = { "void-repo-nonfree", NULL };
@@ -786,7 +899,7 @@ void osr_pkg_refresh(void) {
     /* No once-per-run guard here: a module calls this after enabling a
      * repository, and a guard would make that a no-op. It satisfies
      * osr_pkg_refresh_once's guard instead. */
-    refreshed = 1;
+    set_refreshed();
     if (strcmp(mgr, "apt") == 0) {
         osr_apt_prune_bootstrap_lists();
         argv[0] = (char *)"env";
@@ -819,10 +932,8 @@ void osr_pkg_refresh(void) {
         argv[2] = (char *)"makecache";
         argv[3] = NULL;
     } else if (strcmp(mgr, "pacman") == 0) {
-        argv[0] = (char *)"pacman";
-        argv[1] = (char *)"-Sy";
-        argv[2] = (char *)"--noconfirm";
-        argv[3] = NULL;
+        refresh_pacman();
+        return;
     } else if (strcmp(mgr, "apk") == 0) {
         argv[0] = (char *)"apk";
         argv[1] = (char *)"update";
@@ -857,63 +968,72 @@ void osr_pkg_refresh(void) {
 }
 
 void osr_pkg_refresh_once(void) {
-    if (refreshed) return;
-    osr_pkg_refresh();
-    refreshed = 1;
+    if (!was_refreshed()) osr_pkg_refresh();
 }
 
 /* --- the provider methods (§4) ------------------------------------------ */
 
-/* via_script -- `script:<url> [args...]`: the installer downloaded and piped
- * into `sh -s -- <args>` as the user (a plain whitespace split, no quoting).
- * The probe is the command it leaves behind, the logical name. */
-static int via_script(const char *name, const char *spec) {
-    /* Over 40 lines: split the spec, then pipe the download into sh. */
-    Str words;
-    char **argv;
-    size_t argc;
-    const char *backend;
-    char *url_end;
-    int fds[2];
-    pid_t dl;
-    int ok = 0;
+/* field -- the n-th whitespace-separated field of a line, awk's $n. */
+static void field(Str *out, const char *start, size_t len, int n) {
+    const char *p = start, *end = start + len;
+    int i;
 
+    for (i = 1; i <= n; i++) {
+        size_t w = 0;
+        while (p < end && is_space(*p)) p++;
+        while (p + w < end && !is_space(p[w])) w++;
+        if (w == 0) return;
+        if (i == n) {
+            str_add(out, p, w);
+            return;
+        }
+        p += w;
+    }
+}
+
+/* via_script -- `script:[github:<owner/name> ]<url> [args...]`: the installer
+ * downloaded, then run as `sh -s -- <args>` as the user (a plain whitespace
+ * split, no quoting). The probe is the command it leaves behind, the logical
+ * name; with a repository named, an older one than its newest release is
+ * installed over. */
+static int via_script(const char *name, const char *spec) {
+    static const char github[] = "github:";
+    Str words, repo, tag;
+    const char *p = spec;
+    char **argv;
+    char *url_end;
+    size_t argc;
+    int ok = 1;
+
+    str_initv(&words, &repo, &tag, (Str *)NULL);
+    if (strncmp(p, github, sizeof(github) - 1) == 0) {
+        p += sizeof(github) - 1;
+        (void)next_word(&p, &repo);
+        while (is_space(*p)) p++;
+    }
     if (osr_have_cmd(name)) {
-        osr_info_installed(name, NULL);
-        return 1;
+        if (repo.len == 0) osr_info_installed(name, NULL);
+        if (repo.len == 0
+            || !bld_release_check(&tag, str_text(&repo), name, name))
+            goto done;
     }
 
-    str_init(&words);
-    str_addz(&words, spec);
+    str_addz(&words, p);
     argv = (char **)calloc(8 + words.len, sizeof(char *));
     if (argv == NULL) osr_die_oom();
     argv[0] = (char *)"sh";
     argv[1] = (char *)"-s";
     argv[2] = (char *)"--";
     for (url_end = words.p; *url_end != '\0' && !is_space(*url_end);) url_end++;
-    argc = split_words(url_end, argv, 3); /* ends the URL with a NUL */
+    argc = osr_split_words(url_end, argv, 3); /* ends the URL with a NUL */
     argv[argc] = NULL;
 
-    backend = osr_fetch_ensure();
-    if (*backend == '\0') {
-        osr_warn("no downloader found (need curl, wget, or busybox)");
-        goto done;
-    }
     osr_infof("installing %s via script installer", name);
-    if (pipe(fds) != 0) goto done;
-    dl = osr_fetch_child(backend, words.p, fds[1]);
-    close(fds[1]);
-    if (dl < 0) {
-        close(fds[0]);
-        goto done;
-    }
-    ok = osr_run_user_in(argv, fds[0]) == 0;
-    close(fds[0]);
-    (void)osr_wait(dl);
+    ok = osr_fetch_pipe_user(words.p, argv);
     if (!ok) osr_warnf("script install failed for %s", name);
-done:
     free(argv);
-    str_free(&words);
+done:
+    str_freev(&words, &repo, &tag, (Str *)NULL);
     return ok;
 }
 
@@ -932,68 +1052,148 @@ static void cargo_path(Str *out, const char *leaf) {
     str_setz(out, osr_mod_home(), "/.cargo/bin/", leaf, (const char *)NULL);
 }
 
-int osr_pkg_cargo(const char *name, const char *crate) {
-    /* Over 40 lines: probe, find cargo, binstall, then the source build. */
-    Str bin, cargo, binstall;
-    char *argv[6];
-    int ok = 0;
-    int rc;
+/* crate_version -- the installed version of crate, into out, "" when cargo did
+ * not install it: `cargo install --list` heads each with `<crate> v1.2.3:`. */
+static void crate_version(Str *out, const char *cargo, const char *crate) {
+    Str list, head;
+    char *argv[4];
+    size_t pos = 0;
+    Line line;
 
-    str_initv(&bin, &cargo, &binstall, (Str *)NULL);
-    cargo_path(&bin, name);
-    cargo_path(&cargo, "cargo");
+    str_reset(out);
+    argv[0] = (char *)cargo;
+    argv[1] = (char *)"install";
+    argv[2] = (char *)"--list";
+    argv[3] = NULL;
+    str_initv(&list, &head, (Str *)NULL);
+    (void)osr_run_user_capture(argv, &list);
+    str_addzz(&head, crate, " v", (const char *)NULL);
+    while (next_line(str_text(&list), list.len, &pos, &line)) {
+        size_t n = head.len;
+        if (line.len <= n || memcmp(line.start, str_text(&head), n) != 0)
+            continue;
+        while (n < line.len && line.start[n] != ':' && !is_space(line.start[n]))
+            str_addc(out, line.start[n++]);
+        break;
+    }
+    str_freev(&list, &head, (Str *)NULL);
+}
+
+/* cargo_install -- get the newest crate; 0 when both routes failed. Either
+ * does nothing when the newest one is installed. binstall first, for a
+ * prebuilt binary; not every crate and arch has one, so a failure falls
+ * through to the source build. */
+static int cargo_install(const char *cargo, const char *name,
+                         const char *crate) {
+    Str binstall;
+    char *argv[5];
+    int have;
+
+    str_init(&binstall);
     cargo_path(&binstall, "cargo-binstall");
+    have = user_test_x(str_text(&binstall));
+    str_free(&binstall);
 
-    if (user_test_x(str_text(&bin))) {
-        osr_info_installed(name, NULL);
-        ok = 1;
-        goto done;
-    }
-    /* Not every cargo is rustup's (Termux's is in $PREFIX/bin), so PATH is
-     * the fallback. Fatal without one: a manifest-order bug (§4). */
-    if (!user_test_x(str_text(&cargo))) {
-        if (osr_have_cmd("cargo"))
-            str_setz(&cargo, "cargo", (const char *)NULL);
-        else
-            osr_die(
-                "cargo not found for %s - install 'rust' before any cargo: package",
-                name);
-    }
-    /* binstall first, for a prebuilt binary; not every crate and arch has
-     * one, so a failure falls through to the source build. */
-    if (user_test_x(str_text(&binstall))) {
-        osr_infof("installing %s via cargo-binstall (%s)", name, crate);
-        argv[0] = cargo.p;
+    argv[0] = (char *)cargo;
+    argv[3] = (char *)crate;
+    argv[4] = NULL;
+    if (have) {
         argv[1] = (char *)"binstall";
         argv[2] = (char *)"--no-confirm";
-        argv[3] = (char *)crate;
-        argv[4] = NULL;
-        if (osr_run_user(argv) == 0) {
-            ok = 1;
-            goto done;
-        }
+        if (osr_run_user(argv) == 0) return 1;
         osr_warnf(
             "cargo-binstall failed for %s - falling back to a source build",
             name);
     }
-    osr_infof("installing %s via cargo (%s)", name, crate);
-    argv[0] = cargo.p;
     argv[1] = (char *)"install";
     argv[2] = (char *)"--locked";
-    argv[3] = (char *)crate;
-    argv[4] = NULL;
-    rc = osr_run_user(argv);
-    if (rc != 0) osr_die("cargo install failed for %s (exit %d)", name, rc);
-    ok = 1;
-done:
-    str_freev(&bin, &cargo, &binstall, (Str *)NULL);
-    return ok;
+    return osr_run_user(argv) == 0;
+}
+
+/* cargo_upgrade -- a crate already here brought to the newest version. A
+ * failure warns: the old one still works. */
+static void cargo_upgrade(const char *cargo, const char *name,
+                          const char *crate) {
+    Str have, now;
+
+    str_initv(&have, &now, (Str *)NULL);
+    crate_version(&have, cargo, crate);
+    if (!cargo_install(cargo, name, crate)) {
+        osr_warnf("upgrade failed: %s - keeping the installed version", name);
+    } else {
+        crate_version(&now, cargo, crate);
+        if (strcmp(str_text(&have), str_text(&now)) == 0)
+            osr_info_installed(name, str_text(&now));
+        else
+            osr_infof("upgraded %s %s -> %s", name, str_text(&have),
+                      str_text(&now));
+    }
+    str_freev(&have, &now, (Str *)NULL);
+}
+
+int osr_pkg_cargo(const char *name, const char *crate) {
+    Str bin, cargo;
+    int have, usable;
+
+    str_initv(&bin, &cargo, (Str *)NULL);
+    cargo_path(&bin, name);
+    cargo_path(&cargo, "cargo");
+    have = user_test_x(str_text(&bin));
+    usable = user_test_x(str_text(&cargo));
+    /* Not every cargo is rustup's: Termux's is in $PREFIX/bin. */
+    if (!usable && osr_have_cmd("cargo")) {
+        str_setz(&cargo, "cargo", (const char *)NULL);
+        usable = 1;
+    }
+
+    if (have && usable) {
+        cargo_upgrade(str_text(&cargo), name, crate);
+    } else if (have) {
+        osr_info_installed(name, NULL);
+    } else if (!usable) {
+        osr_die(
+            "cargo not found for %s - install 'rust' before any cargo: package",
+            name);
+    } else {
+        osr_infof("installing %s via cargo (%s)", name, crate);
+        if (!cargo_install(str_text(&cargo), name, crate))
+            osr_die("cargo install failed for %s", name);
+    }
+    str_freev(&bin, &cargo, (Str *)NULL);
+    return 1;
 }
 
 const char *osr_pkg_aur_helper(void) {
     if (osr_have_cmd("paru")) return "paru";
     if (osr_have_cmd("yay")) return "yay";
     return "";
+}
+
+/* report_aur -- an installed AUR package: say so, and when the AUR has a newer
+ * one. Only said: like pacman's own, it is brought by a system upgrade. */
+static void report_aur(const char *pkg) {
+    const char *helper = osr_pkg_aur_helper();
+    Str list, word;
+    char *argv[3];
+    size_t pos = 0;
+    Line line;
+    int newer = 0;
+
+    str_initv(&list, &word, (Str *)NULL);
+    argv[0] = (char *)helper;
+    argv[1] = (char *)"-Qua";
+    argv[2] = NULL;
+    if (*helper != '\0') (void)osr_run_user_capture(argv, &list);
+    while (!newer && next_line(str_text(&list), list.len, &pos, &line)) {
+        field(&word, line.start, line.len, 1);
+        newer = strcmp(str_text(&word), pkg) == 0;
+    }
+    if (newer)
+        osr_infof("%.*s is available: `%s -Syu` brings it", (int)line.len,
+                  line.start, helper);
+    else
+        osr_info_installed(pkg, NULL);
+    str_freev(&list, &word, (Str *)NULL);
 }
 
 /* via_aur -- an AUR package through paru or yay, as the user. The probe is
@@ -1008,7 +1208,7 @@ static int via_aur(const char *name, const char *pkg) {
     argv[2] = (char *)pkg;
     argv[3] = NULL;
     if (osr_run_quiet(argv) == 0) {
-        osr_info_installed(pkg, NULL);
+        report_aur(pkg);
         return 1;
     }
     helper = osr_pkg_aur_helper();
@@ -1058,24 +1258,6 @@ static int has_sub(const char *hay, size_t len, const char *needle) {
         if (memcmp(hay + i, needle, n) == 0) return 1;
     }
     return 0;
-}
-
-/* field -- the n-th whitespace-separated field of a line, awk's $n. */
-static void field(Str *out, const char *start, size_t len, int n) {
-    const char *p = start, *end = start + len;
-    int i;
-
-    for (i = 1; i <= n; i++) {
-        size_t w = 0;
-        while (p < end && is_space(*p)) p++;
-        while (p + w < end && !is_space(p[w])) w++;
-        if (w == 0) return;
-        if (i == n) {
-            str_add(out, p, w);
-            return;
-        }
-        p += w;
-    }
 }
 
 /* revdep_count -- how many installed packages depend on name
@@ -1169,7 +1351,7 @@ static void xbps_clear_conflicts(const char *todo) {
     if (argv == NULL) osr_die_oom();
     argv[0] = (char *)"xbps-install";
     argv[1] = (char *)"-n";
-    argc = split_words(words.p, argv, 2);
+    argc = osr_split_words(words.p, argv, 2);
     argv[argc] = NULL;
     /* A repo that will not sync is the real install's to report. */
     osr_run_root_capture(argv, &out);
@@ -1302,7 +1484,7 @@ static void check_installed(const char *pkg, Str *upgrades) {
     str_init(&want);
     native_versions(pkg, &have, &want);
     if (have.len == 0 || want.len == 0 || strcmp(have.p, want.p) == 0
-        || ver_cmp(want.p, have.p) < 0) {
+        || osr_ver_cmp(want.p, have.p) < 0) {
         osr_info_installed(pkg, str_text(&have));
     } else if (!upgrades_alone(mgr) || native_held(pkg)) {
         osr_infof("%s %s installed, %s available: a system upgrade brings it",
@@ -1363,7 +1545,7 @@ static void native_upgrade(const char *list) {
     argv = (char **)calloc(16 + words.len, sizeof(char *));
     if (argv == NULL) osr_die_oom();
     for (argc = 0; head[argc] != NULL; argc++) argv[argc] = (char *)head[argc];
-    argc = split_words(words.p, argv, argc);
+    argc = osr_split_words(words.p, argv, argc);
     argv[argc] = NULL;
 
     osr_pkg_refresh_once();
@@ -1481,14 +1663,17 @@ static int via_native(const char *const names[]) {
     argv = (char **)calloc(16 + todo.len, sizeof(char *));
     if (argv == NULL) osr_die_oom();
     argc = install_head(argv, mgr);
-    argc = split_words(todo.p, argv, argc);
+    argc = osr_split_words(todo.p, argv, argc);
     argv[argc] = NULL;
 
     rc = osr_run_root(argv);
     /* Fatal: a module that goes on to configure a program the package manager
      * did not install leaves a box in a state nobody asked for. */
     if (rc != 0)
-        osr_die("native install failed: %s (exit %d)", str_text(&desc), rc);
+        osr_die("native install failed: %s (exit %d)%s", str_text(&desc), rc,
+                strcmp(mgr, "pacman") == 0
+                    ? " - if the lists are out of date, run `pacman -Syu`"
+                    : "");
     free(argv);
     str_freev(&todo, &upgrades, &desc, (Str *)NULL);
     return 1;
@@ -1650,7 +1835,7 @@ int osr_pkg_remove(const char *const names[]) {
     if (argv == NULL) osr_die_oom();
     argc = remove_head(argv, mgr);
     if (argc > 0) {
-        argc = split_words(rm.p, argv, argc);
+        argc = osr_split_words(rm.p, argv, argc);
         argv[argc] = NULL;
         rc = osr_run_root(argv);
     }

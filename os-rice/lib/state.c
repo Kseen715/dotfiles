@@ -4,7 +4,8 @@
  * ~/.config/osr/state.yaml, a flat mapping of scalars plus the `modules` list.
  * Small on purpose: the few answers something outside the installer needs
  * (rice, theme, wallpaper, applied). It is user-owned data, not config: a
- * missing or corrupt file is never fatal, every reader degrades to "unknown".
+ * missing or corrupt file is never fatal: every reader degrades to "unknown",
+ * and the first write keeps a corrupt one as state.yaml.bad.
  *
  * Subcommands:
  *
@@ -35,7 +36,10 @@
 
 #include "../thirdparty/yaml.h"
 
-#ifndef _WIN32
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <pwd.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -87,8 +91,9 @@ static int load_legacy(Str *kv) {
 
 /* load -- the state file as `key=value` lines into kv and the module names,
  * one per line, into mods; either may be NULL. Parsed, not read by line: the
- * file gets hand-edited. Nested mappings are skipped, not flattened. */
-static void load(Str *kv, Str *mods) {
+ * file gets hand-edited. Nested mappings are skipped, not flattened. 0 when it
+ * stopped at a syntax error, with only what stands above it read. */
+static int load(Str *kv, Str *mods) {
     /* Over 40 lines: one switch over the parser events, sharing its state. */
     yaml_parser_t parser;
     yaml_event_t ev;
@@ -105,12 +110,12 @@ static void load(Str *kv, Str *mods) {
     str_free(&path);
     if (f == NULL) {
         if (kv != NULL) (void)load_legacy(kv);
-        return;
+        return 1;
     }
 
     if (!yaml_parser_initialize(&parser)) {
         fclose(f);
-        return;
+        return 0;
     }
     yaml_parser_set_input_file(&parser, f);
     str_init(&key);
@@ -179,6 +184,29 @@ static void load(Str *kv, Str *mods) {
     str_free(&key);
     yaml_parser_delete(&parser);
     fclose(f);
+    return done;
+}
+
+/* keep_broken -- before a state.yaml that does not parse is written over:
+ * a copy of it beside it, since the new file holds only what stood above the
+ * mistake. 0 when the copy failed, and then nothing may be written over it. */
+static int keep_broken(void) {
+    Str path, kept;
+    int ok = 1;
+
+    str_initv(&path, &kept, (Str *)NULL);
+    state_path(&path);
+    str_setz(&kept, str_text(&path), ".bad", (const char *)NULL);
+    if (file_exists(str_text(&path))) { /* a device has nothing to keep */
+        ok = osr_cp(str_text(&path), str_text(&kept), 0);
+        osr_warnf(ok ? "%s has a syntax error: kept as %s, and what follows "
+                       "the error is no longer recorded"
+                     : "%s has a syntax error and cannot be kept as %s: not "
+                       "writing over it",
+                  str_text(&path), str_text(&kept));
+    }
+    str_freev(&path, &kept, (Str *)NULL);
+    return ok;
 }
 
 /* emit -- the whole file from the `key=value` lines and the module names,
@@ -238,7 +266,7 @@ static int state_lookup(const char *key, Str *value, int *had_newline) {
 
     *had_newline = 0;
     str_init(&kv);
-    load(&kv, NULL);
+    (void)load(&kv, NULL);
 
     while (next_line(str_text(&kv), kv.len, &pos, &line)) {
         size_t at = key_match(&line, key, key_len);
@@ -275,15 +303,17 @@ static int cmd_get(const char *key) {
 
 /* compose -- the whole new file with key set to value, appended to out: every
  * other key as it stands, then this one, then the modules untouched. A
- * rewritten key moves to the end, so the file records the order of writes. */
-static void compose(Str *out, const char *key, const char *value) {
+ * rewritten key moves to the end, so the file records the order of writes. 0
+ * when the file as it stands has a syntax error. */
+static int compose(Str *out, const char *key, const char *value) {
     Str kv, mods, body;
     size_t pos = 0;
     size_t key_len = strlen(key);
     Line line;
+    int whole;
 
     str_initv(&kv, &mods, &body, (Str *)NULL);
-    load(&kv, &mods);
+    whole = load(&kv, &mods);
 
     while (next_line(str_text(&kv), kv.len, &pos, &line)) {
         if (line.len == 0) continue;
@@ -295,6 +325,7 @@ static void compose(Str *out, const char *key, const char *value) {
 
     emit(out, &body, &mods);
     str_freev(&body, &mods, &kv, (Str *)NULL);
+    return whole;
 }
 
 /* cmd_compose -- `osr state compose <key> <value>`: compose's file on stdout.
@@ -302,7 +333,7 @@ static void compose(Str *out, const char *key, const char *value) {
 static int cmd_compose(const char *key, const char *value) {
     Str out;
     str_init(&out);
-    compose(&out, key, value);
+    (void)compose(&out, key, value);
     out_flush(&out);
     str_free(&out);
     return 0;
@@ -321,10 +352,29 @@ static int need_sudo(void) {
 }
 #endif
 
-/* write_state -- content into path, creating dir, as the account being riced;
+/* move_over -- rename from onto to, replacing it, as the account being riced;
+ * 1 on success. */
+static int move_over(const char *from, const char *to) {
+#ifdef _WIN32
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    if (need_sudo()) {
+        char *mv[5];
+        mv[0] = (char *)"mv";
+        mv[1] = (char *)"-f";
+        mv[2] = (char *)from;
+        mv[3] = (char *)to;
+        mv[4] = NULL;
+        return osr_run_user(mv) == 0;
+    }
+    return rename(from, to) == 0;
+#endif
+}
+
+/* write_new -- content into path, creating dir, as the account being riced;
  * 1 on success. On Windows there is no identity to drop to: an elevated run
  * is another process, already pointed at the riced profile by osr_home. */
-static int write_state(const char *path, const char *dir, const Str *content) {
+static int write_new(const char *path, const char *dir, const Str *content) {
     FILE *fp;
     int ok;
 
@@ -338,9 +388,21 @@ static int write_state(const char *path, const char *dir, const Str *content) {
     fp = fopen(path, "wb");
     if (fp == NULL) return 0;
     ok = fwrite(str_text(content), 1, content->len, fp) == content->len;
-    /* A full disk shows at the flush: without this the legacy file is
-     * deleted under a state.yaml that never got written. */
-    if (fclose(fp) != 0) ok = 0;
+    if (fclose(fp) != 0) ok = 0; /* a full disk shows at the flush */
+    return ok;
+}
+
+/* write_state -- content as path through a file beside it, renamed over it
+ * once it is whole: a full disk or a killed run leaves the old one. */
+static int write_state(const char *path, const char *dir, const Str *content) {
+    Str fresh;
+    int ok;
+
+    str_init(&fresh);
+    str_setz(&fresh, path, ".new", (const char *)NULL);
+    ok = write_new(str_text(&fresh), dir, content)
+         && move_over(str_text(&fresh), path);
+    str_free(&fresh);
     return ok;
 }
 
@@ -390,26 +452,26 @@ int osr_state_set(const char *key, const char *value) {
     int ok;
 
     str_init(&content);
-    compose(&content, key, value);
-    ok = write_state_file(&content);
+    ok = compose(&content, key, value) || keep_broken();
+    ok = ok && write_state_file(&content);
     str_free(&content);
     return ok;
 }
 
-void osr_installed_get(Str *out) { load(NULL, out); }
+void osr_installed_get(Str *out) { (void)load(NULL, out); }
 
 int osr_installed_add(const char *name) {
     Str kv, mods, content;
     size_t pos = 0;
     size_t nlen;
     Line l;
-    int ok;
+    int ok, whole;
 
     if (name == NULL || name[0] == '\0') return 1;
     nlen = strlen(name);
 
     str_initv(&kv, &mods, &content, (Str *)NULL);
-    load(&kv, &mods);
+    whole = load(&kv, &mods);
     while (next_line(str_text(&mods), mods.len, &pos, &l)) {
         if (l.len == nlen && memcmp(l.start, name, nlen) == 0) {
             str_freev(&kv, &mods, &content, (Str *)NULL);
@@ -418,8 +480,9 @@ int osr_installed_add(const char *name) {
     }
     str_addzz(&mods, name, "\n", (const char *)NULL);
 
+    if (!whole) whole = keep_broken();
     emit(&content, &kv, &mods);
-    ok = write_state_file(&content);
+    ok = whole && write_state_file(&content);
     str_freev(&kv, &mods, &content, (Str *)NULL);
     return ok;
 }

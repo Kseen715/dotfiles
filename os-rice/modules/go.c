@@ -6,9 +6,5 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_go(void) {
-    static const char *const pkgs[] = { "go", NULL };
-    return osr_pkg_install_step("Installing Go", pkgs);
-}
+OSR_MODULE("go", go, OSR_POSIX, NOT_THEMABLE)
+OSR_PACKAGES(go, "Installing Go", "go")

@@ -24,6 +24,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+OSR_MODULE("copyq", copyq, OSR_POSIX, THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+
 /* apply_theme -- replace the [Theme] section of conf (created when absent)
  * with the keys of the preset at theme, as OSR_USER. 1 on success. */
 static int apply_theme(const char *conf, const char *theme) {

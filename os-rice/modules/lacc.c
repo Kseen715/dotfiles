@@ -20,8 +20,14 @@
  * Idempotent (§2), user-local (~/.local/share/lacc), no elevation. C89.
  */
 #include "../lib/ccsrc.h"
+#include "../lib/module.h"
 
 #include <stddef.h>
+
+OSR_MODULE("lacc", lacc, OSR_POSIX, NOT_THEMABLE)
+/* It has one backend, x86-64. */
+OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
+OSR_NEED("libc", "==", "glibc", NEED_FAIL)
 
 int osrm_lacc(void) {
     static const char *const pkgs[] = { "build", "git", NULL };

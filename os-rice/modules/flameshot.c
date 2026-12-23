@@ -7,10 +7,7 @@
  */
 #include "../lib/module.h"
 
-#include <stddef.h>
-
-int osrm_flameshot(void) {
-    static const char *const pkgs[] = { "flameshot", "maim", "slop", "xclip",
-                                        NULL };
-    return osr_pkg_install_step("Installing screenshot tools", pkgs);
-}
+OSR_MODULE("flameshot", flameshot, OSR_POSIX, NOT_THEMABLE)
+OSR_NEED("session", "==", "x11", NEED_HINT)
+OSR_PACKAGES(flameshot, "Installing screenshot tools",
+             "flameshot maim slop xclip")
