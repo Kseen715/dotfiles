@@ -29,7 +29,8 @@
  * paragraph, and the tag names the compiler that actually ran (GCC, TCC,
  * ZIG CC, ...); -v/--verbose (or NOB_VERBOSE=1, for the `make` wrapper,
  * which forwards no arguments) prints the full command lines instead. See
- * "autoconf-style command echo" near main().
+ * "autoconf-style command echo" near main(). When a step finishes, the time
+ * it took is added to its line; see "live step times" below.
  *
  * Every binary this script produces -- nob itself included -- lands under
  * build/, never next to the sources: build/install, build/wallpaper, the
@@ -80,7 +81,13 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include <string.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#undef _WINCON_ /* nob.h defines it to keep the console API out */
+#ifndef LF_FACESIZE
+#define LF_FACESIZE 32 /* wincon.h needs it, and nob.h sets NOGDI */
+#endif
+#include <wincon.h>
+#else
 #include <sys/time.h>  /* gettimeofday, for `nob -t`; see now_secs() */
 #include <sys/ioctl.h> /* TIOCGWINSZ, for the test readout; see term_cols() */
 #endif
@@ -174,6 +181,14 @@ static double now_secs(void) {
  * one line still describes one command. Empty when the handler did not
  * produce one (that is `nob -v`, which prints full command lines itself). */
 static char pending_echo[512];
+
+/* park_echo -- true while start_step() starts a command: the handler parks
+ * the brief line in pending_echo instead of printing it. */
+static bool park_echo = false;
+
+/* echo_row -- terminal rows nob has written to stderr so far. The distance
+ * from a step's own row is how far up its line is. */
+static size_t echo_row = 0;
 
 /* report_timed_total -- the last line of a timed run, whichever subcommand
  * ran; registered with atexit() because main() returns from a dozen places
@@ -1563,10 +1578,248 @@ static bool needs_link(const char *bin, const char *main_src) {
     return nob_needs_rebuild(bin, objs, count) != 0;
 }
 
-/* compile_objs -- one gcc -c per source, all started at once (nob caps the
- * batch at nob_nprocs()), waited on together. */
-static bool compile_objs(const char **srcs, size_t count) {
+/* --- live step times --------------------------------------------------
+ *
+ * Steps run in parallel, so a step's line is printed when it starts and the
+ * time is written onto that same line when it finishes, with other lines
+ * already below it:
+ *
+ *   ZIG CC   build/obj/modules_vlc.o                     412 ms
+ *   ZIG CC   build/obj/modules_waybar.o
+ *   ZIG CC   build/obj/modules_wayland.o                 388 ms
+ *
+ * Finding the line again needs an exact count of the rows printed since, so
+ * nob has to be the only writer: a step's output goes to a file and is
+ * printed, whole, when the step ends.
+ *
+ * Without a terminal (a pipe, CI, a console with no escape codes), or once
+ * the line has scrolled off the screen, the finished step prints a complete
+ * line of its own instead. The times include the contention between parallel
+ * steps; `nob -t` measures each one alone.
+ */
+#ifdef NOB89_IMPLEMENTATION
+/* nob89 runs one command at a time and cannot capture its output, so only
+ * `nob -t` shows times there. */
+static bool start_step(Nob_Cmd *cmd, const char *what) {
+    if (timing) return run_timed(cmd, what);
+    return nob_cmd_run(cmd);
+}
+static bool finish_steps(void) { return true; }
+#else
+#define STEP_TIME_COL   48 /* where the time starts, as in run_timed() */
+#define STEP_TIME_WIDTH 10 /* " 123456 ms" */
+
+typedef struct {
+    Nob_Proc proc;
+    unsigned id; /* names its output files */
+    double start;
+    bool live;  /* its line is on the terminal, waiting for the time */
+    size_t row; /* echo_row of that line */
+    char label[sizeof(pending_echo)];
+} Step;
+
+static struct {
+    Step *items;
+    size_t count;
+    size_t capacity;
+} steps = { 0 };
+
+/* term_size -- the size of the terminal on stderr; false when stderr is not
+ * a terminal that understands escape codes. */
+static bool term_size(size_t *rows, size_t *cols) {
+#ifdef _WIN32
+    const DWORD vt_processing = 0x0004; /* absent from older SDK headers */
+    HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    DWORD mode;
+
+    if (!GetConsoleMode(err, &mode)) return false;
+    if (!SetConsoleMode(err, mode | vt_processing)) return false;
+    if (!GetConsoleScreenBufferInfo(err, &info)) return false;
+    *rows = (size_t)(info.srWindow.Bottom - info.srWindow.Top + 1);
+    *cols = (size_t)info.dwSize.X;
+#else
+    const char *term = getenv("TERM");
+    struct winsize ws;
+
+    if (term == NULL || strcmp(term, "dumb") == 0) return false;
+    if (ioctl(2, TIOCGWINSZ, &ws) != 0) return false;
+    *rows = ws.ws_row;
+    *cols = ws.ws_col;
+#endif
+    return *rows > 0 && *cols > 0;
+}
+
+/* rows_of -- how many rows `text` moves the cursor down on a terminal `cols`
+ * wide, long lines wrapping. Color codes and UTF-8 continuation bytes take no
+ * column. shortcut: double-width characters count as one column, use wcwidth
+ * if a compiler ever prints them. */
+static size_t rows_of(const char *text, size_t cols) {
+    size_t rows = 0;
+    size_t col = 0;
+    const char *p;
+
+    for (p = text; *p != '\0'; p++) {
+        if (*p == '\033' && p[1] == '[') {
+            p += 2;
+            while (*p != '\0' && !(*p >= '@' && *p <= '~')) p++;
+            if (*p == '\0') break;
+        } else if (*p == '\n') {
+            rows++;
+            col = 0;
+        } else if (*p == '\r') {
+            col = 0;
+        } else if (*p == '\t') {
+            col = (col / 8 + 1) * 8;
+            if (col >= cols) col = cols - 1;
+        } else if (((unsigned char)*p & 0xC0) != 0x80) {
+            if (col == cols) {
+                rows++;
+                col = 0;
+            }
+            col++;
+        }
+    }
+    return rows;
+}
+
+/* echo_text -- print whole lines to stderr and count their rows. */
+static void echo_text(const char *text) {
+    size_t rows, cols;
+    if (term_size(&rows, &cols)) echo_row += rows_of(text, cols);
+    fputs(text, stderr);
+}
+
+/* step_file -- where a step's stdout ("out") or stderr ("err") is kept. */
+static const char *step_file(unsigned id, const char *ext) {
+    return nob_temp_sprintf(OBJ_DIR "/step%u.%s", id, ext);
+}
+
+/* echo_step_file -- print one captured stream, then delete its file. */
+static void echo_step_file(const char *path) {
+    Nob_String_Builder sb = { 0 };
+    if (nob_read_entire_file(path, &sb) && sb.count > 0) {
+        if (sb.items[sb.count - 1] != '\n') nob_da_append(&sb, '\n');
+        nob_sb_append_null(&sb);
+        echo_text(sb.items);
+    }
+    nob_sb_free(sb);
+    remove(path);
+}
+
+/* finish_step -- write the step's time onto its line, then its output below
+ * everything printed so far. */
+static void finish_step(const Step *step) {
+    double ms = (now_secs() - step->start) * 1000.0;
+    size_t len = strlen(step->label);
+    size_t col = len > STEP_TIME_COL ? len : STEP_TIME_COL;
+    size_t up = echo_row - step->row;
+    size_t rows, cols;
+
+    if (step->live && term_size(&rows, &cols) && up < rows
+        && col + STEP_TIME_WIDTH < cols) {
+        fprintf(stderr, "\033[%uA\033[%uG %6.0f ms\r\033[%uB", (unsigned)up,
+                (unsigned)col + 1, ms, (unsigned)up);
+    } else {
+        echo_text(nob_temp_sprintf("%-*s %6.0f ms\n", STEP_TIME_COL,
+                                   step->label, ms));
+    }
+
+    echo_step_file(step_file(step->id, "out"));
+    echo_step_file(step_file(step->id, "err"));
+}
+
+/* reap_steps -- one look at every running step, finishing those that ended.
+ * False when one of them failed. */
+static bool reap_steps(void) {
+    bool ok = true;
+    size_t i = 0;
+    while (i < steps.count) {
+        /* only the first wait sleeps, so a pass costs 1 ms, not 1 per step */
+        int ret = nob__proc_wait_async(steps.items[i].proc, i == 0 ? 1 : 0);
+        if (ret == 0) {
+            i++;
+            continue;
+        }
+        if (ret < 0) ok = false;
+        finish_step(&steps.items[i]);
+        nob_da_remove_unordered(&steps, i);
+    }
+    return ok;
+}
+
+/* finish_steps -- wait for every running step. False when one failed. */
+static bool finish_steps(void) {
+    bool ok = true;
+    while (steps.count > 0) {
+        if (!reap_steps()) ok = false;
+    }
+    return ok;
+}
+
+/* cc_takes_color -- does $CC know -fdiagnostics-color? Asked for because a
+ * compiler writing to a file turns its colors off. */
+static bool cc_takes_color(void) {
+    const char *base = nob_path_name(cc_prog());
+    if (is_msvc() || getenv("NO_COLOR") != NULL) return false;
+    return strstr(base, "gcc") != NULL || strstr(base, "clang") != NULL
+           || cc_basename_is("zig") || cc_basename_is("cc");
+}
+
+/* start_step -- run one compile or link in the background, `what` being the
+ * file it makes; waits first while every slot is taken. False when it could
+ * not start or an earlier step failed, with no step left running. */
+static bool start_step(Nob_Cmd *cmd, const char *what) {
+    static unsigned next_id = 0;
     Nob_Procs procs = { 0 };
+    Nob_Cmd_Opt opt = { 0 };
+    Step step = { 0 };
+    size_t rows, cols;
+    bool tty = term_size(&rows, &cols);
+    bool ok = true;
+
+    if (timing) return run_timed(cmd, what);
+    if (!mkdir_if_needed(OBJ_DIR)) return false;
+    while (ok && steps.count > (size_t)nob_nprocs()) ok = reap_steps();
+    if (!ok) {
+        finish_steps();
+        return false;
+    }
+
+    step.id = next_id++;
+    opt.async = &procs;
+    opt.stdout_path = step_file(step.id, "out");
+    opt.stderr_path = step_file(step.id, "err");
+    if (tty && cc_takes_color())
+        nob_cmd_append(cmd, "-fdiagnostics-color=always");
+    pending_echo[0] = '\0';
+    park_echo = true;
+    step.start = now_secs();
+    ok = nob_cmd_run_opt(cmd, opt);
+    park_echo = false;
+    if (!ok) {
+        finish_steps();
+        return false;
+    }
+    step.proc = procs.items[0];
+    nob_da_free(procs);
+
+    /* `nob -v` parks nothing: it has printed the full command line */
+    step.live = tty && pending_echo[0] != '\0';
+    step.row = echo_row;
+    if (pending_echo[0] != '\0')
+        strcpy(step.label, pending_echo);
+    else
+        snprintf(step.label, sizeof(step.label), "  %-8s %s", "TIME", what);
+    if (step.live) echo_text(nob_temp_sprintf("%s\n", step.label));
+    nob_da_append(&steps, step);
+    return true;
+}
+#endif
+
+/* compile_objs -- one gcc -c per source, all started at once (start_step()
+ * caps the batch), waited on together. */
+static bool compile_objs(const char **srcs, size_t count) {
     Nob_Cmd cmd = { 0 };
     size_t i;
     if (!mkdir_if_needed(BUILD_DIR)) return false;
@@ -1586,15 +1839,9 @@ static bool compile_objs(const char **srcs, size_t count) {
         } else {
             cmd_append_args(&cmd, "-c", srcs[i], "-o", obj_of(srcs[i]), NULL);
         }
-        if (timing) {
-            if (!run_timed(&cmd, obj_of(srcs[i]))) return false;
-        } else {
-            Nob_Cmd_Opt opt = { 0 };
-            opt.async = &procs; /* nob89 runs this synchronously */
-            if (!nob_cmd_run_opt(&cmd, opt)) return false;
-        }
+        if (!start_step(&cmd, obj_of(srcs[i]))) return false;
     }
-    return nob_procs_flush(&procs);
+    return finish_steps();
 }
 
 static void append_lib_objs(Nob_Cmd *cmd) {
@@ -1676,13 +1923,12 @@ static bool link_runtime(const char *bin) {
     if (own_tls)
         for (i = 0; i < TLS_SRCS_COUNT; i++) nob_cmd_append(&cmd, tls_srcs[i]);
     cmd_append_args(&cmd, POSIX_RUNTIME_SRC, "-ldl", NULL);
-    if (timing) return run_timed(&cmd, bin);
-    return nob_cmd_run(&cmd);
+    return start_step(&cmd, bin) && finish_steps();
 }
 
-/* link_exe -- main_src's own object + every shared object. Async when procs
- * is given, so the binaries of one batch link in parallel too. */
-static bool link_exe(const char *bin, const char *main_src, Nob_Procs *procs) {
+/* link_exe -- main_src's own object + every shared object. Only started: the
+ * caller waits with finish_steps(), so one batch links in parallel too. */
+static bool link_exe(const char *bin, const char *main_src) {
     Nob_Cmd cmd = { 0 };
     if (!needs_link(bin, main_src)) return true;
     actions++;
@@ -1695,20 +1941,14 @@ static bool link_exe(const char *bin, const char *main_src, Nob_Procs *procs) {
     nob_cmd_append(&cmd, obj_of(main_src));
     append_lib_objs(&cmd);
     append_common_libs(&cmd);
-    if (timing) return run_timed(&cmd, bin);
-    {
-        Nob_Cmd_Opt opt = { 0 };
-        opt.async = procs; /* nob89 runs this synchronously */
-        return nob_cmd_run_opt(&cmd, opt);
-    }
+    return start_step(&cmd, bin);
 }
 
 /* link_standalone -- one object and no lib objects: the unity-built tests,
  * which include their subject rather than linking it. The system link
  * libraries still go on, because a unity that includes a unit calling
  * RegCreateKeyEx needs them as much as the real binary does. */
-static bool link_standalone(const char *bin, const char *main_src,
-                            Nob_Procs *procs) {
+static bool link_standalone(const char *bin, const char *main_src) {
     Nob_Cmd cmd = { 0 };
     const char *obj = obj_of(main_src);
     if (nob_needs_rebuild(bin, &obj, 1) == 0) return true;
@@ -1721,12 +1961,7 @@ static bool link_standalone(const char *bin, const char *main_src,
     }
     nob_cmd_append(&cmd, obj);
     append_common_libs(&cmd);
-    if (timing) return run_timed(&cmd, bin);
-    {
-        Nob_Cmd_Opt opt = { 0 };
-        opt.async = procs; /* nob89 runs this synchronously */
-        return nob_cmd_run_opt(&cmd, opt);
-    }
+    return start_step(&cmd, bin);
 }
 
 /* --- running the test binaries --------------------------------------------
@@ -2070,7 +2305,6 @@ static bool build_tests(void) {
     const char *srcs[TEST_COUNT];
     const char *usrcs[UNITY_TEST_COUNT];
     const char *psrcs[POSIX_TEST_COUNT];
-    Nob_Procs procs = { 0 };
     size_t i;
     /* The test binaries link the same objects the program does, the vendored
      * TLS stack among them on a Windows target. */
@@ -2082,9 +2316,9 @@ static bool build_tests(void) {
     for (i = 0; i < TEST_COUNT; i++) {
         const char *bin =
             nob_temp_sprintf(TEST_BIN_DIR "/%s%s", test_names[i], exe());
-        if (!link_exe(bin, srcs[i], &procs)) return false;
+        if (!link_exe(bin, srcs[i])) return false;
     }
-    if (!nob_procs_flush(&procs)) return false;
+    if (!finish_steps()) return false;
 
     for (i = 0; i < UNITY_TEST_COUNT; i++) {
         usrcs[i] = nob_temp_sprintf("test/unit_c/%s.c", unity_test_names[i]);
@@ -2093,9 +2327,9 @@ static bool build_tests(void) {
     for (i = 0; i < UNITY_TEST_COUNT; i++) {
         const char *bin =
             nob_temp_sprintf(TEST_BIN_DIR "/%s%s", unity_test_names[i], exe());
-        if (!link_standalone(bin, usrcs[i], &procs)) return false;
+        if (!link_standalone(bin, usrcs[i])) return false;
     }
-    if (!nob_procs_flush(&procs)) return false;
+    if (!finish_steps()) return false;
 
     if (!target_windows()) {
         for (i = 0; i < POSIX_TEST_COUNT; i++) {
@@ -2106,12 +2340,12 @@ static bool build_tests(void) {
         for (i = 0; i < POSIX_TEST_COUNT; i++) {
             const char *bin = nob_temp_sprintf(TEST_BIN_DIR "/%s%s",
                                                posix_test_names[i], exe());
-            if (!link_standalone(bin, psrcs[i], &procs)) return false;
+            if (!link_standalone(bin, psrcs[i])) return false;
         }
     } else {
         NOB_UNUSED(psrcs);
     }
-    return nob_procs_flush(&procs);
+    return finish_steps();
 }
 
 /* run_script_test -- the two integration tests are shell, and know nothing
@@ -2351,7 +2585,6 @@ static bool cc_toolchain_check(void) {
 static bool build_all(void) {
     const char *srcs[CORE_SRCS_COUNT + MAX_HOST_SRCS + 1];
     size_t count = 0;
-    Nob_Procs procs = { 0 };
     size_t i, n;
     const char **host;
 
@@ -2364,8 +2597,8 @@ static bool build_all(void) {
 
     if (target_needs_own_tls() && !gen_cacert()) return false;
     if (!compile_objs(srcs, count)) return false;
-    if (!link_exe(bin_path("osr"), "osr.c", &procs)) return false;
-    return nob_procs_flush(&procs);
+    if (!link_exe(bin_path("osr"), "osr.c")) return false;
+    return finish_steps();
 }
 
 static bool build_runtime(void) {
@@ -2618,9 +2851,9 @@ static void brief_log_handler(Nob_Log_Level level, const char *fmt,
         brief_cmd(va_arg(args, const char *), &brief);
         /* no "[INFO]" here: these lines are the build's output, not
          * commentary on it, and the column they line up in is the point. */
-        if (timing) {
-            /* park it: run_timed() prints this line once the command it
-             * describes has finished and its duration is known. */
+        if (timing || park_echo) {
+            /* park it: run_timed() and start_step() print this line
+             * themselves, with the duration. */
             size_t n = brief.name_len;
             if (n > sizeof(pending_echo) - 16) n = sizeof(pending_echo) - 16;
             sprintf(pending_echo, "  %-8s %.*s", brief.tag, (int)n, brief.name);
@@ -2630,6 +2863,7 @@ static void brief_log_handler(Nob_Log_Level level, const char *fmt,
                 brief.name);
         return;
     }
+    echo_row++;
     nob_default_log_handler(level, fmt, args);
 }
 

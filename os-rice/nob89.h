@@ -25,6 +25,11 @@
 #ifndef NOB89_H_
 #define NOB89_H_
 
+/* -std=c89 makes glibc hide snprintf and putenv, which nob.c calls. */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include <assert.h>
 #include <errno.h>
 #include <stdarg.h>
@@ -126,7 +131,7 @@ typedef struct {
     Nob_Walk_Action *action;
 } Nob_Walk_Entry;
 
-typedef int (*Nob_Walk_Func)(Nob_Walk_Entry entry);
+typedef bool (*Nob_Walk_Func)(Nob_Walk_Entry entry);
 
 typedef struct {
     Nob_Procs *async;
@@ -157,6 +162,9 @@ int nob_needs_rebuild1(const char *output_path, const char *input_path);
 int nob_write_entire_file(const char *path, const void *data, size_t size);
 int nob_read_entire_file(const char *path, Nob_String_Builder *sb);
 int nob_delete_file(const char *path);
+/* nob_get_current_dir_temp -- the working directory, in temp storage; NULL
+ * (logged) on failure. */
+const char *nob_get_current_dir_temp(void);
 int nob_set_current_dir(const char *path);
 const char *nob_path_name(const char *path);
 
@@ -469,6 +477,21 @@ int nob_read_entire_file(const char *path, Nob_String_Builder *sb) {
 
 int nob_delete_file(const char *path) { return remove(path) == 0; }
 
+const char *nob_get_current_dir_temp(void) {
+    char buf[NOB89_TMP_CAP];
+#ifdef _WIN32
+    DWORD len = GetCurrentDirectoryA(sizeof(buf), buf);
+    bool ok = len > 0 && len < sizeof(buf);
+#else
+    bool ok = getcwd(buf, sizeof(buf)) != NULL;
+#endif
+    if (!ok) {
+        nob_log(NOB_ERROR, "could not get current directory");
+        return NULL;
+    }
+    return nob_temp_strdup(buf);
+}
+
 int nob_set_current_dir(const char *path) {
 #ifdef _WIN32
     return SetCurrentDirectoryA(path) ? 1 : 0;
@@ -672,12 +695,7 @@ void nob_go_rebuild_urself(int argc, char **argv, const char *source_path) {
      * backend nob itself is built with.
      *
      * A real C89 compiler reports __STDC_VERSION__ < 199901L and lands on
-     * this header anyway -- and unforced, it lands there in C89 mode, where
-     * `typedef int bool` is what nob.c's `bool (*)(Nob_Walk_Entry)`
-     * callbacks are checked against. (That is what -std=c89 used to buy:
-     * -DNOB89 dragged this header into a gnu17 compile, glibc's
-     * <stdbool.h> made `bool` _Bool, and the callbacks stopped matching
-     * Nob_Walk_Func. No define, no mismatch, no flag.)
+     * this header anyway.
      *
      * The fallback below covers the one host the default mode can lose:
      * a compiler modern enough to claim C99 but not to digest nob.h. */
