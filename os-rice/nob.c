@@ -29,8 +29,8 @@
  * paragraph, and the tag names the compiler that actually ran (GCC, TCC,
  * ZIG CC, ...); -v/--verbose (or NOB_VERBOSE=1, for the `make` wrapper,
  * which forwards no arguments) prints the full command lines instead. See
- * "autoconf-style command echo" near main(). When a step finishes, the time
- * it took is added to its line; see "live step times" below.
+ * "autoconf-style command echo" near main(). A finished step's line carries
+ * the time it took; see "live step times" below.
  *
  * Every binary this script produces -- nob itself included -- lands under
  * build/, never next to the sources: build/install, build/wallpaper, the
@@ -185,10 +185,6 @@ static char pending_echo[512];
 /* park_echo -- true while start_step() starts a command: the handler parks
  * the brief line in pending_echo instead of printing it. */
 static bool park_echo = false;
-
-/* echo_row -- terminal rows nob has written to stderr so far. The distance
- * from a step's own row is how far up its line is. */
-static size_t echo_row = 0;
 
 /* report_timed_total -- the last line of a timed run, whichever subcommand
  * ran; registered with atexit() because main() returns from a dozen places
@@ -1580,22 +1576,23 @@ static bool needs_link(const char *bin, const char *main_src) {
 
 /* --- live step times --------------------------------------------------
  *
- * Steps run in parallel, so a step's line is printed when it starts and the
- * time is written onto that same line when it finishes, with other lines
- * already below it:
+ * Steps run in parallel, so the running ones are kept at the bottom of the
+ * terminal: a line appears there when its step starts, and moves up into the
+ * log, with the time, when the step finishes:
  *
- *   ZIG CC   build/obj/modules_vlc.o                     412 ms
- *   ZIG CC   build/obj/modules_waybar.o
- *   ZIG CC   build/obj/modules_wayland.o                 388 ms
+ *   CLANG    build/obj/modules_vlc.o                     412 ms
+ *   CLANG    build/obj/modules_wayland.o                 388 ms
+ *   CLANG    build/obj/lib_zstd.o
+ *   CLANG    build/obj/modules_waybar.o
  *
- * Finding the line again needs an exact count of the rows printed since, so
- * nob has to be the only writer: a step's output goes to a file and is
- * printed, whole, when the step ends.
+ * Only the running lines are ever redrawn, so a slow step cannot scroll away
+ * before its time is known. A step's output goes to a file and is printed
+ * under its line, whole: written straight to the terminal it would land among
+ * the running ones.
  *
- * Without a terminal (a pipe, CI, a console with no escape codes), or once
- * the line has scrolled off the screen, the finished step prints a complete
- * line of its own instead. The times include the contention between parallel
- * steps; `nob -t` measures each one alone.
+ * Without a terminal (a pipe, CI, a console with no escape codes) only the
+ * finished lines are printed. The times include the contention between
+ * parallel steps; `nob -t` measures each one alone.
  */
 #ifdef NOB89_IMPLEMENTATION
 /* nob89 runs one command at a time and cannot capture its output, so only
@@ -1605,16 +1602,16 @@ static bool start_step(Nob_Cmd *cmd, const char *what) {
     return nob_cmd_run(cmd);
 }
 static bool finish_steps(void) { return true; }
+static void redraw_steps(const char *above, bool show) {
+    NOB_UNUSED(above);
+    NOB_UNUSED(show);
+}
 #else
-#define STEP_TIME_COL   48 /* where the time starts, as in run_timed() */
-#define STEP_TIME_WIDTH 10 /* " 123456 ms" */
-
 typedef struct {
     Nob_Proc proc;
     unsigned id; /* names its output files */
     double start;
-    bool live;  /* its line is on the terminal, waiting for the time */
-    size_t row; /* echo_row of that line */
+    bool live; /* shown at the bottom while it runs */
     char label[sizeof(pending_echo)];
 } Step;
 
@@ -1623,6 +1620,10 @@ static struct {
     size_t count;
     size_t capacity;
 } steps = { 0 };
+
+/* steps_drawn -- how many running lines are on the terminal right now, the
+ * cursor being on the row below them. */
+static size_t steps_drawn = 0;
 
 /* term_size -- the size of the terminal on stderr; false when stderr is not
  * a terminal that understands escape codes. */
@@ -1650,44 +1651,29 @@ static bool term_size(size_t *rows, size_t *cols) {
     return *rows > 0 && *cols > 0;
 }
 
-/* rows_of -- how many rows `text` moves the cursor down on a terminal `cols`
- * wide, long lines wrapping. Color codes and UTF-8 continuation bytes take no
- * column. shortcut: double-width characters count as one column, use wcwidth
- * if a compiler ever prints them. */
-static size_t rows_of(const char *text, size_t cols) {
-    size_t rows = 0;
-    size_t col = 0;
-    const char *p;
+/* redraw_steps -- replace the running lines at the bottom with `above`, then
+ * draw them again below it when `show` is set. One write, so the terminal
+ * never shows a half-drawn state. */
+static void redraw_steps(const char *above, bool show) {
+    Nob_String_Builder sb = { 0 };
+    size_t rows, cols, i;
 
-    for (p = text; *p != '\0'; p++) {
-        if (*p == '\033' && p[1] == '[') {
-            p += 2;
-            while (*p != '\0' && !(*p >= '@' && *p <= '~')) p++;
-            if (*p == '\0') break;
-        } else if (*p == '\n') {
-            rows++;
-            col = 0;
-        } else if (*p == '\r') {
-            col = 0;
-        } else if (*p == '\t') {
-            col = (col / 8 + 1) * 8;
-            if (col >= cols) col = cols - 1;
-        } else if (((unsigned char)*p & 0xC0) != 0x80) {
-            if (col == cols) {
-                rows++;
-                col = 0;
-            }
-            col++;
-        }
+    if (steps_drawn > 0)
+        nob_sb_appendf(&sb, "\033[%uA\033[J", (unsigned)steps_drawn);
+    nob_sb_append_cstr(&sb, above);
+    steps_drawn = 0;
+
+    /* the top row and the last column stay free: a line that scrolled or
+     * wrapped could not be found again */
+    show = show && term_size(&rows, &cols);
+    for (i = 0; show && i < steps.count && steps_drawn + 1 < rows; i++) {
+        if (!steps.items[i].live) continue;
+        nob_sb_appendf(&sb, "%.*s\n", (int)cols - 1, steps.items[i].label);
+        steps_drawn++;
     }
-    return rows;
-}
 
-/* echo_text -- print whole lines to stderr and count their rows. */
-static void echo_text(const char *text) {
-    size_t rows, cols;
-    if (term_size(&rows, &cols)) echo_row += rows_of(text, cols);
-    fputs(text, stderr);
+    if (sb.count > 0) fwrite(sb.items, 1, sb.count, stderr);
+    nob_sb_free(sb);
 }
 
 /* step_file -- where a step's stdout ("out") or stderr ("err") is kept. */
@@ -1695,38 +1681,28 @@ static const char *step_file(unsigned id, const char *ext) {
     return nob_temp_sprintf(OBJ_DIR "/step%u.%s", id, ext);
 }
 
-/* echo_step_file -- print one captured stream, then delete its file. */
-static void echo_step_file(const char *path) {
-    Nob_String_Builder sb = { 0 };
-    if (nob_read_entire_file(path, &sb) && sb.count > 0) {
-        if (sb.items[sb.count - 1] != '\n') nob_da_append(&sb, '\n');
-        nob_sb_append_null(&sb);
-        echo_text(sb.items);
-    }
-    nob_sb_free(sb);
+/* take_step_file -- append one captured stream to `sb`, ending in a newline,
+ * and delete its file. */
+static void take_step_file(Nob_String_Builder *sb, const char *path) {
+    size_t before = sb->count;
+    nob_read_entire_file(path, sb);
+    if (sb->count > before && sb->items[sb->count - 1] != '\n')
+        nob_da_append(sb, '\n');
     remove(path);
 }
 
-/* finish_step -- write the step's time onto its line, then its output below
- * everything printed so far. */
+/* finish_step -- move a step that has left `steps` up into the log, with its
+ * time and its output. */
 static void finish_step(const Step *step) {
     double ms = (now_secs() - step->start) * 1000.0;
-    size_t len = strlen(step->label);
-    size_t col = len > STEP_TIME_COL ? len : STEP_TIME_COL;
-    size_t up = echo_row - step->row;
-    size_t rows, cols;
+    Nob_String_Builder sb = { 0 };
 
-    if (step->live && term_size(&rows, &cols) && up < rows
-        && col + STEP_TIME_WIDTH < cols) {
-        fprintf(stderr, "\033[%uA\033[%uG %6.0f ms\r\033[%uB", (unsigned)up,
-                (unsigned)col + 1, ms, (unsigned)up);
-    } else {
-        echo_text(nob_temp_sprintf("%-*s %6.0f ms\n", STEP_TIME_COL,
-                                   step->label, ms));
-    }
-
-    echo_step_file(step_file(step->id, "out"));
-    echo_step_file(step_file(step->id, "err"));
+    nob_sb_appendf(&sb, "%-48s %6.0f ms\n", step->label, ms);
+    take_step_file(&sb, step_file(step->id, "out"));
+    take_step_file(&sb, step_file(step->id, "err"));
+    nob_sb_append_null(&sb);
+    redraw_steps(sb.items, true);
+    nob_sb_free(sb);
 }
 
 /* reap_steps -- one look at every running step, finishing those that ended.
@@ -1736,14 +1712,18 @@ static bool reap_steps(void) {
     size_t i = 0;
     while (i < steps.count) {
         /* only the first wait sleeps, so a pass costs 1 ms, not 1 per step */
-        int ret = nob__proc_wait_async(steps.items[i].proc, i == 0 ? 1 : 0);
+        Step step = steps.items[i];
+        int ret = nob__proc_wait_async(step.proc, i == 0 ? 1 : 0);
         if (ret == 0) {
             i++;
             continue;
         }
         if (ret < 0) ok = false;
-        finish_step(&steps.items[i]);
-        nob_da_remove_unordered(&steps, i);
+        steps.count--;
+        /* in order, so the lines still running do not trade places */
+        memmove(&steps.items[i], &steps.items[i + 1],
+                (steps.count - i) * sizeof(step));
+        finish_step(&step);
     }
     return ok;
 }
@@ -1806,13 +1786,12 @@ static bool start_step(Nob_Cmd *cmd, const char *what) {
 
     /* `nob -v` parks nothing: it has printed the full command line */
     step.live = tty && pending_echo[0] != '\0';
-    step.row = echo_row;
     if (pending_echo[0] != '\0')
         strcpy(step.label, pending_echo);
     else
         snprintf(step.label, sizeof(step.label), "  %-8s %s", "TIME", what);
-    if (step.live) echo_text(nob_temp_sprintf("%s\n", step.label));
     nob_da_append(&steps, step);
+    redraw_steps("", true);
     return true;
 }
 #endif
@@ -2863,8 +2842,9 @@ static void brief_log_handler(Nob_Log_Level level, const char *fmt,
                 brief.name);
         return;
     }
-    echo_row++;
+    redraw_steps("", false);
     nob_default_log_handler(level, fmt, args);
+    redraw_steps("", true);
 }
 
 /* want_verbose -- read-only on argv: it still has to reach
