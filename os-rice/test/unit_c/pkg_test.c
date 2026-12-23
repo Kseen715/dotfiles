@@ -508,8 +508,8 @@ int main(void) {
     install("starship", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(
         &sb, "script: nothing is downloaded when the command is already there");
-    osr_assert_out(&sb, "starship already present (script) - skipping",
-                   "script: the skip names the method it skipped");
+    osr_assert_out(&sb, "starship already installed - skipping",
+                   "script: and the skip says so");
     osr_sb_rm(&sb, "bin/starship");
 
     /* source: hands the row to the named builder. The probe is the same
@@ -518,7 +518,7 @@ int main(void) {
     osr_sb_write(&sb, "bin/paru", "#!/bin/sh\n", 0755);
     install("paru", NULL, NULL, NULL, NULL, NULL);
     osr_assert_log_empty(&sb, "source: a built binary is never rebuilt");
-    osr_assert_out(&sb, "paru already present - skipping",
+    osr_assert_out(&sb, "paru already installed - skipping",
                    "source: and the skip says so");
     osr_sb_rm(&sb, "bin/paru");
 
@@ -679,7 +679,7 @@ int main(void) {
     osr_assert_log_is(
         &sb, "sudo -u tester test -x ROOT/home/.cargo/bin/serie\n",
         "cargo: an installed crate is one probe and nothing else");
-    osr_assert_out(&sb, "serie already present (cargo) - skipping",
+    osr_assert_out(&sb, "serie already installed - skipping",
                    "cargo: the skip says which crate and why");
     osr_sb_rm(&sb, "home/.cargo/bin/serie");
 
@@ -725,7 +725,7 @@ int main(void) {
         "paru -S --needed --noconfirm visual-studio-code-insiders-bin\n",
         "aur: native rows batch together, each AUR row goes through the helper "
         "as the user, and the one already in the pacman database is skipped");
-    osr_assert_out(&sb, "steam already installed (aur) - skipping",
+    osr_assert_out(&sb, "steam already installed - skipping",
                    "aur: an installed AUR package says why it was skipped");
 
     /* The helper is resolved at install time rather than during detection,

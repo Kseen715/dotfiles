@@ -196,8 +196,7 @@ int main(void) {
         "datagrip-2026.2.3.tar.gz",
         "datagrip: a tree already at the current version skips the download "
         "entirely (§2) -- this one is about a gigabyte");
-    said("already the current release",
-         "datagrip: and says why it did nothing");
+    said("already installed", "datagrip: and says why it did nothing");
 
     /* An upgrade is recognised by the version in the tree, not by presence. */
     osr_sb_env(&sb, "DGVER", "2026.3.1");
@@ -464,8 +463,7 @@ int main(void) {
         "-o ROOT/opt/.sqldeveloper",
         "sqldeveloper: a tree already at the current version downloads nothing "
         "(§2) -- this zip is about half a gigabyte");
-    said("already the current release",
-         "sqldeveloper: and says why it did nothing");
+    said("already installed", "sqldeveloper: and says why it did nothing");
     {
         char *conf =
             read_rel("opt/sqldeveloper/sqldeveloper/bin/sqldeveloper.conf");
@@ -1034,7 +1032,7 @@ int main(void) {
     build("provide_zen_browser");
     did_not("curl -fsSL -o",
             "zen: a tree at the newest release downloads nothing (§2)");
-    said("Zen Browser 1.26b is already installed", "zen: and says so");
+    said("Zen Browser 1.26b already installed", "zen: and says so");
 
     osr_sb_env(&sb, "ZENVER", "1.27b");
     build("provide_zen_browser");

@@ -236,7 +236,7 @@ int osrm_rust(void) {
     /* The exit code is not the verdict: the installer's 3010 means "reboot
      * to finish", with the tools already in place. */
     if (have_msvc()) {
-        osr_infof("MSVC build tools already installed - skipping");
+        osr_info_installed("MSVC build tools", NULL);
     } else if (osr_run_step_cmd("Installing Visual Studio C++ build tools",
                                 VS_WINGET)
                    != 0

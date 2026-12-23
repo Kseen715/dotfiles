@@ -263,7 +263,7 @@ static int provide_amneziavpn_source(void) {
     /* The caller probes `amneziavpn` (§2); a prebuilt install may have left
      * only `AmneziaVPN`. */
     if (osr_have_cmd("AmneziaVPN")) {
-        osr_info("AmneziaVPN already installed - skipping");
+        osr_info_installed("AmneziaVPN", NULL);
         return 1;
     }
     if (strcmp(bld_arch(), "x86_64") != 0)

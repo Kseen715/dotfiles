@@ -333,7 +333,7 @@ int osr_install_nerd_font(const char *name) {
     str_addzz(&dir, osr_mod_home(), "/.local/share/fonts", (const char *)NULL);
 
     if (font_registered(name) || font_unpacked(name, str_text(&dir)))
-        osr_infof("%s Nerd Font already installed - skipping", name);
+        osr_info_installed(name, "Nerd Font");
     else
         fetch_font(name, str_text(&dir));
 

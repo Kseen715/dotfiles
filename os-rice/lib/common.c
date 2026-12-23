@@ -457,6 +457,13 @@ void osr_infof(const char *fmt, ...) {
     va_end(ap);
 }
 
+void osr_info_installed(const char *name, const char *detail) {
+    int has = detail != NULL && *detail != '\0';
+
+    osr_infof("%s%s%s already installed - skipping", name, has ? " " : "",
+              has ? detail : "");
+}
+
 void osr_debugf(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);

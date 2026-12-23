@@ -319,7 +319,7 @@ int osrm_lcc(void) {
 
     join(&driver, p, "lcc");
     if (file_is_exec(str_text(&driver))) {
-        osr_infof("lcc already installed at %s - skipping", p);
+        osr_info_installed("lcc", p);
     } else {
         ok = ensure_toolchain() && have_downloader() && prepare_tree(p, s)
              && fetch_source(s) && install_overlays(p, l)

@@ -15,7 +15,7 @@ int osrm_curseforge(void) {
     char *argv[10];
 
     if (osr_pkg_native_installed("curseforge")) {
-        osr_info("curseforge already installed (aur) - skipping");
+        osr_info_installed("curseforge", NULL);
         return 1;
     }
     helper = osr_pkg_aur_helper();

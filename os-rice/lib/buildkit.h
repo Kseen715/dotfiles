@@ -43,7 +43,7 @@ extern const Builder bld_source[];  /* the large source builds */
 int bld_tag_newer(const char *a, const char *b);
 
 /* bld_version_plan -- say what replacing have ("" when nothing is installed)
- * with want means: 0 after "<name> <want> is already installed", 1 after
+ * with want means: 0 after osr_info_installed, 1 after
  * "installing <name> <want>" or "upgrading <name> <have> -> <want>". */
 int bld_version_plan(const char *name, const char *have, const char *want);
 

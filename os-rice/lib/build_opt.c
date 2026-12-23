@@ -239,8 +239,7 @@ static int provide_thunderbird_tarball(void) {
 
     osr_dirname(prefix, parent, sizeof(parent));
     if (thunderbird_has_version(prefix, &version)) {
-        osr_infof("Thunderbird %s is already installed - skipping the download",
-                  version.p);
+        osr_info_installed("Thunderbird", version.p);
         if (bld_stage_dir(&tmp, parent, "thunderbird")) {
             thunderbird_patch_photos(prefix, tmp.p, parent);
             bld_rm_rf_root(tmp.p);
@@ -506,9 +505,7 @@ static int provide_datagrip(void) {
     str_init(&have);
     if (datagrip_version_at(&have, datagrip_prefix())
         && strcmp(str_text(&have), str_text(&ver)) == 0) {
-        osr_infof(
-            "DataGrip %s is already the current release - skipping the download",
-            str_text(&ver));
+        osr_info_installed("DataGrip", str_text(&ver));
         datagrip_desktop_entry();
         str_freev(&ver, &url, &have, (Str *)NULL);
         return 1;
@@ -1168,9 +1165,7 @@ static int provide_sqldeveloper(void) {
     str_init(&have);
     if (sqldev_version_at(&have, sqldev_prefix())
         && strcmp(str_text(&have), str_text(&ver)) == 0) {
-        osr_infof(
-            "SQL Developer %s is already the current release - skipping the download",
-            str_text(&ver));
+        osr_info_installed("SQL Developer", str_text(&ver));
         sqldev_pin_jdk();
         sqldev_desktop_entry();
         str_freev(&ver, &url, &have, (Str *)NULL);

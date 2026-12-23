@@ -879,7 +879,7 @@ static int via_script(const char *name, const char *spec) {
     int ok = 0;
 
     if (osr_have_cmd(name)) {
-        osr_infof("%s already present (script) - skipping", name);
+        osr_info_installed(name, NULL);
         return 1;
     }
 
@@ -945,7 +945,7 @@ int osr_pkg_cargo(const char *name, const char *crate) {
     cargo_path(&binstall, "cargo-binstall");
 
     if (user_test_x(str_text(&bin))) {
-        osr_infof("%s already present (cargo) - skipping", name);
+        osr_info_installed(name, NULL);
         ok = 1;
         goto done;
     }
@@ -1008,7 +1008,7 @@ static int via_aur(const char *name, const char *pkg) {
     argv[2] = (char *)pkg;
     argv[3] = NULL;
     if (osr_run_quiet(argv) == 0) {
-        osr_infof("%s already installed (aur) - skipping", pkg);
+        osr_info_installed(pkg, NULL);
         return 1;
     }
     helper = osr_pkg_aur_helper();
@@ -1037,7 +1037,7 @@ static int via_aur(const char *name, const char *pkg) {
  * otherwise install nothing and report success. */
 static int via_source(const char *pkg, const char *fn) {
     if (osr_have_cmd(pkg) && !osr_build_upgrades(fn)) {
-        osr_infof("%s already present - skipping", pkg);
+        osr_info_installed(pkg, NULL);
         return 1;
     }
     if (!osr_build_has(fn))
@@ -1303,8 +1303,7 @@ static void check_installed(const char *pkg, Str *upgrades) {
     native_versions(pkg, &have, &want);
     if (have.len == 0 || want.len == 0 || strcmp(have.p, want.p) == 0
         || ver_cmp(want.p, have.p) < 0) {
-        osr_infof("%s%s%s already installed - skipping", pkg,
-                  have.len > 0 ? " " : "", str_text(&have));
+        osr_info_installed(pkg, str_text(&have));
     } else if (!upgrades_alone(mgr) || native_held(pkg)) {
         osr_infof("%s %s installed, %s available: a system upgrade brings it",
                   pkg, have.p, want.p);

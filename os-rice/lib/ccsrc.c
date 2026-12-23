@@ -131,8 +131,7 @@ int osr_cc_from_source(const OsrCcSource *cc) {
     str_addzz(&exe, str_text(&prefix), "/bin/", cc->name, (const char *)NULL);
 
     if (file_is_exec(str_text(&exe))) {
-        osr_infof("%s already installed at %s - skipping", cc->name,
-                  str_text(&prefix));
+        osr_info_installed(cc->name, str_text(&prefix));
         goto out;
     }
 

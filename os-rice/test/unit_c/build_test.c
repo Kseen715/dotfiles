@@ -253,7 +253,7 @@ int main(void) {
     build("provide_btop_tarball");
     did_not("btop-x86_64",
             "btop: the newest release already installed downloads nothing");
-    said("btop 1.2.3 is already installed", "btop: and says so");
+    said("btop 1.2.3 already installed", "btop: and says so");
 
     osr_sb_stub_body(&sb, "btop", "printf 'btop version: 1.10.0\\n'\n");
     build("provide_btop_tarball");
@@ -510,7 +510,7 @@ int main(void) {
         osr_sb_write(&sb, "opt/llvm-23/bin/clang", "#!/bin/sh\n", 0755);
         osr_sb_write(&sb, "opt/llvm-23/.osr-version", "23.1.8\n", 0644);
         build("provide_clang_format_23");
-        said("LLVM 23.1.8 is already installed",
+        said("LLVM 23.1.8 already installed",
              "llvm: the newest 23.x final is picked, not 24-init or an rc");
         did_not(".tar.zst", "llvm: and a current tree downloads nothing");
         ran("ln -sf ROOT/opt/llvm-23/bin/clang-format "

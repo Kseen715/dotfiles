@@ -319,7 +319,7 @@ int osr_install_omz(void) {
     str_init(&core);
     omz_path(&core, "/oh-my-zsh.sh");
     if (file_exists(str_text(&core))) {
-        osr_infof("oh-my-zsh already installed - skipping");
+        osr_info_installed("oh-my-zsh", NULL);
     } else {
         omz_path(&core, "");
         if (dir_exists(str_text(&core)))

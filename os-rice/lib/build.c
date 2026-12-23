@@ -205,8 +205,7 @@ int bld_tag_newer(const char *a, const char *b) {
 
 int bld_version_plan(const char *name, const char *have, const char *want) {
     if (strcmp(have, want) == 0) {
-        osr_infof("%s %s is already installed - skipping the download", name,
-                  want);
+        osr_info_installed(name, want);
         return 0;
     }
     if (*have == '\0') {

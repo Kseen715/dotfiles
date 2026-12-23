@@ -311,7 +311,7 @@ static int provide_tcc(void) {
     char *argv[6];
 
     if (osr_have_cmd("tcc")) {
-        osr_info("tcc is already installed - skipping the source build");
+        osr_info_installed("tcc", NULL);
         return 1;
     }
     bld_pkg(deps);

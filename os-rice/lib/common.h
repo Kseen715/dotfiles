@@ -212,6 +212,10 @@ void osr_log_argv(char *const argv[]);
  * and in the four below, the formatted text is never itself used as a
  * format. */
 void osr_infof(const char *fmt, ...);
+/* osr_info_installed -- "<name>[ <detail>] already installed - skipping", the
+ * one wording for it. detail is the version or whatever else tells this
+ * install apart; NULL or "" for none. */
+void osr_info_installed(const char *name, const char *detail);
 /* osr_debugf -- osr_debug_line with a printf format. */
 void osr_debugf(const char *fmt, ...);
 /* osr_warnf -- osr_warn with a printf format. */
