@@ -75,8 +75,12 @@ opencl-nvidia-340xx = aur:opencl-nvidia-340xx
 # the logical name.
 opencl-mesa = opencl-rusticl-mesa
 
+# The ArtCraft packages list alsa-lib as optional, but the binaries link it.
+craft-deps = alsa-lib
+
 # Application AUR packages
 amneziavpn = aur:amneziavpn-bin
+dbdelve = aur:dbdelve-bin
 onlyoffice = aur:onlyoffice-bin
 vscode-insiders = aur:visual-studio-code-insiders-bin
 yandex-browser = aur:yandex-browser

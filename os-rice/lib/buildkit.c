@@ -354,44 +354,6 @@ int bld_tool_at_least(const char *tool, const char *want) {
     return ok;
 }
 
-/* tag_newer -- `sort -V | tail -n 1` over two vN.N.N tags: is a the later
- * release? Dotted numeric compare, leading v ignored. */
-static int tag_newer(const char *a, const char *b) {
-    const char *p = a, *q = b;
-
-    if (*p == 'v') p++;
-    if (*q == 'v') q++;
-    for (;;) {
-        long x = atol(p), y = atol(q);
-        if (x != y) return x > y;
-        p = strchr(p, '.');
-        q = strchr(q, '.');
-        if (p == NULL) return 0; /* equal, or a is shorter */
-        if (q == NULL) return 1;
-        p++;
-        q++;
-    }
-}
-
-int bld_version_plan(const char *name, const char *have, const char *want) {
-    if (strcmp(have, want) == 0) {
-        osr_infof("%s %s is already installed - skipping the download", name,
-                  want);
-        return 0;
-    }
-    if (*have == '\0') {
-        osr_infof("installing %s %s", name, want);
-    } else if (tag_newer(want, have)) {
-        osr_infof("upgrading %s %s -> %s", name, have, want);
-    } else {
-        /* A distro or a dev build ahead of the release: never downgrade. */
-        osr_infof("%s %s is newer than the release %s - keeping it", name, have,
-                  want);
-        return 0;
-    }
-    return 1;
-}
-
 int bld_release_plan(const char *name, const char *tool, const char *arg,
                      const char *want) {
     Str have;
@@ -406,26 +368,34 @@ int bld_release_plan(const char *name, const char *tool, const char *arg,
 
 /* --- the shared primitives ------------------------------------------- */
 
+void bld_fetch_unpack(Str *dir, const char *url) {
+    Str file;
+
+    if (!bld_make_tmp_dir(dir))
+        osr_die("failed to create a temporary directory");
+    str_init(&file);
+    str_setz(&file, str_text(dir), "/pkg.tar", (const char *)NULL);
+    if (!osr_fetch_download(url, file.p, 0)) {
+        bld_rm_rf(str_text(dir));
+        osr_die("failed to download %s", url);
+    }
+    if (!bld_unpack(file.p, dir->p)) {
+        bld_rm_rf(str_text(dir));
+        osr_die("failed to extract %s", url);
+    }
+    (void)unlink(file.p);
+    str_free(&file);
+}
+
 int osr_install_tarball_bin(const char *url, const char *bin) {
-    Str tmp, tar_path, found, dest;
+    Str tmp, found, dest;
     char *argv[7];
     int ok;
 
     if (osr_theme_only()) return osr_theme_only_skip("osr_install_tarball_bin");
 
-    str_initv(&tmp, &tar_path, &found, &dest, (Str *)NULL);
-    if (!bld_make_tmp_dir(&tmp))
-        osr_die("failed to create a temporary directory");
-    str_addzz(&tar_path, str_text(&tmp), "/pkg.tar", (const char *)NULL);
-
-    if (!osr_fetch_download(url, tar_path.p, 0)) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("failed to download %s", url);
-    }
-    if (!bld_unpack(tar_path.p, tmp.p)) {
-        bld_rm_rf(str_text(&tmp));
-        osr_die("failed to extract %s", url);
-    }
+    str_initv(&tmp, &found, &dest, (Str *)NULL);
+    bld_fetch_unpack(&tmp, url);
     if (!bld_find_file(&found, str_text(&tmp), bin)) {
         bld_rm_rf(str_text(&tmp));
         osr_die("%s not found in %s", bin, url);
@@ -440,7 +410,7 @@ int osr_install_tarball_bin(const char *url, const char *bin) {
     ok = osr_run_root(argv) == 0;
     bld_rm_rf(str_text(&tmp));
 
-    str_freev(&tmp, &tar_path, &found, &dest, (Str *)NULL);
+    str_freev(&tmp, &found, &dest, (Str *)NULL);
     return ok;
 }
 
@@ -489,27 +459,36 @@ int bld_install_zip_bins(const char *url, const char *const bins[]) {
     return ok;
 }
 
-int bld_install_local_deb(const char *url, const char *deb, const char *what) {
-    Str tmp;
+int bld_install_local_pkg(const char *url, const char *file, const char *what) {
+    static const char *const apt[] = {
+        "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+        NULL
+    };
+    static const char *const dnf[] = { "dnf", "install", "-y", NULL };
+    static const char *const pacman[] = { "pacman", "-U", "--noconfirm", NULL };
+    const char *mgr = osr_mod_pkg();
+    const char *const *cmd = strcmp(mgr, "dnf") == 0      ? dnf
+                             : strcmp(mgr, "pacman") == 0 ? pacman
+                                                          : apt;
+    Str path;
     char *argv[8];
+    size_t n;
     int rc;
 
-    str_init(&tmp);
-    str_addzz(&tmp, osr_tmpdir(), "/", deb, (const char *)NULL);
-    if (!osr_fetch_download(url, tmp.p, 0))
+    str_init(&path);
+    str_setz(&path, osr_tmpdir(), "/", file, (const char *)NULL);
+    if (!osr_fetch_download(url, path.p, 0))
         osr_die("failed to download %s", url);
 
-    argv[0] = (char *)"env";
-    argv[1] = (char *)"DEBIAN_FRONTEND=noninteractive";
-    argv[2] = (char *)"apt-get";
-    argv[3] = (char *)"install";
-    argv[4] = (char *)"-y";
-    argv[5] = tmp.p;
-    argv[6] = NULL;
+    /* The package's dependencies come from the index. */
+    osr_pkg_refresh_once();
+    for (n = 0; cmd[n] != NULL; n++) argv[n] = (char *)cmd[n];
+    argv[n++] = path.p;
+    argv[n] = NULL;
     rc = osr_run_root(argv);
-    (void)unlink(tmp.p);
-    str_free(&tmp);
-    if (rc != 0) osr_die("failed to install %s from %s", what, deb);
+    (void)unlink(path.p);
+    str_free(&path);
+    if (rc != 0) osr_die("failed to install %s from %s", what, file);
     return 1;
 }
 
@@ -520,17 +499,6 @@ void bld_tag_of(Str *out, const char *repo) {
 
 const char *bld_arch(void) { return env_str("OSR_ARCH", ""); }
 const char *bld_arch_deb(void) { return env_str("OSR_ARCH_DEB", ""); }
-
-const char *bld_tag_bare(const Str *tag) {
-    const char *t = str_text(tag);
-    return t + (t[0] == 'v' ? 1 : 0);
-}
-
-void bld_gh_asset(Str *out, const char *repo, const Str *tag,
-                  const char *asset) {
-    str_setz(out, "https://github.com/", repo, "/releases/download/",
-             str_text(tag), "/", asset, (const char *)NULL);
-}
 
 int bld_newest_tag(Str *out, const char *repo, const char *want) {
     Str json, url, tag;
@@ -560,7 +528,7 @@ int bld_newest_tag(Str *out, const char *repo, const char *want) {
             || strchr(str_text(&tag) + wlen, '-') != NULL)
             continue;
         if (out->len == 0
-            || tag_newer(str_text(&tag) + wlen, str_text(out) + wlen))
+            || bld_tag_newer(str_text(&tag) + wlen, str_text(out) + wlen))
             str_setz(out, str_text(&tag), (const char *)NULL);
     }
     str_freev(&json, &url, &tag, (Str *)NULL);
@@ -592,6 +560,12 @@ int bld_release_check(Str *tag, const char *repo, const char *name,
     str_free(&have);
     if (!known) osr_die("failed to resolve the latest release of %s", repo);
     return 0;
+}
+
+int bld_has_glibc(void) {
+    return file_exists(strcmp(bld_arch(), "aarch64") == 0
+                           ? "/lib/ld-linux-aarch64.so.1"
+                           : "/lib64/ld-linux-x86-64.so.2");
 }
 
 /* --- staged /opt installs ------------------------------------------------

@@ -302,12 +302,32 @@ void osr_add_to_path(const char *dir) {
     }
 }
 
-int osr_run_installer(osr_artifact_kind kind, const char *file,
-                      const char *args, const char *name) {
+int osr_run_user_installer(osr_artifact_kind kind, const char *file,
+                           const char *args, const char *name) {
     char cmd[900];
     char desc[300];
+    const char *sep = (args != NULL && args[0] != '\0') ? " " : "";
     int ok;
 
+    if (args == NULL) args = "";
+    if (kind == OSR_ARTIFACT_MSI) {
+        /* /norestart: a package must never reboot the machine out from
+         * under a rice that is still running. */
+        ok = join_bounded(cmd, sizeof(cmd), "msiexec /i \"", file,
+                          "\" /qn /norestart", sep, args, (const char *)NULL);
+    } else {
+        ok = join_bounded(cmd, sizeof(cmd), "\"", file, "\"", sep, args,
+                          (const char *)NULL);
+    }
+    if (!ok) return 0;
+
+    (void)join_bounded(desc, sizeof(desc), name,
+                       ": running the vendor installer", (const char *)NULL);
+    return osr_run_step_cmd(desc, cmd) == 0;
+}
+
+int osr_run_installer(osr_artifact_kind kind, const char *file,
+                      const char *args, const char *name) {
     if (!osr_is_admin()
         && !osr_elevate_now("this package installs through a system-wide "
                             "installer, which needs Administrator rights.")) {
@@ -315,22 +335,7 @@ int osr_run_installer(osr_artifact_kind kind, const char *file,
                   name);
         return 0;
     }
-
-    if (kind == OSR_ARTIFACT_MSI) {
-        /* /norestart: a package must never reboot the machine out from
-         * under a rice that is still running. */
-        ok = join_bounded(cmd, sizeof(cmd), "msiexec /i \"", file,
-                          "\" /qn /norestart", (const char *)NULL);
-    } else {
-        ok = join_bounded(cmd, sizeof(cmd), "\"", file, "\"",
-                          (args != NULL && args[0] != '\0') ? " " : "",
-                          args != NULL ? args : "", (const char *)NULL);
-    }
-    if (!ok) return 0;
-
-    (void)join_bounded(desc, sizeof(desc), name,
-                       ": running the vendor installer", (const char *)NULL);
-    return osr_run_step_cmd(desc, cmd) == 0;
+    return osr_run_user_installer(kind, file, args, name);
 }
 
 int osr_run_install_script(const char *url, const char *name) {

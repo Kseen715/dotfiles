@@ -41,6 +41,31 @@ telegram-desktop = source:provide_telegram
 # noarch RPM), no repo anywhere, so the zip is the route on every target.
 sqldeveloper = source:provide_sqldeveloper
 
+# The ArtCraft apps (github.com/storytold): no repo anywhere, but every release
+# carries a .deb, an .rpm and an Arch package, which the builder hands to the
+# system's manager; elsewhere it unpacks the tarball into /usr/local. glibc
+# 2.35 or newer. craft-deps is what the package does not pull in by itself:
+# nothing for the .deb and .rpm.
+craft-deps =
+cadcraft = source:provide_cadcraft
+deckcraft = source:provide_deckcraft
+designcraft = source:provide_designcraft
+effectcraft = source:provide_effectcraft
+figcraft = source:provide_figcraft
+filmcraft = source:provide_filmcraft
+gridcraft = source:provide_gridcraft
+lightcraft = source:provide_lightcraft
+pdfcraft = source:provide_pdfcraft
+photocraft = source:provide_photocraft
+soundcraft = source:provide_soundcraft
+vectorcraft = source:provide_vectorcraft
+wordcraft = source:provide_wordcraft
+
+# dbdelve publishes a tarball with its own per-user installer (a bash script)
+# and no packages, so the libraries its binary links are installed by name.
+dbdelve-deps = bash libstdc++ libxkbcommon-x11
+dbdelve = source:provide_dbdelve
+
 # 32-bit libnm is an Arch-ism: it exists to let 32-bit apps (Steam's runtime,
 # wine) talk to NetworkManager, and outside Arch it is either absent (Debian,
 # Fedora, Alpine) or gated behind an opt-in multilib repo (Void's libnm-32bit).

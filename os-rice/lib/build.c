@@ -7,9 +7,10 @@
  * and compiles, while the map row stays logic-free.
  *
  * The builders live in groups, one file and one table each (lib/buildkit.h):
- * lib/build_release.c, build_vendor.c, build_opt.c and build_source.c on
- * POSIX, written against lib/buildkit.c; lib/build_win.c on Windows. This file
- * only searches their tables.
+ * lib/build_apps.c on both systems; lib/build_release.c, build_vendor.c,
+ * build_opt.c and build_source.c on POSIX, written against lib/buildkit.c;
+ * lib/build_win.c on Windows. This file searches their tables, and holds the
+ * version and URL helpers both systems' builders share.
  *
  * Idempotency belongs to the caller: lib/pkg.c probes whether the program is
  * there and enters a builder only when there is work to do, unless the
@@ -182,15 +183,66 @@ int osr_pick_release_asset(const char *json, const char *pattern, char *out,
 }
 
 /* ===========================================================================
- * 2. the registry and the command, on both systems
+ * 2. release versions and URLs, for the builders of both systems
+ * ======================================================================== */
+
+int bld_tag_newer(const char *a, const char *b) {
+    const char *p = a, *q = b;
+
+    if (*p == 'v') p++;
+    if (*q == 'v') q++;
+    for (;;) {
+        long x = atol(p), y = atol(q);
+        if (x != y) return x > y;
+        p = strchr(p, '.');
+        q = strchr(q, '.');
+        if (p == NULL) return 0; /* equal, or a is shorter */
+        if (q == NULL) return 1;
+        p++;
+        q++;
+    }
+}
+
+int bld_version_plan(const char *name, const char *have, const char *want) {
+    if (strcmp(have, want) == 0) {
+        osr_infof("%s %s is already installed - skipping the download", name,
+                  want);
+        return 0;
+    }
+    if (*have == '\0') {
+        osr_infof("installing %s %s", name, want);
+    } else if (bld_tag_newer(want, have)) {
+        osr_infof("upgrading %s %s -> %s", name, have, want);
+    } else {
+        /* A distro or a dev build ahead of the release: never downgrade. */
+        osr_infof("%s %s is newer than the release %s - keeping it", name, have,
+                  want);
+        return 0;
+    }
+    return 1;
+}
+
+const char *bld_tag_bare(const Str *tag) {
+    const char *t = str_text(tag);
+    return t + (t[0] == 'v' ? 1 : 0);
+}
+
+void bld_gh_asset(Str *out, const char *repo, const Str *tag,
+                  const char *asset) {
+    str_setz(out, "https://github.com/", repo, "/releases/download/",
+             str_text(tag), "/", asset, (const char *)NULL);
+}
+
+/* ===========================================================================
+ * 3. the registry and the command, on both systems
  * ======================================================================== */
 
 /* tables -- every group's registry, searched in this order. */
 static const Builder *const tables[] = {
 #ifdef _WIN32
-    bld_win
+    bld_apps, bld_win
 #else
-    bld_release, bld_vendor, bld_opt, bld_source
+    bld_apps, bld_release, bld_vendor, bld_opt, bld_source
 #endif
 };
 #define TABLE_COUNT (sizeof(tables) / sizeof(tables[0]))

@@ -355,6 +355,61 @@ int main(void) {
     osr_sb_env(&sb, "OSR_ARCH_DEB", "amd64");
 
     /* ================================================================
+     * 4a. The desktop apps: the native package of whichever manager runs
+     * ================================================================ */
+    osr_sb_rm(&sb, "bin/photocraft-cli");
+    build("provide_photocraft");
+    ran("storytold/photocraft/releases/download/v1.2.3/"
+        "photocraft-1.2.3-linux-x86_64.deb",
+        "photocraft: apt gets the release's .deb");
+    ran("apt-get install -y", "photocraft: through apt, which pulls its deps");
+    said("installing PhotoCraft 1.2.3", "photocraft: and the version is named");
+
+    osr_sb_env(&sb, "OSR_PKG", "dnf");
+    build("provide_photocraft");
+    ran("photocraft-1.2.3-linux-x86_64.rpm", "photocraft: dnf gets the .rpm");
+    ran("dnf install -y", "photocraft: through dnf");
+
+    osr_sb_env(&sb, "OSR_PKG", "pacman");
+    build("provide_photocraft");
+    ran("pacman -U --noconfirm", "photocraft: pacman gets the Arch package");
+    ran("photocraft-1.2.3-linux-x86_64.pkg.tar.zst",
+        "photocraft: under the vendor's own asset name");
+
+    osr_sb_env(&sb, "OSR_PKG", "xbps");
+    osr_sb_stub_body(&sb, "xbps-query", "exit 1\n");
+    osr_sb_stub_body(&sb, "xbps-install",
+                     "printf 'xbps-install %s\\n' \"$*\" >>\"$LOG\"\n");
+    osr_sb_stub_body(&sb, "cp", "printf 'cp %s\\n' \"$*\" >>\"$LOG\"\n");
+    build("provide_photocraft");
+    ran("photocraft-1.2.3-linux-x86_64.tar.gz",
+        "photocraft: a manager upstream has no package for gets the tarball");
+    ran("cp -Rf ROOT/scratch/tmp.X ROOT/scratch/tmp.X /usr/local/",
+        "photocraft: its bin/ and share/ laid over /usr/local");
+    osr_sb_rm(&sb, "bin/cp");
+    osr_sb_rm(&sb, "bin/xbps-query");
+    osr_sb_rm(&sb, "bin/xbps-install");
+    osr_sb_env(&sb, "OSR_PKG", "apt");
+
+    osr_sb_stub_body(&sb, "photocraft-cli",
+                     "printf 'photocraft-cli 1.2.3 (abc, 2026-01-02)\\n'\n");
+    build("provide_photocraft");
+    did_not("photocraft-1.2.3-linux",
+            "photocraft: the newest release already installed is left alone");
+    osr_sb_stub_body(&sb, "photocraft-cli",
+                     "printf 'photocraft-cli 1.1.0\\n'\n");
+    build("provide_photocraft");
+    said("upgrading PhotoCraft 1.1.0 -> 1.2.3",
+         "photocraft: and an older one is upgraded, naming both versions");
+    osr_sb_rm(&sb, "bin/photocraft-cli");
+
+    osr_sb_env(&sb, "OSR_ARCH", "riscv64");
+    osr_assert_true(build("provide_photocraft") != 0,
+                    "photocraft: an arch without a build stops the builder");
+    did_not("linux-riscv64", "photocraft: before it asks for the asset");
+    osr_sb_env(&sb, "OSR_ARCH", "x86_64");
+
+    /* ================================================================
      * 4b. Vendor apt repositories
      *
      * The vendor's repo turns the app into an apt package, so the system's

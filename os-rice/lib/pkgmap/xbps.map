@@ -215,3 +215,6 @@ cuik-build-deps = LuaJIT ninja nasm clang lld
 
 # JDK 17 for modules/sqldeveloper.c: the -no-jre zip carries no Java.
 jdk17 = openjdk17
+
+# What the ArtCraft tarballs load at run time (lib/build_apps.c).
+craft-deps = alsa-lib libxkbcommon libxkbcommon-x11 vulkan-loader

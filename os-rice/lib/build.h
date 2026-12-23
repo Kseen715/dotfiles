@@ -196,10 +196,15 @@ int osr_place_binary(const char *src_file, const char *dest_dir,
  * just-installed command resolves without a new shell. */
 void osr_add_to_path(const char *dir);
 
-/* osr_run_installer -- hand `file` to a vendor installer: msiexec for MSI, the
- * file itself with `args` for SETUP. Both write outside the user's tree, so
- * both elevate first (one prompt per run, see elevate.h) and return 0 if that
- * is declined. */
+/* osr_run_user_installer -- hand `file` to a vendor installer with `args`:
+ * msiexec for MSI, the file itself for SETUP. For one that installs for this
+ * account only, so nothing is elevated. 1 when it exits 0. */
+int osr_run_user_installer(osr_artifact_kind kind, const char *file,
+                           const char *args, const char *name);
+
+/* osr_run_installer -- osr_run_user_installer for an installer that writes
+ * outside the user's tree, so it elevates first (one prompt per run, see
+ * elevate.h) and returns 0 if that is declined. */
 int osr_run_installer(osr_artifact_kind kind, const char *file,
                       const char *args, const char *name);
 

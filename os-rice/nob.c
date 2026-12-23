@@ -318,6 +318,7 @@ static const char *core_srcs[] = {
     "lib/modules.c",
     "lib/pkg.c",
     "lib/build.c",
+    "lib/build_apps.c",
     "lib/config.c",
     "lib/apply.c",
     "lib/preflight.c",
@@ -363,12 +364,26 @@ static const char *core_srcs[] = {
      * and only the parts that need a decoder sit under OSR_HAVE_ARCHIVE. */
     "lib/archive.c",
     /* Modules both systems have. */
+    "modules/cadcraft.c",
+    "modules/dbdelve.c",
+    "modules/deckcraft.c",
+    "modules/designcraft.c",
+    "modules/effectcraft.c",
     "modules/fastfetch.c",
+    "modules/figcraft.c",
+    "modules/filmcraft.c",
+    "modules/gridcraft.c",
+    "modules/lightcraft.c",
     "modules/osrvv.c",
+    "modules/pdfcraft.c",
+    "modules/photocraft.c",
     "modules/rust.c",
+    "modules/soundcraft.c",
     "modules/sqldeveloper.c",
     "modules/starship.c",
+    "modules/vectorcraft.c",
     "modules/wezterm.c",
+    "modules/wordcraft.c",
 };
 #define CORE_SRCS_COUNT (sizeof(core_srcs) / sizeof(core_srcs[0]))
 
@@ -578,7 +593,7 @@ static const char *win_srcs[] = {
  * Keep them at the boundary when adding a unit: a non-module added after the
  * modules would be silently left out of the runtime host, and the failure is a
  * link error naming whatever osr.c dispatches to it. */
-#define CORE_NO_MODULES_COUNT  (CORE_SRCS_COUNT - 3)
+#define CORE_NO_MODULES_COUNT  (CORE_SRCS_COUNT - 20)
 #define POSIX_NO_MODULES_COUNT (POSIX_SRCS_COUNT - 119)
 #define POSIX_RUNTIME_SRC      "lib/module_runtime.c"
 

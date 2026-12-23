@@ -197,3 +197,10 @@ vulkan-virtio = media-libs/mesa
 
 # JDK 17 for modules/sqldeveloper.c: the -no-jre zip carries no Java.
 jdk17 = dev-java/openjdk:17
+
+# What the ArtCraft tarballs load at run time (lib/build_apps.c).
+craft-deps = media-libs/alsa-lib x11-libs/libxkbcommon media-libs/vulkan-loader
+
+# modules/dbdelve.c: libxkbcommon-x11 is part of libxkbcommon here, and the C++
+# runtime is gcc's.
+dbdelve-deps = app-shells/bash x11-libs/libxkbcommon

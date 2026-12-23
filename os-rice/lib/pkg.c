@@ -736,7 +736,7 @@ void osr_apt_prune_bootstrap_lists(void) {
 }
 
 /* refreshed -- the index was refreshed this run: set by osr_pkg_refresh, read
- * by refresh_once. */
+ * by osr_pkg_refresh_once. */
 static int refreshed = 0;
 
 int osr_pkg_nonfree(const char *reason) {
@@ -785,7 +785,7 @@ void osr_pkg_refresh(void) {
     mgr = osr_mod_pkg();
     /* No once-per-run guard here: a module calls this after enabling a
      * repository, and a guard would make that a no-op. It satisfies
-     * refresh_once's guard instead. */
+     * osr_pkg_refresh_once's guard instead. */
     refreshed = 1;
     if (strcmp(mgr, "apt") == 0) {
         osr_apt_prune_bootstrap_lists();
@@ -856,10 +856,7 @@ void osr_pkg_refresh(void) {
         osr_warn("package index refresh failed - continuing");
 }
 
-/* refresh_once -- the install path's lazy guard: refresh right before the first
- * install of a run, because a fresh container has no package lists yet, and
- * never again. */
-static void refresh_once(void) {
+void osr_pkg_refresh_once(void) {
     if (refreshed) return;
     osr_pkg_refresh();
     refreshed = 1;
@@ -1370,7 +1367,7 @@ static void native_upgrade(const char *list) {
     argc = split_words(words.p, argv, argc);
     argv[argc] = NULL;
 
-    refresh_once();
+    osr_pkg_refresh_once();
     if (osr_run_root(argv) != 0)
         osr_warnf("upgrade failed: %s - keeping the installed version", list);
     free(argv);
@@ -1476,7 +1473,7 @@ static int via_native(const char *const names[]) {
         return 1;
     }
 
-    refresh_once();
+    osr_pkg_refresh_once();
     announce(str_text(&todo));
     /* Cleared first, so one conflicting package cannot abort the batch. */
     if (strcmp(mgr, "xbps") == 0) xbps_clear_conflicts(str_text(&todo));

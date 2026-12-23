@@ -521,15 +521,6 @@ static int provide_clang_format(void) {
     return 1;
 }
 
-/* llvm_has_glibc -- is the glibc loader LLVM's release binaries ask for
- * here? Asked of glibc rather than of musl: a glibc box may carry musl's
- * loader too. */
-static int llvm_has_glibc(void) {
-    return file_exists(strcmp(bld_arch(), "aarch64") == 0
-                           ? "/lib/ld-linux-aarch64.so.1"
-                           : "/lib64/ld-linux-x86-64.so.2");
-}
-
 /* llvm_release -- LLVM's newest OSR_LLVM_MAJOR.x release into the prefix,
  * stamped with its version so a rerun upgrades within the major. The tree is
  * root's: a compiler a root build runs must not be writable by the user. */
@@ -539,7 +530,7 @@ static void llvm_release(const char *prefix) {
     Str tag, url, stamp, have, file;
     const char *ver;
 
-    if (!llvm_has_glibc())
+    if (!bld_has_glibc())
         osr_die("LLVM publishes glibc builds only, and this release ships no "
                 "LLVM %s",
                 OSR_LLVM_MAJOR);

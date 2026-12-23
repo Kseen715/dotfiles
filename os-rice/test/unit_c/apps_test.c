@@ -269,6 +269,43 @@ int main(void) {
          "telegram: naming both versions");
 
     /* ================================================================
+     * 2b. DBDelve -- a tarball with its own per-user installer
+     * ================================================================ */
+    osr_sb_stub_body(
+        &sb, "curl",
+        osr_sb_cat(
+            &sb,
+            "printf 'curl %s\\n' \"$*\" >>\"$LOG\"\n"
+            "_dest=; _prev=\n"
+            "for _a in \"$@\"; do [ \"$_prev\" = \"-o\" ] && _dest=$_a; _prev=$_a; done\n"
+            "if [ -z \"$_dest\" ]; then\n"
+            "  printf '{\"tag_name\": \"v%s\"}\\n' \"$DBVER\"; exit 0\n"
+            "fi\n",
+            "_top=dbdelve-$DBVER-linux-x86_64\n"
+            "_stage=$TMPROOT/fake; rm -rf \"$_stage\"; mkdir -p \"$_stage/$_top\"\n"
+            "printf 'mkdir -p ~/.local/bin ~/.local/share/dbdelve\\n"
+            "printf \"#!/bin/sh\\\\n\" >~/.local/bin/dbdelve\\n"
+            "chmod +x ~/.local/bin/dbdelve\\n' >\"$_stage/$_top/install.sh\"\n"
+            "tar -czf \"$_dest\" -C \"$_stage\" \"$_top\"\n"
+            "exit 0\n",
+            (const char *)NULL));
+    osr_sb_env(&sb, "DBVER", "0.9.0");
+    osr_sb_stub_body(&sb, "bash", "exec /bin/sh \"$@\"\n");
+    build("provide_dbdelve");
+    ran("dbdelve-0.9.0-linux-x86_64.tar.gz", "dbdelve: the release tarball");
+    file_is("home/.local/share/dbdelve/.osr-version", "0.9.0\n",
+            "dbdelve: its installer ran, and the version is stamped, because "
+            "the binary reports none");
+
+    build("provide_dbdelve");
+    did_not("dbdelve-0.9.0-linux", "dbdelve: a current one downloads nothing");
+
+    osr_sb_env(&sb, "DBVER", "0.10.0");
+    build("provide_dbdelve");
+    said("upgrading DBDelve 0.9.0 -> 0.10.0",
+         "dbdelve: a newer release upgrades it, naming both versions");
+
+    /* ================================================================
      * 3. Oracle SQL Developer -- a vendor zip plus a JDK it does not ship
      *
      * Oracle's Linux download is one platform-neutral zip whose name carries

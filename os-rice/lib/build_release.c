@@ -872,7 +872,7 @@ static int provide_fastfetch_deb(void) {
     }
     str_addzz(&deb, "fastfetch-linux-", a, ".deb", (const char *)NULL);
     bld_gh_asset(&url, "fastfetch-cli/fastfetch", &tag, str_text(&deb));
-    ok = bld_install_local_deb(str_text(&url), str_text(&deb), "fastfetch");
+    ok = bld_install_local_pkg(str_text(&url), str_text(&deb), "fastfetch");
     str_freev(&tag, &deb, &url, (Str *)NULL);
     return ok;
 }
@@ -891,7 +891,7 @@ static int provide_lsd_deb(void) {
     str_setz(&deb, "lsd_", bld_tag_bare(&tag), "_", bld_arch_deb(), ".deb",
              (const char *)NULL); /* lsd_1.2.0_amd64.deb */
     bld_gh_asset(&url, "lsd-rs/lsd", &tag, str_text(&deb));
-    ok = bld_install_local_deb(str_text(&url), str_text(&deb), "lsd");
+    ok = bld_install_local_pkg(str_text(&url), str_text(&deb), "lsd");
     str_freev(&tag, &deb, &url, (Str *)NULL);
     return ok;
 }

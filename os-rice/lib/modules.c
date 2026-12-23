@@ -64,18 +64,32 @@ typedef struct {
  *
  * Rows appearing in both lists are the modules both systems have. */
 #define OSR_MODULES_WIN(X)                      \
+    X("cadcraft", cadcraft, "windows", 0)       \
+    X("dbdelve", dbdelve, "windows", 0)         \
+    X("deckcraft", deckcraft, "windows", 0)     \
+    X("designcraft", designcraft, "windows", 0) \
+    X("effectcraft", effectcraft, "windows", 0) \
     X("fastfetch", fastfetch, "windows", 1)     \
+    X("figcraft", figcraft, "windows", 0)       \
+    X("filmcraft", filmcraft, "windows", 0)     \
+    X("gridcraft", gridcraft, "windows", 0)     \
+    X("lightcraft", lightcraft, "windows", 0)   \
     X("noctty", noctty, "windows", 1)           \
     X("oh-my-posh", oh_my_posh, "windows", 1)   \
     X("osrvv", osrvv, "windows", 0)             \
+    X("pdfcraft", pdfcraft, "windows", 0)       \
+    X("photocraft", photocraft, "windows", 0)   \
     X("pwsh", pwsh, "windows", 0)               \
     X("rust", rust, "windows", 0)               \
+    X("soundcraft", soundcraft, "windows", 0)   \
     X("starship", starship, "windows", 1)       \
+    X("vectorcraft", vectorcraft, "windows", 0) \
     X("wezterm", wezterm, "windows", 1)         \
     X("win-debloat", win_debloat, "windows", 0) \
     X("win-tweaks", win_tweaks, "windows", 0)   \
     X("win-update", win_update, "windows", 0)   \
-    X("win-winutil", win_winutil, "windows", 0)
+    X("win-winutil", win_winutil, "windows", 0) \
+    X("wordcraft", wordcraft, "windows", 0)
 
 #define OSR_MODULES_POSIX(X)                                \
     X("alacritty", alacritty, "x11+wayland", 1)             \
@@ -91,6 +105,7 @@ typedef struct {
     X("blueman", blueman, "x11+wayland", 0)                 \
     X("brightnessctl", brightnessctl, "x11+wayland", 0)     \
     X("btop", btop, "x11+wayland", 1)                       \
+    X("cadcraft", cadcraft, "x11+wayland", 0)               \
     X("celluloid", celluloid, "x11+wayland", 0)             \
     X("clang", clang, "x11+wayland", 0)                     \
     X("clang-23", clang_23, "x11+wayland", 0)               \
@@ -104,6 +119,9 @@ typedef struct {
     X("cuik", cuik, "x11+wayland", 0)                       \
     X("curseforge", curseforge, "x11+wayland", 0)           \
     X("datagrip", datagrip, "x11+wayland", 0)               \
+    X("dbdelve", dbdelve, "x11+wayland", 0)                 \
+    X("deckcraft", deckcraft, "x11+wayland", 0)             \
+    X("designcraft", designcraft, "x11+wayland", 0)         \
     X("discord", discord, "x11+wayland", 0)                 \
     X("disks", disks, "x11+wayland", 0)                     \
     X("dkms", dkms, "x11+wayland", 0)                       \
@@ -111,11 +129,14 @@ typedef struct {
     X("docker", docker, "x11+wayland", 0)                   \
     X("dunst", dunst, "x11+wayland", 1)                     \
     X("easyeffects", easyeffects, "x11+wayland", 0)         \
+    X("effectcraft", effectcraft, "x11+wayland", 0)         \
     X("evolution", evolution, "x11+wayland", 1)             \
     X("fans", fans, "x11+wayland", 0)                       \
     X("fastfetch", fastfetch, "x11+wayland", 1)             \
     X("fcitx5", fcitx5, "x11+wayland", 1)                   \
     X("feh", feh, "x11", 0)                                 \
+    X("figcraft", figcraft, "x11+wayland", 0)               \
+    X("filmcraft", filmcraft, "x11+wayland", 0)             \
     X("firefox", firefox, "x11+wayland", 1)                 \
     X("flameshot", flameshot, "x11", 0)                     \
     X("flatpak", flatpak, "x11+wayland", 0)                 \
@@ -131,6 +152,7 @@ typedef struct {
     X("go", go, "x11+wayland", 0)                           \
     X("gpaste", gpaste, "x11+wayland", 0)                   \
     X("gpu-drivers", gpu_drivers, "x11+wayland", 0)         \
+    X("gridcraft", gridcraft, "x11+wayland", 0)             \
     X("gtklock", gtklock, "wayland", 1)                     \
     X("gvfs", gvfs, "x11+wayland", 0)                       \
     X("helpers", helpers, "x11+wayland", 0)                 \
@@ -151,6 +173,7 @@ typedef struct {
     X("keyring", keyring, "x11+wayland", 0)                 \
     X("lacc", lacc, "x11+wayland", 0)                       \
     X("lcc", lcc, "x11+wayland", 0)                         \
+    X("lightcraft", lightcraft, "x11+wayland", 0)           \
     X("lightdm", lightdm, "x11", 1)                         \
     X("logging", logging, "x11+wayland", 0)                 \
     X("loupe", loupe, "x11+wayland", 0)                     \
@@ -168,6 +191,8 @@ typedef struct {
     X("osrvv", osrvv, "x11+wayland", 0)                     \
     X("pacman-multilib", pacman_multilib, "x11+wayland", 0) \
     X("paru", paru, "x11+wayland", 0)                       \
+    X("pdfcraft", pdfcraft, "x11+wayland", 0)               \
+    X("photocraft", photocraft, "x11+wayland", 0)           \
     X("picom", picom, "x11", 1)                             \
     X("pipewire", pipewire, "x11+wayland", 0)               \
     X("plasma", plasma, "x11+wayland", 0)                   \
@@ -186,6 +211,7 @@ typedef struct {
     X("serie", serie, "x11+wayland", 1)                     \
     X("shecc", shecc, "x11+wayland", 0)                     \
     X("smallerc", smallerc, "x11+wayland", 0)               \
+    X("soundcraft", soundcraft, "x11+wayland", 0)           \
     X("sqldeveloper", sqldeveloper, "x11+wayland", 0)       \
     X("starship", starship, "x11+wayland", 1)               \
     X("steam", steam, "x11+wayland", 0)                     \
@@ -198,6 +224,7 @@ typedef struct {
     X("thunar", thunar, "x11+wayland", 0)                   \
     X("thunderbird", thunderbird, "x11+wayland", 1)         \
     X("ufw", ufw, "x11+wayland", 0)                         \
+    X("vectorcraft", vectorcraft, "x11+wayland", 0)         \
     X("viewers", viewers, "x11+wayland", 1)                 \
     X("vlc", vlc, "x11+wayland", 1)                         \
     X("vmware-init", vmware_init, "x11", 0)                 \
@@ -212,6 +239,7 @@ typedef struct {
     X("wleave", wleave, "wayland", 1)                       \
     X("wlogout", wlogout, "wayland", 1)                     \
     X("wofi", wofi, "wayland", 1)                           \
+    X("wordcraft", wordcraft, "x11+wayland", 0)             \
     X("xcc", xcc, "x11+wayland", 0)                         \
     X("xdg", xdg, "x11+wayland", 0)                         \
     X("xorg", xorg, "x11", 1)                               \

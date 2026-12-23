@@ -9,7 +9,7 @@
 # Format:  <name>[@facet] = <provider>
 #
 #   provider := scoop:<id>  | choco:<id> | winget:<id>
-#             | source:<builder>          a builder in lib/build_win.c
+#             | source:<builder>          a Windows builder in lib/build_*.c
 #             | script:<url>              the vendor's own install script
 #
 # This map does not fall through to any.map: those rows are Linux builders and
@@ -107,6 +107,26 @@ starship   = winget:Starship.Starship
 # bucket (ScoopInstaller/Main), which scoop adds on install - no bucket prefix
 # needed. Not winget, because upstream ranks scoop first.
 fastfetch  = scoop:fastfetch
+
+# The ArtCraft apps' READMEs (github.com/storytold/<app>) document the signed
+# MSI on the release page and no manager.
+cadcraft    = source:provide_cadcraft
+deckcraft   = source:provide_deckcraft
+designcraft = source:provide_designcraft
+effectcraft = source:provide_effectcraft
+figcraft    = source:provide_figcraft
+filmcraft   = source:provide_filmcraft
+gridcraft   = source:provide_gridcraft
+lightcraft  = source:provide_lightcraft
+pdfcraft    = source:provide_pdfcraft
+photocraft  = source:provide_photocraft
+soundcraft  = source:provide_soundcraft
+vectorcraft = source:provide_vectorcraft
+wordcraft   = source:provide_wordcraft
+
+# dbdelve's README names the setup .exe on the release page and no manager.
+# Upstream builds x86_64 only.
+dbdelve@x86_64 = source:provide_dbdelve
 
 # --- build dependencies ------------------------------------------------------
 # These exist so a builder can install what it needs through the map

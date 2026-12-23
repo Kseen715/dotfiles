@@ -221,6 +221,11 @@ int osr_pkg_remove_step(const char *desc, const char *const names[]);
  * after changing what the index covers (enabling a repository); the install
  * path already refreshes once per run on its own. */
 void osr_pkg_refresh(void);
+#ifndef _WIN32
+/* osr_pkg_refresh_once -- osr_pkg_refresh unless this run already did it: right
+ * before an install, because a fresh container has no package lists yet. */
+void osr_pkg_refresh_once(void);
+#endif
 
 /* osr_pkg_nonfree -- make nonfree packages installable (Void's
  * void-repo-nonfree), announced with reason; OSR_NONFREE=0 declines it for

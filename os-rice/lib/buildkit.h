@@ -26,6 +26,7 @@ typedef struct {
 
 /* The group tables, one per lib/build_*.c, each ended by a row whose name is
  * NULL. A new group file adds its table here and in lib/build.c's list. */
+extern const Builder bld_apps[]; /* release installers, both systems */
 #ifdef _WIN32
 extern const Builder bld_win[];
 #else
@@ -34,6 +35,28 @@ extern const Builder bld_vendor[];  /* vendor repos, scripts, LLVM */
 extern const Builder bld_opt[];     /* vendor tarballs under /opt */
 extern const Builder bld_source[];  /* the large source builds */
 #endif
+
+/* --- release versions and URLs (lib/build.c) --------------------------- */
+
+/* bld_tag_newer -- `sort -V | tail -n 1` over two vN.N.N tags: is a the later
+ * release? Dotted numeric compare, leading v ignored. */
+int bld_tag_newer(const char *a, const char *b);
+
+/* bld_version_plan -- say what replacing have ("" when nothing is installed)
+ * with want means: 0 after "<name> <want> is already installed", 1 after
+ * "installing <name> <want>" or "upgrading <name> <have> -> <want>". */
+int bld_version_plan(const char *name, const char *have, const char *want);
+
+/* bld_tag_bare -- the release tag without its leading `v`: the version as an
+ * asset names it (fzf-0.74.3-...) where the tag is v0.74.3. Points into
+ * tag. */
+const char *bld_tag_bare(const Str *tag);
+
+/* bld_gh_asset -- https://github.com/<repo>/releases/download/<tag>/<asset>.
+ * The asset name is composed by the caller, because only the caller knows
+ * whether its vendor spells the arch amd64, x86_64 or x64. */
+void bld_gh_asset(Str *out, const char *repo, const Str *tag,
+                  const char *asset);
 
 #ifndef _WIN32
 
@@ -131,11 +154,6 @@ int bld_tool_version_2(Str *out, const char *tool);
 /* bld_tool_at_least -- is `<tool> --version` at least MAJOR.MINOR want? */
 int bld_tool_at_least(const char *tool, const char *want);
 
-/* bld_version_plan -- say what replacing have ("" when nothing is installed)
- * with want means: 0 after "<name> <want> is already installed", 1 after
- * "installing <name> <want>" or "upgrading <name> <have> -> <want>". */
-int bld_version_plan(const char *name, const char *have, const char *want);
-
 /* bld_release_plan -- bld_version_plan for the version `<tool> <arg>`
  * reports. */
 int bld_release_plan(const char *name, const char *tool, const char *arg,
@@ -148,10 +166,20 @@ int bld_release_plan(const char *name, const char *tool, const char *arg,
  * returns 0 on failure rather than dying: its caller has a fallback route. */
 int bld_install_zip_bins(const char *url, const char *const bins[]);
 
-/* bld_install_local_deb -- download url as $TMPDIR/<deb>, hand it to apt-get
- * (which pulls its deps) and remove it; what names the program in errors.
- * Dies on failure. */
-int bld_install_local_deb(const char *url, const char *deb, const char *what);
+/* bld_install_local_pkg -- download the package at url as $TMPDIR/<file>, hand
+ * it to dnf, pacman or else apt-get, which pull its deps, and remove it; what
+ * names the program in errors. Dies on failure. */
+int bld_install_local_pkg(const char *url, const char *file, const char *what);
+
+/* bld_fetch_unpack -- download the archive at url and unpack it into a new
+ * temporary directory, its path into dir. Dies on failure; the caller removes
+ * the directory. */
+void bld_fetch_unpack(Str *dir, const char *url);
+
+/* bld_has_glibc -- is the glibc loader an upstream release binary asks for
+ * here? Asked of glibc rather than of musl: a glibc box may carry musl's
+ * loader too. */
+int bld_has_glibc(void);
 
 /* bld_tag_of -- the newest release tag of a repo, or a hard stop: a builder
  * with no version has nothing to download. */
@@ -162,17 +190,6 @@ const char *bld_arch(void);
 
 /* bld_arch_deb -- $OSR_ARCH_DEB, the same in dpkg's spelling ("amd64"). */
 const char *bld_arch_deb(void);
-
-/* bld_tag_bare -- the release tag without its leading `v`: the version as an
- * asset names it (fzf-0.74.3-...) where the tag is v0.74.3. Points into
- * tag. */
-const char *bld_tag_bare(const Str *tag);
-
-/* bld_gh_asset -- https://github.com/<repo>/releases/download/<tag>/<asset>.
- * The asset name is composed by the caller, because only the caller knows
- * whether its vendor spells the arch amd64, x86_64 or x64. */
-void bld_gh_asset(Str *out, const char *repo, const Str *tag,
-                  const char *asset);
 
 /* bld_newest_tag -- the newest of repo's latest 100 tags that start with want
  * ("v50.", "llvmorg-23.") and carry no prerelease suffix after it, into out;
