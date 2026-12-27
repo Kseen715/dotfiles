@@ -58,7 +58,7 @@ if ($host.Name -eq 'ConsoleHost') {
     # Set-PoshPrompt -Theme iterm2
 #>
 
-# oh-my-posh --init --shell pwsh --config $env:POSH_THEMES_PATH\M365Princess++.omp.json | Invoke-Expression
+# oh-my-posh init pwsh --config $HOME\.config\oh-my-posh\M365Princess++.omp.json | Invoke-Expression
 
 $env:STARSHIP_CONFIG = "$HOME\.config\starship.toml"
 Invoke-Expression (&starship init powershell --print-full-init | Out-String)

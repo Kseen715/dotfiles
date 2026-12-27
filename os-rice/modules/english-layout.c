@@ -32,13 +32,16 @@ OSR_NEED("desktop", "==", "gnome", NEED_SKIP)
 #include "../lib/wintweak.h"
 
 /* An input method tip is "<language>:<layout>", e.g. 0409:00000409. The list
- * goes through a variable because the cmdlet hands it over as one object. */
+ * goes through a variable because the cmdlet hands it over as one object. The
+ * Set cmdlet can take a minute, even to write what is there already. */
 #define SET_DEFAULT                                                \
     "$langs=Get-WinUserLanguageList;"                              \
     "$all=@($langs|ForEach-Object{$_.InputMethodTips});"           \
     "$en=@($langs|Where-Object{$_.LanguageTag -match '^en(-|$)'}|" \
     "ForEach-Object{$_.InputMethodTips});"                         \
-    "if($all.Count -gt 1 -and $en.Count -gt 0){"                   \
+    "if($all.Count -gt 1 -and $en.Count -gt 0 -and "               \
+    "(Get-WinDefaultInputMethodOverride).InputMethodTip "          \
+    "-ne $en[0]){"                                                 \
     "Set-WinDefaultInputMethodOverride -InputTip $en[0]}"
 
 /* A layout id ends in its language, and 09 is English whatever the country. */
