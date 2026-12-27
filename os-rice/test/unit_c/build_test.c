@@ -466,6 +466,19 @@ int main(void) {
         ran("apt-get install -y -q firefox",
             "firefox: installed from it, upgraded by apt from then on");
 
+        build("provide_chromium_xtradeb");
+        list = osr_sb_slurp(&sb, "etc/apt/sources.list.d/xtradeb.list");
+        osr_assert_true(strstr(list, "xtradeb/apps/ubuntu noble main") != NULL,
+                        "chromium: Ubuntu takes the PPA, not the snap");
+        free(list);
+        list = osr_sb_slurp(&sb, "etc/apt/preferences.d/xtradeb");
+        osr_assert_true(strstr(list, "Package: *\n"
+                                     "Pin: release o=LP-PPA-xtradeb-apps\n"
+                                     "Pin-Priority: 1\n")
+                            != NULL,
+                        "chromium: and nothing else comes from that PPA");
+        free(list);
+
         build("provide_fastfetch_ppa");
         list = osr_sb_slurp(&sb, "etc/apt/sources.list.d/fastfetch.list");
         osr_assert_true(
@@ -566,6 +579,34 @@ int main(void) {
     }
     {
         char *file;
+
+        build("provide_google_chrome");
+        file = osr_sb_slurp(&sb, "etc/apt/sources.list.d/google-chrome.list");
+        osr_assert_true(strstr(file, "https://dl.google.com/linux/"
+                                     "chrome-stable/deb stable main")
+                            != NULL,
+                        "google-chrome: apt gets Google's repo");
+        free(file);
+        ran("google-chrome-stable", "google-chrome: and the package from it");
+
+        osr_sb_env(&sb, "OSR_PKG", "dnf");
+        build("provide_google_chrome");
+        ran("google-chrome-stable", "google-chrome: dnf installs it too");
+        build("provide_yandex_browser");
+        file = osr_sb_slurp(&sb, "etc/yum.repos.d/yandex-browser.repo");
+        osr_assert_true(strstr(file, "/yandex-browser/rpm/stable/x86_64")
+                            != NULL,
+                        "yandex-browser: dnf gets the vendor's rpm repo");
+        free(file);
+        ran("yandex-browser-stable", "yandex-browser: and the package from it");
+        osr_sb_env(&sb, "OSR_PKG", "apt");
+
+        build("provide_ladybird");
+        file = osr_sb_slurp(&sb, "etc/apt/sources.list.d/ladybird.list");
+        osr_assert_true(
+            strstr(file, "https://apt.ladybird.org noble main") != NULL,
+            "ladybird: apt gets the project's repo, for this release");
+        free(file);
 
         build("provide_vscode_insiders");
         file = osr_sb_slurp(&sb, "etc/apt/sources.list.d/vscode.list");

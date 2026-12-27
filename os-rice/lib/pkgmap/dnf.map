@@ -323,6 +323,9 @@ onlyoffice = source:provide_onlyoffice
 
 # --- vendors' own repositories and packages ----------------------------------
 vscode-insiders = source:provide_vscode_insiders
+google-chrome = source:provide_google_chrome
+ladybird = source:provide_ladybird
+yandex-browser = source:provide_yandex_browser
 curseforge = source:provide_curseforge
 
 # In python3 itself.

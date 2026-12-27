@@ -628,10 +628,11 @@ static int native_held(const char *pkg) {
 
 /* APT_BOOTSTRAP_LISTS_DEFAULT -- the sources.list.d files os-rice writes
  * itself to bootstrap a vendor repo no Debian/Ubuntu archive carries (Yandex
- * Browser's, from lib/build_vendor.c). $OSR_APT_BOOTSTRAP_LISTS overrides
- * the list, so a test can point the check at a sandbox. */
-#define APT_BOOTSTRAP_LISTS_DEFAULT \
-    "/etc/apt/sources.list.d/yandex-browser.list"
+ * Browser's and Chrome's, from lib/build_vendor.c). $OSR_APT_BOOTSTRAP_LISTS
+ * overrides the list, so a test can point the check at a sandbox. */
+#define APT_BOOTSTRAP_LISTS_DEFAULT                \
+    "/etc/apt/sources.list.d/yandex-browser.list " \
+    "/etc/apt/sources.list.d/google-chrome.list"
 
 /* list_uri -- the first http(s) token on a `deb` line of an apt list file. */
 static int list_uri(Str *out, const char *path) {
@@ -2197,9 +2198,13 @@ static int via_manager(Method m, const char *name, const char *arg,
     } else {
         /* -e and --source winget: without them winget takes a substring
          * match from any source, the ambiguity this map exists to close. */
+        /* An app that is off PATH (a browser) comes here on every run: the
+         * install upgrades it, and fails when it is the newest already. What
+         * settles it then is whether winget lists it. */
         str_setz(&cmd, "winget install --id ", arg,
                  " -e --source winget --accept-source-agreements"
-                 " --accept-package-agreements",
+                 " --accept-package-agreements || winget list --id ",
+                 arg, " -e --source winget --accept-source-agreements",
                  (const char *)NULL);
     }
     str_setz(&desc, name, " via ", mgr_exe(m), " (", arg, ")",
@@ -2209,9 +2214,9 @@ static int via_manager(Method m, const char *name, const char *arg,
         ok = 1;
         /* MSIX packages write PATH only for new sessions: still a success. */
         if (!osr_have_cmd(tc)) {
-            osr_warnf(
-                "%s installed, but '%s' is not on PATH yet -- open a new shell",
-                name, tc);
+            osr_infof("%s installed. '%s' is not on PATH: open a new shell, or "
+                      "start it from the Start menu",
+                      name, tc);
         }
     }
     str_freev(&cmd, &desc, (Str *)NULL);

@@ -88,6 +88,8 @@ dbdelve = aur:dbdelve-bin
 onlyoffice = aur:onlyoffice-bin
 vscode-insiders = aur:visual-studio-code-insiders-bin
 yandex-browser = aur:yandex-browser
+google-chrome = aur:google-chrome
+ladybird = aur:ladybird-bin
 zen-browser = aur:zen-browser-bin
 steam-aur = aur:steam
 

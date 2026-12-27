@@ -1,11 +1,15 @@
-/* modules/yandex-browser.c -- Yandex Browser + a low-RAM flags layer. POSIX.
+/* modules/yandex-browser.c -- Yandex Browser, on Linux with a low-RAM flags
+ * layer.
  *
  * Install route by target (§1, all of it in pkgmap):
  *   pacman  aur:yandex-browser
  *   apt     source:provide_yandex_browser -- the vendor's own apt repo,
  *           which no Debian/Ubuntu archive carries
+ *   dnf     the same builder, with the vendor's rpm repo
  *   xbps    source:provide_yandex_browser_deb -- Void packages it nowhere and
  *           the vendor ships deb/rpm only, so the .deb is unpacked into /opt
+ *   Windows winget:Yandex.Browser, with no flags layer: there is no .desktop
+ *           entry to put one in
  * Anything else has no package and fails loudly rather than installing a
  * lookalike, same convention as vscode on apt.
  *
@@ -29,10 +33,16 @@
 
 #include <stddef.h>
 
-OSR_MODULE("yandex-browser", yandex_browser, OSR_POSIX, NOT_THEMABLE)
+OSR_MODULE("yandex-browser", yandex_browser, OSR_BOTH, NOT_THEMABLE)
 /* glibc: the newest symbol version the release asks for (objdump -T). */
 OSR_NEED("arch", "==", "x86_64", NEED_FAIL)
 OSR_NEED("glibc", ">=", "2.25", NEED_FAIL)
+
+#ifdef _WIN32
+
+OSR_PACKAGES(yandex_browser, "Installing Yandex Browser", "yandex-browser")
+
+#else /* !_WIN32 */
 
 /* flatten_flags -- append flags.conf (one switch per line, `#` comments) to
  * out as the single argument string the browser takes: comments dropped,
@@ -90,3 +100,5 @@ int osrm_yandex_browser(void) {
     str_freev(&path, &flags, (Str *)NULL);
     return ok;
 }
+
+#endif /* _WIN32 */

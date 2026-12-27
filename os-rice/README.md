@@ -66,6 +66,7 @@ os-rice/
     migrate.c          in-place migrations of seeded layers
     update.c elevate.c `osr update`; one privilege prompt per run
     undervolt.c uv/    `osr undervolt cpu` (DESIGN 12)
+    wintweak.c         registry, services and app removal for win-*.c
     benchmark.c bench/ `osr benchmark cpu|sensors` (DESIGN 12)
     pkgmap/            logical name -> real package(s), per manager
     servicemap/        logical service -> real unit, per init or distro

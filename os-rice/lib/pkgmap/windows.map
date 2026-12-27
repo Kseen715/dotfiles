@@ -108,6 +108,15 @@ starship   = winget:Starship.Starship
 # needed. Not winget, because upstream ranks scoop first.
 fastfetch  = scoop:fastfetch
 
+# Browsers. Google and Yandex offer an installer that updates itself and name
+# no manager, so the publisher-qualified winget id. Chromium publishes only
+# untested snapshots; Hibbiki's builds of the stable branch are what both
+# winget and scoop carry, and they are x64 only: no bare row.
+google-chrome   = winget:Google.Chrome
+yandex-browser  = winget:Yandex.Browser
+chromium@x86_64 = winget:Hibbiki.Chromium
+zen-browser     = winget:Zen-Team.Zen-Browser
+
 # An app whose module has an OSR_RELEASE row (lib/module.h) needs no row here:
 # its README names the installer on the release page and no manager.
 

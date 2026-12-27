@@ -1323,7 +1323,7 @@ static int spawn_logged(const char *cmd, const char *log_path,
     STARTUPINFOA si;
     SECURITY_ATTRIBUTES sa;
     HANDLE log_handle;
-    char cmdline[1024];
+    char cmdline[8192]; /* cmd.exe's own limit */
     BOOL ok;
 
     if (strlen("cmd /c ") + strlen(cmd) >= sizeof(cmdline)) return 0;

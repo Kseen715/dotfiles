@@ -1,5 +1,5 @@
 /* test/unit_c/gnome_modules_test.c -- the modules whose behaviour CHANGES on a
- * GNOME session: wofi, cliphist and gnome-overview.
+ * GNOME session: wofi, cliphist, gnome-overview and the layout ones.
  *
  * lib/gnome.c's verbs are asserted in gnome_test.c. What is asserted here is
  * the thing those verbs are wired into: which module registers which chord,
@@ -218,6 +218,48 @@ int main(void) {
         XKB "['grp:caps_toggle']\n",
         "gnome-layout: a layout toggle the user already chose is left alone");
 #undef XKB
+
+    /* ================================================================
+     * 1c. english-layout -- the layout a session starts in
+     * ================================================================ */
+#define SRC "org.gnome.desktop.input-sources sources "
+#define MRU "org.gnome.desktop.input-sources mru-sources "
+    fresh();
+    on_desktop("i3", "i3");
+    run_module("english-layout");
+    db_empty("english-layout: nothing is written off GNOME");
+
+    fresh();
+    on_desktop("ubuntu:GNOME", "gnome");
+    preset(SRC "[('xkb', 'ru'), ('xkb', 'us'), ('xkb', 'de')]");
+    run_module("english-layout");
+    db_holds(SRC "[('xkb', 'us'), ('xkb', 'ru'), ('xkb', 'de')]\n",
+             "english-layout: English moves to the front, the rest keep order");
+    db_holds(MRU "[('xkb', 'us'), ('xkb', 'ru'), ('xkb', 'de')]\n",
+             "english-layout: the last used list, which the Shell starts from, "
+             "is set too");
+    {
+        int before = db_lines();
+        run_module("english-layout");
+        osr_assert_true(db_lines() == before,
+                        "english-layout: a rerun writes no second value (§2)");
+    }
+
+    fresh();
+    preset(SRC "[('xkb', 'us+rus'), ('xkb', 'gb+intl')]");
+    run_module("english-layout");
+    db_holds(SRC "[('xkb', 'gb+intl'), ('xkb', 'us+rus')]\n",
+             "english-layout: phonetic Russian in the us file is not English");
+
+    fresh();
+    preset(SRC "[('xkb', 'ru'), ('xkb', 'de')]");
+    run_module("english-layout");
+    db_holds(SRC "[('xkb', 'ru'), ('xkb', 'de')]\n",
+             "english-layout: with no English layout the list is left alone");
+    osr_assert_true(strstr(gs(), "mru-sources") == NULL,
+                    "english-layout: ...and so is the last used one");
+#undef SRC
+#undef MRU
 
     /* ================================================================
      * 2. wofi -- Super+R, the launcher

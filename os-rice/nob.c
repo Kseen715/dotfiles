@@ -416,6 +416,7 @@ static const char *tls_srcs[] = {
 
 static const char *win_srcs[] = {
     "lib/build_win.c",
+    "lib/wintweak.c",
 };
 #define WIN_SRCS_COUNT (sizeof(win_srcs) / sizeof(win_srcs[0]))
 

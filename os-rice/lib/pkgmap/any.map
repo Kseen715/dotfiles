@@ -80,3 +80,11 @@ Papirus-Dark = papirus-icon-theme
 Papirus-Light = papirus-icon-theme
 Papirus = papirus-icon-theme
 Adwaita = adwaita-icon-theme
+
+# Zen Browser runs no package repository: the upstream release tarball, which
+# updates itself, in /opt/zen (no flatpak).
+zen-browser = source:provide_zen_browser
+
+# Ladybird, where the project has no repository for the distro: its AppImage,
+# unpacked into /opt/ladybird.
+ladybird = source:provide_ladybird_appimage

@@ -1,24 +1,34 @@
-/* modules/zen-browser.c -- Zen Browser: the AUR package on Arch, and on apt
- * distros the upstream release tarball in /opt/zen (provide_zen_browser),
- * which updates itself. Zen has no apt repo, and flatpak is not used.
+/* modules/zen-browser.c -- Zen Browser: the AUR package on Arch, winget on
+ * Windows, and elsewhere the upstream release tarball in /opt/zen
+ * (provide_zen_browser), which updates itself. Zen has no package repo, and
+ * flatpak is not used.
+ *
  * Chrome colors: Zen is a Firefox fork, so it takes the same userChrome.css
  * the firefox module installs - one template, both browsers (§6b). Profiles
  * live under ~/.zen rather than ~/.mozilla/firefox; install_mozilla_layer
  * resolves either from profiles.ini.
  *
- * POSIX, C89.
+ * The colors are POSIX only.
+ *
+ * C89.
  */
 #include "../lib/module.h"
+OSR_MODULE("zen-browser", zen_browser, OSR_BOTH, THEMABLE)
+OSR_NEED("arch", "==", "x86_64|aarch64|arm64", NEED_FAIL)
+OSR_NEED("libc", "==", "glibc", NEED_FAIL)
+
+#ifdef _WIN32
+
+OSR_PACKAGES(zen_browser, "Installing Zen Browser", "zen-browser")
+
+#else /* !_WIN32 */
+
 #include "../lib/common.h"
 #include "../lib/config.h"
 #include "../lib/render.h"
 
 #include <stddef.h>
 #include <unistd.h>
-
-OSR_MODULE("zen-browser", zen_browser, OSR_POSIX, THEMABLE)
-OSR_NEED("arch", "==", "x86_64|aarch64", NEED_FAIL)
-OSR_NEED("libc", "==", "glibc", NEED_FAIL)
 
 int osrm_zen_browser(void) {
     static const char *const pkgs[] = { "zen-browser", NULL };
@@ -40,3 +50,5 @@ int osrm_zen_browser(void) {
     str_free(&css);
     return ok;
 }
+
+#endif /* _WIN32 */

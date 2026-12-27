@@ -1,5 +1,5 @@
-/* test/unit_c/wintweak_test.c -- modules/win-tweaks.c: its key parser and its
- * two policy tables.
+/* test/unit_c/wintweak_test.c -- lib/wintweak.c's key parser and scripts, and
+ * the policy tables of modules/win-tweaks.c and modules/win-remove-bloat.c.
  *
  * Deliberately touches nothing: not one assertion here calls a verb that
  * writes a registry value, stops a service or deletes a path. Those cannot
@@ -22,7 +22,7 @@
  * would define the module twice, and it is also what lets these assertions
  * reach rows a header does not export.
  *
- * lib/common.c comes with it because win-tweaks.c says things (osr_warnf when
+ * lib/common.c comes with it because lib/wintweak.c says things (osr_warnf when
  * a service is missing), and lib/elevate.c because the module's entry point
  * asks whether the run is elevated -- neither because this test calls either.
  * The stubs below stand in for the module runtime, which a unity build has no
@@ -36,7 +36,21 @@ int osr_theme_only_skip(const char *verb) {
     return 1;
 }
 
+#ifdef _WIN32
+int osr_run_step_cmd(const char *desc, const char *cmd) {
+    (void)desc;
+    (void)cmd;
+    return 1;
+}
+#endif
+
+#include "../../lib/wintweak.c"
 #include "../../modules/win-tweaks.c"
+#undef REG_COUNT
+#undef SERVICE_COUNT
+#include "../../modules/win-remove-bloat.c"
+#include "../../modules/win-low-power.c"
+#include "../../modules/win-no-idle-sleep.c"
 
 #include <string.h>
 
@@ -269,11 +283,100 @@ static void test_service_table(void) {
                osr_wintweak_needs_admin_services(rows, count));
 }
 
+/* --- the scripts ---------------------------------------------------------- */
+
+/* check_script -- script survives the trip inside "..." on a cmd.exe line. */
+static void check_script(const char *label, const char *script) {
+    osr_t_true(label, strpbrk(script, "\"%\r\n") == NULL);
+}
+
+static void test_scripts(void) {
+    static const osr_wintweak_app two[] = { { "A.One", "ID1" },
+                                            { "B.Two", NULL },
+                                            { NULL, NULL } };
+    Str s;
+
+    str_init(&s);
+    osr_wintweak_apps_script(&s, two);
+    osr_t_true("apps: every name is in the list, quoted",
+               strstr(str_text(&s), "foreach($n in 'A.One','B.Two'){") != NULL);
+    check_script("apps: fits a cmd.exe line", str_text(&s));
+
+    str_reset(&s);
+    osr_wintweak_restore_script(&s, two);
+    osr_t_true("restore: only an app with a Store id is asked for",
+               strstr(str_text(&s), "foreach($a in 'A.One=ID1'){") != NULL);
+    check_script("restore: fits a cmd.exe line", str_text(&s));
+
+    str_reset(&s);
+    str_addlines(&s, low_power_plan);
+    check_script("low power: fits a cmd.exe line", str_text(&s));
+
+    str_reset(&s);
+    osr_wintweak_apps_script(&s, bloat_apps);
+    osr_t_true("apps: the whole list fits cmd.exe's 8191 characters",
+               s.len < 8000);
+
+    str_reset(&s);
+    osr_wintweak_uninstall_script(&s, "Some App", "--quiet");
+    osr_t_true("uninstall: the 32-bit key is looked at too",
+               strstr(str_text(&s),
+                      "WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\"
+                      "Uninstall\\Some App'")
+                   != NULL);
+    osr_t_true("uninstall: the extra arguments are passed",
+               strstr(str_text(&s), "($matches[2]+' --quiet')") != NULL);
+    check_script("uninstall: fits a cmd.exe line", str_text(&s));
+    str_free(&s);
+
+    check_script("tasks: fits a cmd.exe line", DISABLE_AD_TASKS);
+    check_script("tasks: so does enabling them", ENABLE_AD_TASKS);
+    check_script("edge: fits a cmd.exe line", DROP_EDGE_LAUNCH);
+    check_script("idle sleep: fits a cmd.exe line", NO_IDLE_SLEEP);
+}
+
+/* --- win-remove-bloat --------------------------------------------------- */
+
+/* test_bloat -- its tables can be undone, and its app list holds nothing the
+ * system or a module of its own answers for. */
+static void test_bloat(void) {
+    static const char *const keep[] = { "Microsoft.WindowsStore",
+                                        "Microsoft.DesktopAppInstaller",
+                                        "Microsoft.SecHealthUI",
+                                        "Microsoft.MicrosoftEdge.Stable",
+                                        "Microsoft.OneDriveSync",
+                                        "Microsoft.YourPhone",
+                                        "MSTeams" };
+    size_t i, k;
+    int bad = 0, lost = 0;
+
+    for (i = 0; i < POLICY_COUNT; i++)
+        if (strncmp(bloat_policies[i].key, "HKLM:Software\\Policies\\", 23)
+            != 0)
+            bad++;
+    osr_t_eq_int("bloat: only policies are deleted to restore", bad, 0);
+    for (i = 0; i < CONTENT_COUNT; i++)
+        if (strncmp(bloat_content[i].key, "HKCU:", 5) != 0
+            || bloat_content[i].value != 0)
+            bad++;
+    osr_t_eq_int("bloat: every content switch is one that 1 restores", bad, 0);
+
+    for (i = 0; bloat_apps[i].name != NULL; i++) {
+        if (bloat_apps[i].store_id == NULL) lost++;
+        for (k = 0; k < sizeof(keep) / sizeof(keep[0]); k++)
+            if (strcmp(bloat_apps[i].name, keep[k]) == 0) bad++;
+    }
+    osr_t_eq_int("bloat: removes no app that has to stay", bad, 0);
+    osr_t_eq_int("bloat: every app has a Store id to come back by", lost, 0);
+}
+
 int main(void) {
     OSR_T_INIT();
     test_split_key();
     test_names();
     test_reg_table();
     test_service_table();
+    test_scripts();
+    test_bloat();
     return osr_t_finish();
 }

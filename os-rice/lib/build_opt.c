@@ -680,30 +680,45 @@ static int provide_zen_browser(void) {
     return 1;
 }
 
-/* --- Yandex Browser on Void (unpacked .deb) ------------------------------
- * The vendor publishes a deb and an rpm only, and void-packages has no
- * template, so the official .deb is unpacked: a self-contained Chromium tree
- * under /opt/yandex plus the launcher and .desktop entries from ./usr.
+/* --- Yandex Browser and Chrome on Void (unpacked .deb) -------------------
+ * The vendors publish a deb and an rpm only, and Void has no binary package,
+ * so the official .deb is unpacked: a self-contained Chromium tree under /opt
+ * plus the launcher and .desktop entries from ./usr.
  * lib/archive.c reads both the `ar` container and the data tarball. ./etc is
- * left behind: it holds a daily `apt-get update` cron job and a "make me your
- * default browser" autostart entry. */
+ * left behind: it holds a daily cron job for apt and, in Yandex's, a "make me
+ * your default browser" autostart entry. */
 
-/* yb_deb_url -- the current yandex-browser-stable .deb URL into out and its
- * version into ver, from the vendor repo's Packages index. Dies when the
- * index names none. */
-static void yb_deb_url(Str *out, Str *ver) {
+/* DebBrowser -- one of them: its title, the package and the apt repository it
+ * is in, its tree, the program and setuid sandbox helper in that tree, the
+ * launcher there and the command it becomes, and the logical name of what the
+ * deb depends on. */
+typedef struct {
+    const char *title;
+    const char *package;
+    const char *repo;
+    const char *dir;
+    const char *program;
+    const char *sandbox;
+    const char *launcher;
+    const char *command;
+    const char *deps;
+} DebBrowser;
+
+/* deb_newest -- the URL of b's current .deb into out and its version into ver,
+ * from the vendor repo's Packages index. Dies when the index names none. */
+static void deb_newest(Str *out, Str *ver, const DebBrowser *b) {
     /* Over 40 lines: fetch the index, then parse one stanza. */
-    static const char base[] = "https://repo.yandex.ru/yandex-browser/deb";
-    Str index;
+    Str index, stanza;
     size_t pos = 0;
     Line l;
     int in_stanza = 0, found = 0;
 
-    str_init(&index);
+    str_initv(&index, &stanza, (Str *)NULL);
+    str_setz(&stanza, "Package: ", b->package, (const char *)NULL);
     {
         Str feed;
         str_init(&feed);
-        str_addzz(&feed, base, "/dists/stable/main/binary-amd64/Packages",
+        str_addzz(&feed, b->repo, "/dists/stable/main/binary-amd64/Packages",
                   (const char *)NULL);
         (void)osr_fetch_buffer(&index, str_text(&feed));
         str_free(&feed);
@@ -713,7 +728,7 @@ static void yb_deb_url(Str *out, Str *ver) {
         Str line;
         str_init(&line);
         str_add(&line, l.start, l.len);
-        if (strcmp(str_text(&line), "Package: yandex-browser-stable") == 0) {
+        if (strcmp(str_text(&line), str_text(&stanza)) == 0) {
             in_stanza = 1;
         } else if (in_stanza && strncmp(str_text(&line), "Version:", 8) == 0) {
             const char *p = str_text(&line) + 8;
@@ -723,16 +738,16 @@ static void yb_deb_url(Str *out, Str *ver) {
         } else if (in_stanza && strncmp(str_text(&line), "Filename:", 9) == 0) {
             const char *p = str_text(&line) + 9;
             while (is_space(*p)) p++;
-            str_addzz(out, base, "/", (const char *)NULL);
+            str_addzz(out, b->repo, "/", (const char *)NULL);
             while (*p != '\0' && !is_space(*p)) str_addc(out, *p++);
             found = 1;
         }
         str_free(&line);
     }
-    str_free(&index);
+    str_freev(&index, &stanza, (Str *)NULL);
     if (!found)
-        osr_die(
-            "could not resolve the yandex-browser-stable .deb from the vendor index");
+        osr_die("could not resolve the %s .deb from the vendor index",
+                b->package);
 }
 
 /* deb_unpack -- download the .deb at url and unpack its files into <tmp>/root,
@@ -809,38 +824,173 @@ static void deb_place(const Str *tmp, const char *dir, const char *version) {
     if (rc != 0) osr_die("failed to install %s", dir);
 }
 
-/* provide_yandex_browser_deb -- install or upgrade Yandex Browser from the
- * unpacked .deb, against the release recorded in its tree, which carries no
- * version of its own. */
-static int provide_yandex_browser_deb(void) {
-    /* Unpacked, nothing resolves the deb's library dependencies: the map row
-     * lists the same closure under one logical name. */
-    static const char *const deps[] = { "yandex-browser-deps", NULL };
-    static const char dir[] = "/opt/yandex/browser";
-    Str url, ver, have, tmp;
+/* link_package_name -- /usr/bin/<package> -> launcher, which the menu entry
+ * starts: the deb's own link is absolute, and lib/archive.c unpacks none. */
+static void link_package_name(const char *package, const char *launcher) {
+    char *argv[5];
+    Str link;
+
+    str_init(&link);
+    str_setz(&link, "/usr/bin/", package, (const char *)NULL);
+    argv[0] = (char *)"ln";
+    argv[1] = (char *)"-sf";
+    argv[2] = (char *)launcher;
+    argv[3] = link.p;
+    argv[4] = NULL;
+    (void)osr_run_root(argv);
+    str_free(&link);
+}
+
+/* install_deb_browser -- install or upgrade b from its unpacked .deb, against
+ * the release recorded in its tree. */
+static int install_deb_browser(const DebBrowser *b) {
+    const char *deps[2];
+    Str url, ver, have, tmp, path;
 
     if (strcmp(bld_arch(), "x86_64") != 0)
-        osr_die("Yandex publishes no Linux %s browser build (amd64 only)",
-                bld_arch());
+        osr_die("%s has no Linux %s build (amd64 only)", b->title, bld_arch());
+    /* Unpacked, nothing resolves the deb's library dependencies: the map row
+     * lists the same closure under one logical name. */
+    deps[0] = b->deps;
+    deps[1] = NULL;
     bld_pkg(deps);
 
-    str_initv(&url, &ver, &have, &tmp, (Str *)NULL);
-    yb_deb_url(&url, &ver);
-    bld_read_stamp(&have, "/opt/yandex/browser/.osr-version");
-    if (bld_version_plan("Yandex Browser", str_text(&have), str_text(&ver))) {
-        deb_unpack(&tmp, str_text(&url), "/opt/yandex/browser/yandex_browser",
-                   "Yandex Browser");
-        deb_place(&tmp, dir, str_text(&ver));
+    str_initv(&url, &ver, &have, &tmp, &path, (Str *)NULL);
+    deb_newest(&url, &ver, b);
+    str_setz(&path, b->dir, "/.osr-version", (const char *)NULL);
+    bld_read_stamp(&have, str_text(&path));
+    if (bld_version_plan(b->title, str_text(&have), str_text(&ver))) {
+        str_setz(&path, b->dir, "/", b->program, (const char *)NULL);
+        deb_unpack(&tmp, str_text(&url), str_text(&path), b->title);
+        deb_place(&tmp, b->dir, str_text(&ver));
 
-        /* dpkg's postinst restores the sandbox helper's setuid bit, which no
-         * unpacker keeps, and Chromium will not start without it or user
-         * namespaces. */
-        (void)osr_chmod("4755", "/opt/yandex/browser/yandex_browser-sandbox",
-                        1);
-        bld_link_bin("/opt/yandex/browser/yandex-browser", "yandex-browser");
+        /* dpkg restores the sandbox helper's setuid bit, which no unpacker
+         * keeps, and Chromium will not start without it or user namespaces. */
+        str_setz(&path, b->dir, "/", b->sandbox, (const char *)NULL);
+        (void)osr_chmod("4755", str_text(&path), 1);
+        str_setz(&path, b->dir, "/", b->launcher, (const char *)NULL);
+        bld_link_bin(str_text(&path), b->command);
+        link_package_name(b->package, str_text(&path));
         bld_refresh_desktop_db("/usr/share/applications");
     }
-    str_freev(&url, &ver, &have, &tmp, (Str *)NULL);
+    str_freev(&url, &ver, &have, &tmp, &path, (Str *)NULL);
+    return 1;
+}
+
+/* provide_yandex_browser_deb -- Yandex Browser, unpacked. */
+static int provide_yandex_browser_deb(void) {
+    static const DebBrowser yandex = {
+        "Yandex Browser",
+        "yandex-browser-stable",
+        "https://repo.yandex.ru/yandex-browser/deb",
+        "/opt/yandex/browser",
+        "yandex_browser",
+        "yandex_browser-sandbox",
+        "yandex-browser",
+        "yandex-browser",
+        "yandex-browser-deps"
+    };
+    return install_deb_browser(&yandex);
+}
+
+/* provide_google_chrome_deb -- Google Chrome, unpacked. */
+static int provide_google_chrome_deb(void) {
+    static const DebBrowser chrome = {
+        "Google Chrome",
+        "google-chrome-stable",
+        "https://dl.google.com/linux/chrome-stable/deb",
+        "/opt/google/chrome",
+        "chrome",
+        "chrome-sandbox",
+        "google-chrome",
+        "google-chrome",
+        "google-chrome-deps"
+    };
+    return install_deb_browser(&chrome);
+}
+
+/* --- Ladybird (vendor AppImage, unpacked) ---------------------------------
+ * For the distros the project has no repository for. Unpacked, since running
+ * an AppImage as it is needs FUSE 2 on the machine. The release manifest
+ * carries the checksum. */
+#define LADYBIRD_DIR      "/opt/ladybird"
+#define LADYBIRD_RELEASES "https://download.ladybird.org/releases.json"
+
+/* ladybird_newest -- the newest release's version, and its AppImage for arch:
+ * the url and the sha256. Dies when the manifest names none. */
+static void ladybird_newest(Str *ver, Str *url, Str *sha, const char *arch) {
+    Str feed, name;
+    const char *p;
+
+    str_initv(&feed, &name, (Str *)NULL);
+    (void)osr_fetch_buffer(&feed, LADYBIRD_RELEASES);
+    /* Newest first, so the first match of each is that release's. */
+    (void)osr_json_string_field(ver, str_text(&feed), "version");
+    str_setz(&name, "ladybird-", str_text(ver), "-Linux-", arch, ".AppImage\"",
+             (const char *)NULL);
+    p = strstr(str_text(&feed), str_text(&name));
+    if (p != NULL) {
+        (void)osr_json_string_field(url, p, "url");
+        (void)osr_json_string_field(sha, p, "sha256");
+    }
+    str_freev(&feed, &name, (Str *)NULL);
+    if (ver->len == 0 || url->len == 0 || sha->len == 0)
+        osr_die("could not resolve the Ladybird AppImage from its manifest");
+}
+
+/* ladybird_unpack -- download url and lay it out in a new temporary directory
+ * tmp the way deb_place takes it. Dies, removing it, on any failure, a
+ * checksum other than sha among them. */
+static void ladybird_unpack(Str *tmp, const char *url, const char *sha) {
+    /* The AppImage unpacks itself into ./squashfs-root. */
+    static const char script[] =
+        "set -e; cd \"$1\"; echo \"$2  app\" | sha256sum -c - >/dev/null; "
+        "chmod +x app; ./app --appimage-extract >/dev/null; "
+        "mkdir -p root/opt root/usr/share; "
+        "mv squashfs-root/usr root/opt/ladybird; "
+        "cp -R root/opt/ladybird/share/applications "
+        "root/opt/ladybird/share/icons root/usr/share/";
+    char *argv[7];
+    Str app;
+
+    if (!bld_make_tmp_dir(tmp))
+        osr_die("failed to create a temporary directory");
+    str_init(&app);
+    str_setz(&app, tmp->p, "/app", (const char *)NULL);
+    argv[0] = (char *)"sh";
+    argv[1] = (char *)"-c";
+    argv[2] = (char *)script;
+    argv[3] = (char *)"sh";
+    argv[4] = tmp->p;
+    argv[5] = (char *)sha;
+    argv[6] = NULL;
+    if (!osr_fetch_download(url, app.p, 0) || osr_run(argv) != 0) {
+        bld_rm_rf(tmp->p);
+        osr_die("failed to download, check or unpack %s", url);
+    }
+    str_free(&app);
+}
+
+/* provide_ladybird_appimage -- install or upgrade Ladybird from the unpacked
+ * AppImage, against the release recorded in its tree. */
+static int provide_ladybird_appimage(void) {
+    static const char *const names[] = { "x86_64", "x86_64", "aarch64",
+                                         "aarch64", NULL };
+    static const char *const deps[] = { "ladybird-libs", NULL };
+    const char *arch = bld_arch_map(names, "Ladybird");
+    Str ver, url, sha, have, tmp;
+
+    str_initv(&ver, &url, &sha, &have, &tmp, (Str *)NULL);
+    ladybird_newest(&ver, &url, &sha, arch);
+    bld_pkg(deps);
+    bld_read_stamp(&have, LADYBIRD_DIR "/.osr-version");
+    if (bld_version_plan("Ladybird", str_text(&have), str_text(&ver))) {
+        ladybird_unpack(&tmp, str_text(&url), str_text(&sha));
+        deb_place(&tmp, LADYBIRD_DIR, str_text(&ver));
+        bld_link_bin(LADYBIRD_DIR "/bin/ladybird", "ladybird");
+        bld_refresh_desktop_db("/usr/share/applications");
+    }
+    str_freev(&ver, &url, &sha, &have, &tmp, (Str *)NULL);
     return 1;
 }
 
@@ -1268,6 +1418,8 @@ const Builder bld_opt[] = {
     { "provide_telegram", provide_telegram, 1, 0 },
     { "provide_sqldeveloper", provide_sqldeveloper, 1, 0 },
     { "provide_yandex_browser_deb", provide_yandex_browser_deb, 1, 0 },
+    { "provide_google_chrome_deb", provide_google_chrome_deb, 1, 0 },
+    { "provide_ladybird_appimage", provide_ladybird_appimage, 1, 0 },
     { "provide_curseforge", provide_curseforge, 1, 0 },
     { "provide_zen_browser", provide_zen_browser, 1, 0 },
     { NULL, NULL, 0, 0 }

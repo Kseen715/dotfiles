@@ -12,7 +12,7 @@ tags:
 # The `win-` modules
 
 OS-level passes over a Windows machine: debloat, tweaks, updates
-(`modules/win-tweaks.c`, `modules/win-update.c`, `modules/win-debloat.c`).
+(`modules/win-*.c`).
 
 These are **not** app modules. `modules/fastfetch.c` and its siblings install
 a program and paint its config; nothing here installs anything or has a theme
@@ -31,16 +31,43 @@ would do nothing; see
 
 ```powershell
 .\osr.ps1 module win-tweaks     # services + Explorer/taskbar/snap + sudo
+.\osr.ps1 module win-remove-bloat   # stock apps, Copilot, Widgets, telemetry, ads
+.\osr.ps1 module win-restore-bloat  # and back
 .\osr.ps1 module win-update     # ask Windows Update to run now
 .\osr.ps1 module win-debloat    # Raphire's Win11Debloat  (third-party)
 .\osr.ps1 module win-winutil    # Chris Titus WinUtil     (third-party)
 ```
 
-> [!warning] Four modules, three files
+`win-remove-<part>` takes one part of Windows out and `win-restore-<part>` puts
+it back; both are in `modules/win-remove-<part>.c`, over one table:
+
+| module | removes or turns off | what goes with it |
+| --- | --- | --- |
+| `win-remove-productivity` | Teams, new Outlook, To Do, Sticky Notes | unsynced notes |
+| `win-remove-phone-link` | Phone Link, Cross Device | phone integration |
+| `win-remove-onedrive` | OneDrive | refuses while an account is linked |
+| `win-remove-yandex-music` | Yandex Music (Store) | the app; no restore, it is not a part of Windows |
+| `win-remove-nahimic` | the Nahimic service | vendor audio effects |
+| `win-remove-hibernation` | hibernation, `hiberfil.sys` | Fast Startup |
+| `win-remove-ai` | the `WSAIFabricSvc` service | Windows AI features |
+
+`win-low-power` makes and selects a power plan, `Low power`, for a cool, quiet
+laptop: a copy of Balanced with CPU boost off, a stronger preference for saving
+and the fan running before throttling when plugged in. Peak speed drops to the
+base clock. `powercfg /setactive SCHEME_BALANCED` goes back.
+
+`win-no-idle-sleep` turns off sleep and hibernation on idle in every power plan,
+plugged in and on battery: only the screen turns off. The lid and the power
+button still put the PC to sleep.
+
+`english-layout` has no prefix, as it runs on GNOME too: where there are several
+keyboard layouts, it makes the English one the default from the next sign-in.
+
+> [!warning] Two modules, one file
 > `win-winutil` has no `win-winutil.c`; it lives in `modules/win-debloat.c`
 > beside `win-debloat`, since the two differ only in which script is fetched.
 
-All four need Administrator for most of what they do and ask for it once, up
+All of them need Administrator for most of what they do and ask for it once, up
 front, through `lib/elevate.c`: the same single UAC prompt the rest of a run
 uses. `win-tweaks` degrades gracefully if you decline: the eleven per-user
 (HKCU) settings still apply, and the services and the machine-wide `sudo` row
@@ -67,6 +94,19 @@ writing an Explorer value this build ignores, or creating the `Sudo` key on a
 build with no sudo, does nothing at all, while guessing a version wrong and
 skipping a setting the machine did want fails silently.
 
+## `win-remove-bloat` or `win-tweaks`
+
+`win-remove-bloat` takes out what breaks nothing else: apps nobody asked for
+(from every account and from the image new accounts are made from), the
+Copilot desktop app, Widgets, `DiagTrack`, `MapsBroker`, suggested content and
+Edge's launch at sign-in. `win-tweaks` is a matter of taste: it also turns off
+Windows Search, SysMain and the troubleshooters, and changes Explorer. Neither
+needs the other.
+
+Restoring installs the apps from the Store through winget, for the account that
+runs it: they do not return to the image new accounts are made from. Policies
+are deleted, services go back to Automatic, suggested content is switched on.
+
 ## How `win-tweaks.c` is built
 
 The registry rows and the service rows are two tables in `win-tweaks.c`.
@@ -75,11 +115,11 @@ Every setting is a row, including two that are deliberately switched off
 the tables row by row, so a lost or flipped setting fails the build rather
 than a desktop.
 
-The verbs below the tables (write a registry DWORD, set a service's start
-type, remove a directory) live in the same file: nothing outside this module
-calls them, and they are not verbs `lib/module.h` offers. The split is within
-the file: nothing below knows what a good tweak is, nothing above knows how a
-registry write works.
+The verbs (write a registry DWORD, set a service's start type, remove an app)
+are in `lib/wintweak.h`, shared by the `win-` modules: nothing there knows what
+a good tweak is, nothing in a module knows how a registry write works. Apps and
+scheduled tasks go through Windows PowerShell, which is their only supported
+interface; the registry and services never do.
 
 ## `win-data/`
 

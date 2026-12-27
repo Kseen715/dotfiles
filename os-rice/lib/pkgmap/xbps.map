@@ -122,6 +122,12 @@ glib2 = glib
 yandex-browser = source:provide_yandex_browser_deb
 yandex-browser-deps = bash gtk+3 nss alsa-lib libcups libXScrnSaver libXtst at-spi2-atk libxkbcommon mesa-dri libnotify desktop-file-utils hicolor-icon-theme xdg-utils libarchive
 
+# --- google-chrome (modules/google-chrome.c) ---------------------------------
+# void-packages has a template, but its licence keeps the result out of the
+# repo. The same unpacked .deb, with the same Chromium closure.
+google-chrome = source:provide_google_chrome_deb
+google-chrome-deps = bash gtk+3 nss alsa-lib libcups libXScrnSaver libXtst at-spi2-atk libxkbcommon mesa-dri libnotify desktop-file-utils hicolor-icon-theme xdg-utils libarchive
+
 # turbostat/perf on Void.
 kernel-tools = linux-tools
 
@@ -218,3 +224,6 @@ jdk17 = openjdk17
 
 # What the ArtCraft tarballs load at run time (lib/build_apps.c).
 craft-deps = alsa-lib libxkbcommon libxkbcommon-x11 vulkan-loader
+
+# What the Ladybird AppImage leaves to the system (ldd).
+ladybird-libs = libglvnd libX11 libxcb wayland libdrm libgpg-error

@@ -163,11 +163,22 @@ static void apt_install_from(const char *pkg) {
  * own apt repo, the route the vendor documents. A repo and not the one-off
  * .deb: the .deb writes the same source list in its postinst anyway, so adding
  * it up front is the same end state with apt-managed updates from the first
- * run. amd64-only: the repo declares i386 but ships an empty index for it. */
+ * run. amd64-only: the repo declares i386 but ships an empty index for it.
+ * Fedora has the vendor's rpm repo, with no list to hand over. */
 static int provide_yandex_browser(void) {
     if (strcmp(bld_arch(), "x86_64") != 0)
         osr_die("Yandex publishes no Linux %s browser build (amd64 only)",
                 bld_arch());
+
+    if (strcmp(osr_mod_pkg(), "dnf") == 0) {
+        dnf_vendor_repo(
+            "yandex-browser",
+            "https://repo.yandex.ru/yandex-browser/YANDEX-BROWSER-KEY.GPG",
+            "https://repo.yandex.ru/yandex-browser/rpm/stable/x86_64");
+        if (!osr_pkg_native_install("yandex-browser-stable")) return 0;
+        bld_link_bin("/usr/bin/yandex-browser-stable", "yandex-browser");
+        return 1;
+    }
 
     apt_vendor_repo(
         "yandex-browser",
@@ -236,6 +247,46 @@ static int provide_onlyoffice(void) {
         "https://download.onlyoffice.com/repo/centos/main/noarch/"
     };
     return vendor_install(&repo, "onlyoffice-desktopeditors");
+}
+
+/* provide_google_chrome -- Google Chrome on Debian, Ubuntu and Fedora, from
+ * Google. The .deb's postinst writes a source list of its own for this
+ * repository, with another signed-by: ours was only the bootstrap. */
+static int provide_google_chrome(void) {
+    static const VendorRepo repo = {
+        "google-chrome",
+        "https://dl.google.com/linux/linux_signing_key.pub",
+        "dl.google.com/linux/chrome-stable/deb",
+        "arch=amd64 ",
+        "stable main",
+        "https://dl.google.com/linux/chrome/rpm/stable/x86_64"
+    };
+    int ok = vendor_install(&repo, "google-chrome-stable");
+
+    osr_apt_prune_bootstrap_lists();
+    return ok;
+}
+
+/* provide_ladybird -- Ladybird on the Ubuntu releases the project has a suite
+ * for, and on Fedora, from its own repositories. */
+static int provide_ladybird(void) {
+    VendorRepo repo = { "ladybird",
+                        "https://apt.ladybird.org/ladybird.asc",
+                        "apt.ladybird.org",
+                        "",
+                        NULL,
+                        "https://rpm.ladybird.org/" };
+    Str suite;
+    int ok;
+
+    if (strcmp(osr_mod_pkg(), "dnf") == 0)
+        repo.key_url = "https://rpm.ladybird.org/RPM-GPG-KEY-ladybird";
+    str_init(&suite);
+    str_setz(&suite, env_str("OSR_CODENAME", ""), " main", (const char *)NULL);
+    repo.apt_suite = str_text(&suite);
+    ok = vendor_install(&repo, "ladybird");
+    str_free(&suite);
+    return ok;
 }
 
 /* provide_vscode_insiders -- VS Code's daily build on Debian, Ubuntu and
@@ -313,6 +364,19 @@ static int provide_fastfetch_ppa(void) {
     return 1;
 }
 
+/* apt_pin -- write pin as the apt preferences file name. */
+static void apt_pin(const char *name, const char *pin) {
+    Str pref;
+
+    str_init(&pref);
+    str_setz(&pref, env_str("OSR_APT_DIR", "/etc/apt"), "/preferences.d",
+             (const char *)NULL);
+    (void)osr_mkdir_p_root(pref.p);
+    str_addzz(&pref, "/", name, (const char *)NULL);
+    if (!osr_write_root(pref.p, pin)) osr_warnf("failed to write %s", pref.p);
+    str_free(&pref);
+}
+
 /* provide_firefox_mozilla -- Firefox from Mozilla's own apt repository, for
  * Ubuntu, whose `firefox` package only installs the snap. The pin puts the
  * repo above the Ubuntu archive, so apt never brings the snap stub back. */
@@ -320,21 +384,46 @@ static int provide_firefox_mozilla(void) {
     static const char pin[] = "Package: *\n"
                               "Pin: origin packages.mozilla.org\n"
                               "Pin-Priority: 1000\n";
-    Str pref;
 
     apt_vendor_repo("mozilla",
                     "https://packages.mozilla.org/apt/repo-signing-key.gpg",
                     "packages.mozilla.org/apt", "",
                     "https://packages.mozilla.org/apt mozilla main");
-    str_init(&pref);
-    str_setz(&pref, env_str("OSR_APT_DIR", "/etc/apt"), "/preferences.d",
-             (const char *)NULL);
-    (void)osr_mkdir_p_root(pref.p);
-    str_addz(&pref, "/mozilla");
-    (void)osr_write_root(pref.p, pin);
-    str_free(&pref);
+    apt_pin("mozilla", pin);
     apt_install_from("firefox");
     return 1;
+}
+
+/* provide_chromium_xtradeb -- Chromium for Ubuntu, whose own package only
+ * installs the snap, from the xtradeb PPA (ppa:xtradeb/apps), a rebuild of
+ * Debian's. The PPA carries many more apps: the pin, written before apt sees
+ * the PPA, takes nothing else from it. */
+static int provide_chromium_xtradeb(void) {
+    static const char pin[] = "Package: *\n"
+                              "Pin: release o=LP-PPA-xtradeb-apps\n"
+                              "Pin-Priority: 1\n\n"
+                              "Package: chromium chromium-*\n"
+                              "Pin: release o=LP-PPA-xtradeb-apps\n"
+                              "Pin-Priority: 500\n";
+    VendorRepo repo = {
+        "xtradeb",
+        "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search="
+        "0x5301FA4FD93244FBC6F6149982BB6851C64F6880",
+        "ppa.launchpadcontent.net/xtradeb/apps/ubuntu",
+        "",
+        NULL,
+        NULL
+    };
+    Str suite;
+    int ok;
+
+    apt_pin("xtradeb", pin);
+    str_init(&suite);
+    str_setz(&suite, env_str("OSR_CODENAME", ""), " main", (const char *)NULL);
+    repo.apt_suite = str_text(&suite);
+    ok = vendor_install(&repo, "chromium");
+    str_free(&suite);
+    return ok;
 }
 
 /* provide_betterlockscreen -- the lock screen the i3 config calls for both
@@ -711,6 +800,9 @@ const Builder bld_vendor[] = {
     { "provide_firefox_mozilla", provide_firefox_mozilla, 0, 0 },
     { "provide_yandex_browser", provide_yandex_browser, 0, 0 },
     { "provide_onlyoffice", provide_onlyoffice, 1, 0 },
+    { "provide_google_chrome", provide_google_chrome, 1, 0 },
+    { "provide_ladybird", provide_ladybird, 1, 0 },
+    { "provide_chromium_xtradeb", provide_chromium_xtradeb, 1, 0 },
     { "provide_vscode_insiders", provide_vscode_insiders, 1, 0 },
     { "provide_waydroid", provide_waydroid, 1, 0 },
     { "provide_proteus", provide_proteus, 0, 0 },

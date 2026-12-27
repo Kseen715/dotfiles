@@ -168,9 +168,11 @@ unrar =
 # only stop apk being asked for packages that could never be used.
 zram-generator =
 zramen =
-# Yandex Browser cannot get a row for the same reason as thunderbird: the
-# vendor ships a glibc deb/rpm only, which will not run on musl.
+# Yandex Browser and Chrome cannot get a row for the same reason as
+# thunderbird: the vendor ships a glibc deb/rpm only, which will not run on
+# musl.
 yandex-browser =
+google-chrome =
 
 # --- more names, checked against the live APKINDEX (3.21 .. 3.24) -------------
 i3 = i3wm
