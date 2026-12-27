@@ -60,6 +60,11 @@ base clock. `powercfg /setactive SCHEME_BALANCED` goes back.
 plugged in and on battery: only the screen turns off. The lid and the power
 button still put the PC to sleep.
 
+`win-ssh-path` adds the user's PATH, where winget and its packages are, to
+Windows PowerShell in SSH sessions, through a line in the profile. It sets the
+account's execution policy to `RemoteSigned` where scripts are off, as a profile
+is a script.
+
 `english-layout` has no prefix, as it runs on GNOME too: where there are several
 keyboard layouts, it makes the English one the default from the next sign-in.
 

@@ -51,6 +51,7 @@ int osr_run_step_cmd(const char *desc, const char *cmd) {
 #include "../../modules/win-remove-bloat.c"
 #include "../../modules/win-low-power.c"
 #include "../../modules/win-no-idle-sleep.c"
+#include "../../modules/win-ssh-path.c"
 
 #include <string.h>
 
@@ -311,6 +312,10 @@ static void test_scripts(void) {
     str_reset(&s);
     str_addlines(&s, low_power_plan);
     check_script("low power: fits a cmd.exe line", str_text(&s));
+
+    str_reset(&s);
+    str_addlines(&s, ssh_path);
+    check_script("ssh path: fits a cmd.exe line", str_text(&s));
 
     str_reset(&s);
     osr_wintweak_apps_script(&s, bloat_apps);

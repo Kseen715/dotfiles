@@ -87,6 +87,7 @@ function Show-Usage {
     Write-Host "  osr.ps1 module win-restore-<part>  put it back (all but yandex-music)"
     Write-Host "  osr.ps1 module win-low-power   a power plan for a cool laptop: no CPU boost"
     Write-Host "  osr.ps1 module win-no-idle-sleep  idle only turns the screen off, no sleep"
+    Write-Host "  osr.ps1 module win-ssh-path    the user's PATH (winget, gcc) in SSH sessions too"
     Write-Host "  osr.ps1 module english-layout  English as the default of several layouts"
     Write-Host "  osr.ps1 module win-debloat   Raphire's Win11Debloat (third-party)"
     Write-Host "  osr.ps1 module win-winutil   Chris Titus WinUtil (third-party, interactive)"
