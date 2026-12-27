@@ -53,7 +53,9 @@ static const osr_wintweak_app bloat_apps[] = {
     { NULL, NULL }
 };
 
-/* Deleted to restore. */
+/* Deleted to restore. The Widgets policy, Dsh\AllowNewsAndInterests, is not
+ * here: Windows' UCPD driver denies it to everyone but Windows, and removing
+ * the Widgets apps does the job. */
 static const osr_wintweak_reg bloat_policies[] = {
     /* Only Enterprise and Education obey 0; the others read it as 1, the
      * least they can be set to. */
@@ -67,7 +69,6 @@ static const osr_wintweak_reg bloat_policies[] = {
     { POLICIES "Windows\\CloudContent", "DisableSoftLanding", 1, 1,
       "no Windows tips" },
 
-    { POLICIES "Dsh", "AllowNewsAndInterests", 0, 1, "no Widgets" },
     { POLICIES "Edge", "StartupBoostEnabled", 0, 1,
       "Edge does not start at sign-in" },
     { POLICIES "Edge", "BackgroundModeEnabled", 0, 1,

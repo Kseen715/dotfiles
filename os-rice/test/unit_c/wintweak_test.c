@@ -316,6 +316,8 @@ static void test_scripts(void) {
     str_reset(&s);
     str_addlines(&s, ssh_path);
     check_script("ssh path: fits a cmd.exe line", str_text(&s));
+    osr_t_true("ssh path: PowerShell 7's profile gets the line too",
+               strstr(str_text(&s), "'\\PowerShell\\profile.ps1'") != NULL);
 
     str_reset(&s);
     osr_wintweak_apps_script(&s, bloat_apps);
