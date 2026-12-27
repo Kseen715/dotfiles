@@ -117,6 +117,8 @@ int osr_install_nerd_font(const char *name) {
     if (name == NULL || *name == '\0') name = "JetBrainsMono";
     if (osr_font_installed(name)) return 1;
 
+    /* The terminal may be older than scoop. */
+    if (!osr_have_cmd("scoop")) osr_pkg_refresh();
     if (osr_have_cmd("scoop")) {
         run_line("scoop bucket add nerd-fonts");
         if (osr_copy_bounded(cmd, sizeof(cmd), "scoop install nerd-fonts/")
@@ -132,6 +134,7 @@ int osr_install_nerd_font(const char *name) {
         if (run_line(cmd) == 0) return 1;
     }
 
+    osr_warnf("%s Nerd Font: neither scoop nor choco could install it", name);
     return 0;
 }
 

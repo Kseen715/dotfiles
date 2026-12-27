@@ -1922,15 +1922,25 @@ int osr_pkg_main(int argc, char **argv) {
  * elevates once, up front, as lib/install.c warms sudo.
  * ------------------------------------------------------------------------- */
 
+/* expand_env -- in with its %NAME%s replaced, into out; 0 when it does not
+ * fit. The registry holds TEMP, ComSpec and Path unexpanded, and nothing that
+ * reads them from the environment expands them. */
+static int expand_env(const char *in, char *out, unsigned long out_sz) {
+    DWORD n = ExpandEnvironmentStringsA(in, out, (DWORD)out_sz);
+    return n != 0 && n <= out_sz;
+}
+
 /* refresh_one_scope -- copy the string values under an Environment key
  * (HKLM's Machine or HKCU's User scope) into this process's environment: a
  * manager that just installed something wrote only the registry. Path is
- * skipped; refresh_path joins Machine;User. */
+ * skipped; refresh_path joins Machine;User. So is USERNAME: the Machine one is
+ * SYSTEM, and sign-in replaces it. */
 static void refresh_one_scope(HKEY root, const char *subkey) {
     HKEY key;
     DWORD index;
     char name[256];
     char value[4096];
+    char expanded[8192];
 
     if (RegOpenKeyExA(root, subkey, 0, KEY_READ, &key) != ERROR_SUCCESS) return;
 
@@ -1949,8 +1959,12 @@ static void refresh_one_scope(HKEY root, const char *subkey) {
         value[value_len] = '\0';
 
         if ((type == REG_SZ || type == REG_EXPAND_SZ)
-            && _stricmp(name, "Path") != 0) {
-            SetEnvironmentVariableA(name, value);
+            && _stricmp(name, "Path") != 0 && _stricmp(name, "USERNAME") != 0) {
+            const char *v = value;
+            if (type == REG_EXPAND_SZ
+                && expand_env(value, expanded, sizeof(expanded)))
+                v = expanded;
+            SetEnvironmentVariableA(name, v);
         }
         index++;
     }
@@ -1985,7 +1999,8 @@ int osr_reg_read_str(void *root, const char *subkey, const char *value,
 static void refresh_path(void) {
     char machine[4096];
     char user[4096];
-    char joined[8192];
+    char joined[8194];
+    char expanded[16384];
 
     osr_reg_read_str(
         HKEY_LOCAL_MACHINE,
@@ -1995,7 +2010,9 @@ static void refresh_path(void) {
                      sizeof(user));
 
     sprintf(joined, "%s;%s", machine, user);
-    SetEnvironmentVariableA("Path", joined);
+    SetEnvironmentVariableA(
+        "Path",
+        expand_env(joined, expanded, sizeof(expanded)) ? expanded : joined);
 }
 
 int osr_pkg_nonfree(const char *reason) {
@@ -2101,6 +2118,9 @@ static int ensure_manager(Method m) {
     char reason[200];
 
     if (exe == NULL) return 0;
+    if (osr_have_cmd(exe)) return 1;
+    /* The terminal may be older than the manager. */
+    osr_pkg_refresh();
     if (osr_have_cmd(exe)) return 1;
 
     if (mgr_bootstrap_needs_admin(m) && !osr_is_admin()) {
