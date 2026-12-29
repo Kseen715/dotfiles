@@ -200,9 +200,19 @@ function postSoap(url, user, password, body) {
   });
 }
 
+const ewsPassword = async server => server.password || savedPassword(
+  `ews://${server.hostName}`, login => login.username == server.username);
+
+/* The directory has a saved password of its own, which goes stale when you
+ * change yours. So the mail password of the same account goes first. */
+async function directoryPassword({ authDn, lDAPURL: url }) {
+  const server = ewsServer();
+  return (server?.username.toLowerCase() == authDn.toLowerCase() && await ewsPassword(server)) ||
+    savedPassword(url.prePath, login => login.httpRealm == url.spec);
+}
+
 async function ewsUsage(server) {
-  const password = server.password || await savedPassword(
-    `ews://${server.hostName}`, login => login.username == server.username);
+  const password = await ewsPassword(server);
   if (!password) {
     throw new Error("no saved Exchange password");
   }
@@ -251,7 +261,7 @@ async function ldapLimits(email) {
   const url = directory.lDAPURL;
   let password = "";
   if (directory.authDn) {
-    password = await savedPassword(url.prePath, login => login.httpRealm == url.spec);
+    password = await directoryPassword(directory);
     if (!password) {
       throw new Error("no saved directory password");
     }

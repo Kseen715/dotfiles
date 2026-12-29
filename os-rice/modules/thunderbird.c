@@ -1,5 +1,5 @@
 /* modules/thunderbird.c -- Thunderbird plus the rice's Mozilla profile layer
- * (user.js, the theme's userChrome.css), the Exchange quota add-on and the
+ * (user.js, the theme's userChrome.css), the dotfiles' own add-ons and the
  * TbSync login retry patch. Where pkgmap routes thunderbird to the official
  * tarball, its builder owns the version checks for that system install. A
  * theme switch only reapplies the palette to existing profiles. C89 + POSIX.
@@ -82,12 +82,11 @@ static void thunderbird_invalidate_old_caches(const char *root) {
     str_freev(&path, &profiles, (Str *)NULL);
 }
 
-/* pack_addon -- zip the add-on sources in src into the XPI at xpi with
- * python3's zipfile, whose `-c` names each entry by its basename, as an XPI
- * needs. Returns 1 when python3 exited 0. */
-static int pack_addon(const char *src, const char *xpi) {
-    static const char *const files[] = { "manifest.json", "schema.json",
-                                         "implementation.js" };
+/* pack_addon -- zip the add-on's three files from src into the XPI at xpi
+ * with python3's zipfile, whose `-c` names each entry by its basename, as an
+ * XPI needs. Returns 1 when python3 exited 0. */
+static int pack_addon(const char *src, const char *const files[3],
+                      const char *xpi) {
     Str paths[3];
     char *argv[9];
     size_t i;
@@ -109,40 +108,40 @@ static int pack_addon(const char *src, const char *xpi) {
     return ok;
 }
 
-/* thunderbird_install_addon -- pack the Exchange quota bar add-on (dotfiles
- * thunderbird/ews-quota) once and copy it into every profile's extensions/,
+/* thunderbird_install_addon -- pack the dotfiles' add-on thunderbird/<name>
+ * once and copy it into every profile's extensions/ as <name>@os-rice.xpi,
  * where Thunderbird loads it on the next launch. A failure warns. Not
  * osr_install_layer: its .bak copy beside the XPI would look to Thunderbird
  * like a second, broken add-on. */
-static void thunderbird_install_addon(const char *root) {
+static void thunderbird_install_addon(const char *root, const char *name,
+                                      const char *const files[3]) {
     Str src, xpi, profiles, dst;
     size_t pos = 0;
     Line line;
     int ok;
 
     str_initv(&src, &xpi, &profiles, &dst, (Str *)NULL);
-    str_setz(&src, osr_mod_dotfiles(), "/thunderbird/ews-quota",
+    str_setz(&src, osr_mod_dotfiles(), "/thunderbird/", name,
              (const char *)NULL);
     if (!dir_exists(src.p)) goto done;
     if (!osr_have_cmd("python3")) {
-        osr_warn(
-            "python3 is missing - skipping the Thunderbird Exchange quota add-on");
+        osr_warnf("python3 is missing - skipping the Thunderbird %s add-on",
+                  name);
         goto done;
     }
-    ok = osr_tmp_file(&xpi, "ews-quota", ".xpi") && pack_addon(src.p, xpi.p);
+    ok = osr_tmp_file(&xpi, name, ".xpi") && pack_addon(src.p, files, xpi.p);
     if (ok) osr_mozilla_profiles(&profiles, root);
     while (ok && next_line(str_text(&profiles), profiles.len, &pos, &line)) {
         str_reset(&dst);
         str_add(&dst, line.start, line.len);
         str_addz(&dst, "/extensions");
         osr_mkdir_p(dst.p);
-        str_addz(&dst, "/ews-quota@os-rice.xpi");
+        str_addzz(&dst, "/", name, "@os-rice.xpi", (const char *)NULL);
         if (file_exists(dst.p) && osr_files_equal(xpi.p, dst.p)) continue;
         ok = osr_cp(xpi.p, dst.p, 0);
     }
     (void)unlink(xpi.p);
-    if (!ok)
-        osr_warn("could not install the Thunderbird Exchange quota add-on");
+    if (!ok) osr_warnf("could not install the Thunderbird %s add-on", name);
 done:
     str_freev(&src, &xpi, &profiles, &dst, (Str *)NULL);
 }
@@ -252,6 +251,10 @@ static void config_home(Str *out) {
 int osrm_thunderbird(void) {
     /* Over 40 lines: every step keys on the same two facts, the vendor route
      * and the profile root, which a created profile can move. */
+    static const char *const api_files[] = { "manifest.json", "schema.json",
+                                             "implementation.js" };
+    static const char *const reply_files[] = { "manifest.json", "background.js",
+                                               "chain.js" };
     Str spec, js, css, legacy, config, xdg;
     const char *root;
     int is_temp = 0;
@@ -288,7 +291,9 @@ int osrm_thunderbird(void) {
     /* Optional, like the tarball builder's LDAP photo patch: a failure warns
      * and Thunderbird is still installed. */
     if (!osr_theme_only()) {
-        thunderbird_install_addon(root);
+        thunderbird_install_addon(root, "ews-quota", api_files);
+        thunderbird_install_addon(root, "full-conversation", api_files);
+        thunderbird_install_addon(root, "reply-chain", reply_files);
         thunderbird_patch_tbsync(root);
     }
     if (is_temp && css.len > 0) (void)unlink(str_text(&css));

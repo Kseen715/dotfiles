@@ -1,13 +1,30 @@
+/* Pictures and details of the people in the company directory (LDAPS). Where
+ * the directory has no picture, Exchange may: that is the one Outlook shows. */
 import { LDAPClient } from "resource:///modules/LDAPClient.sys.mjs";
 import { escapeFilterValue } from "resource:///modules/LDAPService.sys.mjs";
 import { MailServices } from "resource:///modules/MailServices.sys.mjs";
 import { clearTimeout, setTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const photoAttributes = ["thumbnailPhoto", "jpegPhoto"];
-const photos = new Map();
-const pending = new Map();
-const retryAfter = new Map();
-let queue = Promise.resolve();
+const personAttributes = [
+  "displayName", "mail", "title", "department", "company",
+  "physicalDeliveryOfficeName", "streetAddress", "l", "st", "postalCode", "co",
+  "telephoneNumber", "mobile", "homePhone", "facsimileTelephoneNumber",
+  "msRTCSIP-PrimaryUserAddress", "info", "manager",
+];
+// How long a server gets to answer, and how long an idle connection stays open.
+const ANSWER_MS = 10_000;
+// When a server that did not answer is asked again.
+const RETRY_MS = 60_000;
+const KEEP_MS = 15 * 60_000;
+const TEAM_LIMIT = 200;
+
+const photos = new Map(); // address -> { photo, expires }
+const pending = new Map(); // address -> promise of its photo
+const connections = new Map(); // directory UID -> promise of its search function
+// Passwords a server refused. Trying one again and again would lock the
+// account; a password changed in Thunderbird is tried again.
+const refused = new Set();
 
 export function readLdapPhoto(readAttribute) {
   for (const attr of photoAttributes) {
@@ -42,7 +59,7 @@ function directoryFor(email) {
     }
     const directory = book.QueryInterface(Ci.nsIAbLDAPDirectory);
     const url = directory.lDAPURL;
-    if (url.scheme != "ldaps") {
+    if (url.scheme != "ldaps" || directory.saslMechanism == "GSSAPI") {
       continue;
     }
     const base = url.dn.match(/(?:^|,)\s*((?:dc=[\w-]+,\s*)*dc=[\w-]+)$/i);
@@ -54,118 +71,294 @@ function directoryFor(email) {
   return null;
 }
 
-async function lookup(directory, email) {
-  if (Services.io.offline || Date.now() < (retryAfter.get(directory.UID) ?? 0)) {
-    return "";
+async function savedPassword(origin, isRight) {
+  await Services.logins.initializationPromise;
+  // Never trigger the primary password prompt from the background.
+  const logins = Services.logins.isLoggedIn
+    ? await Services.logins.searchLoginsAsync({ origin })
+    : [];
+  const password = logins.find(isRight)?.password;
+  if (!password) {
+    throw new Error(`no saved password for ${origin}`);
   }
-  if (directory.saslMechanism == "GSSAPI") {
-    return "";
+  return password;
+}
+
+// Exchange accounts with a password; OAuth2 (Office 365) has none to reuse.
+const exchangeServers = () => MailServices.accounts.allServers.filter(
+  ({ type, authMethod }) => type == "ews" && authMethod != Ci.nsMsgAuthMethod.OAuth2);
+
+const exchangePassword = async ({ hostName, username, password }) => password ||
+  savedPassword(`ews://${hostName}`, login => login.username == username);
+
+/* The directory has a saved password of its own, which goes stale when you
+ * change yours. So the mail password of the same account goes first. */
+async function directoryPassword({ authDn, lDAPURL: url }) {
+  const account = exchangeServers().find(
+    ({ username }) => username.toLowerCase() == authDn.toLowerCase());
+  return (account && await exchangePassword(account).catch(() => "")) ||
+    savedPassword(url.prePath, login => login.httpRealm == url.spec);
+}
+
+/* Signs in to a directory and returns the function that searches it. The
+ * connection closes when nobody has searched for a while. */
+async function open(directory, onClosed) {
+  const { authDn, lDAPURL: url } = directory;
+  const password = authDn ? await directoryPassword(directory) : "";
+  const key = `${url.spec} ${password}`;
+  const refusal = Object.assign(new Error("the directory refused the password"), { refused: true });
+  if (refused.has(key)) {
+    throw refusal;
+  }
+  const client = new LDAPClient(url.host, url.port == -1 ? 636 : url.port, true);
+  const { promise: closed, reject } = Promise.withResolvers();
+  closed.catch(() => {}); // an idle connection closes with nobody waiting
+  let timer;
+  const close = reason => {
+    clearTimeout(timer);
+    onClosed();
+    reject(new Error(reason));
+    client._socket?.close();
+  };
+  const ask = send => {
+    clearTimeout(timer);
+    timer = setTimeout(close, ANSWER_MS, "the directory does not answer");
+    return Promise.race([new Promise(send), closed]);
+  };
+
+  client.onError = () => close("the connection to the directory failed");
+  await ask(resolve => {
+    client.onOpen = resolve;
+    client.connect();
+  });
+  const { result } = await ask(resolve => client.bind(authDn, password, resolve));
+  if (result.resultCode != 0) {
+    close(`the login to the directory failed (${result.resultCode})`);
+    if (result.resultCode == 49) { // invalidCredentials
+      refused.add(key);
+      throw refusal;
+    }
+    await closed;
   }
 
-  const url = directory.lDAPURL;
-  const bindName = directory.authDn;
-  let password = "";
-  if (bindName) {
-    await Services.logins.initializationPromise;
-    if (!Services.logins.isLoggedIn) {
-      return "";
-    }
-    const [login] = await Services.logins.searchLoginsAsync({
-      origin: url.prePath,
-      httpRealm: url.spec,
-    });
-    if (!login?.password) {
-      return "";
-    }
-    password = login.password;
-  }
-
-  const match = `(mail=${escapeFilterValue(email)})`;
-  const configuredFilter = url.filter && !url.filter.startsWith("(")
-    ? `(${url.filter})`
-    : url.filter;
-  const filter = configuredFilter ? `(&${configuredFilter}${match})` : match;
-  return new Promise(resolve => {
-    const client = new LDAPClient(url.host, url.port == -1 ? 636 : url.port, true);
-    let active = true;
-    let photo = "";
-    const timer = setTimeout(onError, 5000);
-    function finish() {
-      if (!active) {
-        return;
-      }
-      active = false;
-      clearTimeout(timer);
-      try {
-        client._socket?.close();
-      } finally {
-        resolve(photo);
-      }
-    }
-    function onError() {
-      if (active) {
-        retryAfter.set(directory.UID, Date.now() + 60_000);
-        finish();
-      }
-    }
-    client.onError = onError;
-    client.onOpen = () => client.bind(bindName, password, response => {
-      if (response.result.resultCode != 0) {
-        // Avoid retrying a rejected saved password for every message.
-        retryAfter.set(directory.UID, Infinity);
-        finish();
-        return;
-      }
-      client.search(url.dn, url.scope, filter, photoAttributes.join(","), 4, 1, entry => {
-        if (entry.constructor.name == "SearchResultEntry") {
-          const attrs = entry.result.attributes;
-          photo ||= readLdapPhoto(name => {
-            const key = Object.keys(attrs).find(attr => attr.toLowerCase() == name.toLowerCase());
-            return attrs[key]?.[0];
-          });
-        } else if (entry.constructor.name == "SearchResultDone") {
-          finish();
+  let last = Promise.resolve();
+  return (dn, scope, filter, attributes, limit) => {
+    const search = () => ask((resolve, fail) => {
+      const found = [];
+      client.search(dn, scope, filter, attributes.join(","), 8, limit, answer => {
+        if (answer.constructor.name == "SearchResultEntry") {
+          found.push(answer.result);
+        } else if (answer.constructor.name == "SearchResultDone") {
+          // Success, size limit, a pointer to another server, no such entry.
+          const { resultCode } = answer.result;
+          if ([0, 4, 10, 32].includes(resultCode)) {
+            resolve(found);
+          } else {
+            fail(new Error(`the directory search failed (${resultCode})`));
+          }
         }
       });
     });
-    try {
-      client.connect();
-    } catch {
-      onError();
+    last = last.then(search, search); // one at a time, to go easy on the server
+    return last;
+  };
+}
+
+/* One connection for everybody who searches within a few seconds. With one for
+ * each person, a list full of people overloads the server, and only the first
+ * pictures arrive. */
+function connect(directory) {
+  const { UID } = directory;
+  if (!connections.has(UID)) {
+    const forget = () => connections.get(UID) == connection && connections.delete(UID);
+    const connection = open(directory, forget);
+    connections.set(UID, connection);
+    // A server that is down does not hold up everybody who asks after this.
+    connection.catch(() => {
+      connections.set(UID, connection);
+      setTimeout(forget, RETRY_MS / 2);
+    });
+  }
+  return connections.get(UID);
+}
+
+async function findEntries(directory, email, attributes, limit) {
+  const { dn, scope, filter } = directory.lDAPURL;
+  const who = escapeFilterValue(email);
+  // Exchange keeps a person's other and former addresses in proxyAddresses.
+  const match = `(|(mail=${who})(proxyAddresses=smtp:${who}))`;
+  const configured = filter && !filter.startsWith("(") ? `(${filter})` : filter;
+  const search = await connect(directory);
+  return search(dn, scope, configured ? `(&${configured}${match})` : match, attributes, limit);
+}
+
+const reader = ({ attributes }) => name => Object.entries(attributes).find(
+  ([key]) => key.toLowerCase() == name.toLowerCase())?.[1][0];
+
+async function directoryPhoto(directory, email) {
+  const entries = await findEntries(directory, email, photoAttributes, 5);
+  return entries.map(entry => readLdapPhoto(reader(entry))).find(Boolean) ?? "";
+}
+
+/* Answers the server's login challenge once. Asking again means the password
+ * was refused, and answering again would go on until the account is locked. */
+function oneShotLogin(user, password) {
+  let asked = false;
+  const fill = info => {
+    if (asked) {
+      return false;
     }
+    asked = true;
+    info.username = user;
+    info.password = password;
+    return true;
+  };
+  const prompt = {
+    QueryInterface: ChromeUtils.generateQI(["nsIAuthPrompt2"]),
+    promptAuth: (channel, level, info) => fill(info),
+    asyncPromptAuth(channel, callback, context, level, info) {
+      const ok = fill(info);
+      Services.tm.dispatchToMainThread(() => ok
+        ? callback.onAuthAvailable(context, info)
+        : callback.onAuthCancelled(context, false));
+      return { QueryInterface: ChromeUtils.generateQI(["nsICancelable"]), cancel() {} };
+    },
+  };
+  return {
+    QueryInterface: ChromeUtils.generateQI(["nsIInterfaceRequestor"]),
+    getInterface: iid => prompt.QueryInterface(iid),
+  };
+}
+
+/* The picture Outlook shows for an address, at least size pixels wide; "" if
+ * there is none or no Exchange account with a password. */
+export async function findExchangePhoto(email, size) {
+  const [server] = exchangeServers();
+  if (!server) {
+    return "";
+  }
+  const password = await exchangePassword(server);
+  const key = `${server.hostName} ${password}`;
+  if (refused.has(key)) {
+    return "";
+  }
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest({ mozAnon: false });
+    xhr.mozBackgroundRequest = true; // no login or certificate dialogs
+    xhr.open("GET", `${server.getStringValue("ews_url")}/s/GetUserPhoto` +
+      `?email=${encodeURIComponent(email)}&size=HR${size}x${size}`);
+    xhr.channel.notificationCallbacks = oneShotLogin(server.username, password);
+    xhr.responseType = "arraybuffer";
+    xhr.timeout = ANSWER_MS;
+    xhr.onload = () => {
+      if (xhr.status == 401) {
+        refused.add(key);
+      }
+      resolve(xhr.status == 200 ? readLdapPhoto(() => xhr.response) : "");
+    };
+    xhr.onerror = xhr.ontimeout = () => reject(new Error("Exchange does not answer"));
+    xhr.send();
   });
+}
+
+/* The first picture any of the sources has. Those that do not answer are asked
+ * again until they do, so this can take a while. */
+async function firstPhoto(sources) {
+  for (;;) {
+    const silent = [];
+    for (const source of sources) {
+      try {
+        const photo = await source();
+        if (photo) {
+          return photo;
+        }
+      } catch (error) {
+        console.debug("No picture yet:", error);
+        silent.push(source);
+      }
+    }
+    if (!silent.length) {
+      return "";
+    }
+    sources = silent;
+    await new Promise(resolve => setTimeout(resolve, RETRY_MS));
+  }
 }
 
 export function findLdapAvatar(address) {
   const email = address.trim().toLowerCase();
-  if (Services.io.offline || !/^[^\s@]+@[^\s@]+$/.test(email)) {
-    return Promise.resolve("");
-  }
-  const directory = directoryFor(email);
+  const directory = /^[^\s@]+@[^\s@]+$/.test(email) && directoryFor(email);
   if (!directory) {
     return Promise.resolve("");
   }
-  const key = `${directory.UID}:${email}`;
-  const cached = photos.get(key);
-  if (cached?.expires > Date.now()) {
-    return Promise.resolve(cached.photo);
+  const known = photos.get(email);
+  if (known?.expires > Date.now()) {
+    return Promise.resolve(known.photo);
   }
-  if (pending.has(key)) {
-    return pending.get(key);
+  if (!pending.has(email)) {
+    pending.set(email, firstPhoto([
+      () => directoryPhoto(directory, email),
+      () => findExchangePhoto(email, 96),
+    ]).then(photo => {
+      pending.delete(email);
+      photos.delete(email);
+      photos.set(email, { photo, expires: Date.now() + KEEP_MS });
+      if (photos.size > 256) {
+        photos.delete(photos.keys().next().value);
+      }
+      return photo;
+    }));
   }
-  if (pending.size >= 64) {
-    return Promise.resolve("");
-  }
-  const result = queue.then(() => lookup(directory, email)).catch(() => "").then(photo => {
-    pending.delete(key);
-    photos.delete(key);
-    photos.set(key, { photo, expires: Date.now() + (photo ? 900_000 : 60_000) });
-    if (photos.size > 128) {
-      photos.delete(photos.keys().next().value);
+  return pending.get(email);
+}
+
+function toPerson(entry) {
+  const read = reader(entry);
+  const text = name => new TextDecoder().decode(read(name)).trim();
+  return {
+    dn: entry.objectName,
+    ...Object.fromEntries(personAttributes.map(name => [name, text(name)])),
+  };
+}
+
+/* What the directory says about the person with this address: its attributes by
+ * name, or null if they are not in it. */
+export async function findLdapPerson(address) {
+  const email = address.trim().toLowerCase();
+  const directory = directoryFor(email);
+  const [entry] = directory
+    ? await findEntries(directory, email, personAttributes, 1)
+    : [];
+  return entry ? toPerson(entry) : null;
+}
+
+/* The people above (highest first), next to and below the person findLdapPerson
+ * found for this address. */
+export async function findLdapOrganization(address, person) {
+  const directory = directoryFor(address.trim().toLowerCase());
+  const { dn, scope } = directory.lDAPURL;
+  const search = await connect(directory);
+  const team = async manager => {
+    const filter = `(&(manager=${escapeFilterValue(manager)})(mail=*)` +
+      "(!(msExchHideFromAddressLists=TRUE)))";
+    const entries = await search(dn, scope, filter, personAttributes, TEAM_LIMIT);
+    return entries.map(toPerson).filter(one => one.dn != person.dn).sort(
+      (a, b) => a.displayName.localeCompare(b.displayName));
+  };
+  const managers = [];
+  const seen = new Set([person.dn]);
+  for (let next = person.manager; next && !seen.has(next); next = managers[0].manager) {
+    seen.add(next);
+    const [entry] = await search(
+      next, Ci.nsILDAPURL.SCOPE_BASE, "(objectClass=*)", personAttributes, 1);
+    if (!entry) {
+      break;
     }
-    return photo;
-  });
-  pending.set(key, result);
-  queue = result;
-  return result;
+    managers.unshift(toPerson(entry));
+  }
+  return {
+    managers,
+    peers: person.manager ? await team(person.manager) : [],
+    reports: await team(person.dn),
+  };
 }

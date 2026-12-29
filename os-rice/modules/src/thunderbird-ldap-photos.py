@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a patched omni.ja for Thunderbird with LDAP photos."""
+"""Build a patched omni.ja for Thunderbird with LDAP photos and contact cards."""
 
 import argparse
 import os
@@ -9,7 +9,11 @@ from pathlib import Path
 
 LDAP_QUERY = "modules/LDAPDirectoryQuery.sys.mjs"
 CHROME = "chrome/messenger/content/messenger/"
-AVATAR_MODULE = "modules/OsrLdapAvatar.sys.mjs"
+# Added to the archive -> their source next to this script.
+MODULES = {
+    "modules/OsrLdapAvatar.sys.mjs": "thunderbird-ldap-avatar.sys.mjs",
+    "modules/OsrContactCard.sys.mjs": "thunderbird-contact-card.sys.mjs",
+}
 
 PHOTO_READ = """      let bytes;
       try {
@@ -196,6 +200,29 @@ EDITS = {
             '    AddrBookUtils: "resource:///modules/AddrBookUtils.sys.mjs",',
         ),
         (STOCK_HEADER_AVATAR, HEADER_AVATAR),
+        (
+            '    DisplayNameUtils: "resource:///modules/DisplayNameUtils.sys.mjs",',
+            '    openContactCard: "resource:///modules/OsrContactCard.sys.mjs",\n'
+            '    DisplayNameUtils: "resource:///modules/DisplayNameUtils.sys.mjs",',
+        ),
+        # A click on a person opens their card; the menu stays on right-click.
+        (
+            'this.setAttribute("aria-haspopup", "menu");',
+            'this.setAttribute("aria-haspopup", "dialog");',
+        ),
+        (
+            """      this.addEventListener("click", event => {
+        gMessageHeader.openEmailAddressPopup(event, this);
+      });
+""",
+            '      this.addEventListener("click", () => lazy.openContactCard(this));\n',
+        ),
+        (
+            "          event.preventDefault();\n"
+            "          gMessageHeader.openEmailAddressPopup(event, this);",
+            "          event.preventDefault();\n"
+            "          lazy.openContactCard(this);",
+        ),
     ),
     CHROME + "thread-card.mjs": (
         (
@@ -277,16 +304,10 @@ def patch_archive(source, destination):
                 updated = updated.replace(before, after, 1)
             if updated != contents:
                 patched[name] = updated.encode()
-        module = (
-            Path(__file__)
-            .with_name("thunderbird-ldap-avatar.sys.mjs")
-            .read_bytes()
-        )
-        if (
-            AVATAR_MODULE not in original.namelist()
-            or original.read(AVATAR_MODULE) != module
-        ):
-            patched[AVATAR_MODULE] = module
+        for name, source_name in MODULES.items():
+            module = Path(__file__).with_name(source_name).read_bytes()
+            if name not in original.namelist() or original.read(name) != module:
+                patched[name] = module
         if not patched:
             return
 
@@ -301,8 +322,8 @@ def patch_archive(source, destination):
                                 entry, "w"
                             ) as dst:
                                 shutil.copyfileobj(src, dst)
-                    if AVATAR_MODULE not in original.namelist():
-                        archive.writestr(AVATAR_MODULE, module)
+                    for name in patched.keys() - set(original.namelist()):
+                        archive.writestr(name, patched[name])
                 os.fchmod(output.fileno(), 0o644)
             except BaseException:
                 destination.unlink()

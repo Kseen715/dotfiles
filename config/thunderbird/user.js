@@ -25,9 +25,21 @@ user_pref("mailnews.start_page.enabled", false);
 user_pref("mailnews.start_page.override_url", "");
 user_pref("mail.inappnotifications.enabled", false);
 
-// The Exchange quota bar add-on (thunderbird/ews-quota) is copied into each
-// profile's extensions/ folder by modules/thunderbird.c. Stock 15 would install
-// it disabled behind a prompt; 14 trusts the profile folder (scope 1) only,
+// The message pane shows conversations (the built-in beta view; it needs the
+// global search index, on by default). The full-conversation add-on opens them
+// for every message, in full instead of previews, and keeps them up to date.
+user_pref("mail.thread.conversation.enabled", true);
+
+// Reply like Outlook: my text, then my signature, then the earlier chain,
+// which the reply-chain add-on turns from a quote into plain message text.
+// Defaults only, so a choice made in an account's settings still wins.
+user_pref("mail.identity.default.reply_on_top", 1);
+user_pref("mail.identity.default.sig_bottom", false);
+
+// The dotfiles' own add-ons (thunderbird/ews-quota, full-conversation and
+// reply-chain) are copied into each profile's extensions/ folder by
+// modules/thunderbird.c.
+// Stock 15 would install them disabled behind a prompt; 14 trusts the profile folder (scope 1) only,
 // which anything able to write there could already abuse through prefs.js.
 user_pref("extensions.autoDisableScopes", 14);
 

@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Full conversation",
+  "version": "1.2",
+  "description": "Shows the whole chain of any message in full, newest first, like Outlook.",
+  "browser_specific_settings": {
+    "gecko": { "id": "full-conversation@os-rice", "strict_min_version": "145.0" }
+  },
+  "experiment_apis": {
+    "fullConversation": {
+      "schema": "schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "events": ["startup"],
+        "paths": [["fullConversation"]],
+        "script": "implementation.js"
+      }
+    }
+  }
+}

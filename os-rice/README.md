@@ -152,21 +152,42 @@ a box is missing without touching it, pipe it with `sh -s -- --check`.
 ### Thunderbird
 
 `osr module thunderbird` installs the official Thunderbird tarball with an
-os-rice patch for LDAP address book photos. Close Thunderbird before running
-the module. It reapplies the patch on upgrades and can patch an existing
+os-rice patch for photos and contact cards from an LDAP address book. Close
+Thunderbird before running the module. It reapplies the patch on upgrades and can patch an existing
 installation at the current version; Thunderbird loads the patched code on
 the next launch. If Mozilla changes the relevant code, os-rice warns and
 installs the official release as shipped.
 
 Photos also appear in message headers and the message list's Cards View.
-Thunderbird uses the configured LDAPS directory for addresses in its domain.
-Authenticated directories use the login already saved in Thunderbird.
+Thunderbird uses the configured LDAPS directory for addresses in its domain,
+and asks the Exchange server when the directory has no photo. Both use the
+logins already saved in Thunderbird. A directory login that is also your mail
+account uses the mail password, so there is only one to update when it changes.
+
+Clicking a person's photo, name or address above a message opens their card,
+laid out like the one in Outlook on the web, with the Contact, Notes and
+Organization tabs. It can start a message or a meeting and save the person as
+a contact. Thunderbird's own menu for the address stays on right-click.
 
 The module also installs the Exchange quota bar add-on
 (`config/thunderbird/ews-quota`) into every profile. It shows mailbox usage
 against its quota at the bottom of the folder pane. Usage comes from EWS. The
 limit comes from the LDAPS directory, because Exchange does not return it
 over EWS. Both use the logins already saved in Thunderbird.
+
+A second add-on (`config/thunderbird/reply-chain`) makes HTML replies and
+forwards continue the mail chain the way Outlook does: From/Sent/To/Subject
+lines (always in English), then the original message, not a quote.
+
+A third (`config/thunderbird/full-conversation`) shows the whole chain of any
+message, your own replies included, in full and newest first. Mail you send or
+receive joins an open chain at once. Thunderbird's own conversation view opens
+only for collapsed threads, shows one-line previews and does not update. The
+add-on folds the history each reply repeats under "•••" and loads long threads
+as you scroll. Delete, Archive and Spam above a
+message act on that message; Thunderbird's own view applies them to the whole
+conversation. The view is a Thunderbird beta: if an update changes it, the
+previews come back.
 
 Where a profile has TbSync's Exchange ActiveSync provider, the module patches
 it to retry a rejected login once, 10 seconds later, before pausing the

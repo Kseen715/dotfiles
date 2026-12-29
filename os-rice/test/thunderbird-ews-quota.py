@@ -15,8 +15,17 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 // Any Gecko module member: callable, constructible, extendable.
 const Stub = new Proxy(function () {}, { get: (f, key) => key == "prototype" ? f.prototype : Stub });
-const stubs = new Proxy({}, { get: () => Stub });
-const context = { ChromeUtils: { importESModule: () => stubs }, Ci: {} };
+const server = { type: "ews", username: "me@mail", password: "mail password" };
+const MailServices = { accounts: { allServers: [server] } };
+const stubs = new Proxy({}, {
+  get: (o, key) => key == "MailServices" ? MailServices : Stub,
+});
+const Services = { logins: { isLoggedIn: true, searchLoginsAsync: async () => [
+  { httpRealm: "directory", password: "saved password" }] } };
+const context = {
+  ChromeUtils: { importESModule: () => stubs }, Services,
+  Ci: { nsMsgAuthMethod: { OAuth2: 10 } },
+};
 vm.runInNewContext("""
     + json.dumps(addon.read_text())
     + """, context);
@@ -58,6 +67,14 @@ view = describe(2.1 * GiB, limits);
 assert.equal(view.level, "critical");
 assert.equal(view.value, view.max);
 assert.equal(describe(GiB, null).label, "1 GB used");
+
+// The directory follows the mail password when both are one account.
+const password = authDn => context.directoryPassword(
+  { authDn, lDAPURL: { spec: "directory", prePath: "" } });
+password("Me@mail").then(async mine => {
+  assert.equal(mine, "mail password");
+  assert.equal(await password("other@mail"), "saved password");
+});
 """
 )
 subprocess.run(["node", "-"], input=test, text=True, check=True)

@@ -770,6 +770,18 @@ int main(void) {
                R_OK)
             == 0,
         "thunderbird: the first profile gets the Exchange quota add-on");
+    osr_assert_true(
+        access(at("home/.config/thunderbird/aaa.default/extensions/"
+                  "reply-chain@os-rice.xpi"),
+               R_OK)
+            == 0,
+        "thunderbird: the first profile gets the reply chain add-on");
+    osr_assert_true(
+        access(at("home/.config/thunderbird/aaa.default/extensions/"
+                  "full-conversation@os-rice.xpi"),
+               R_OK)
+            == 0,
+        "thunderbird: the first profile gets the full conversation add-on");
 
     osr_sb_mkdir(&sb, "home/.config/thunderbird/bbb.work");
     osr_sb_write(&sb, "home/.config/thunderbird/profiles.ini",

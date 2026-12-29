@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "Exchange-style replies",
+  "version": "1.0",
+  "description": "Continues the mail chain under Outlook-style headers instead of quoting it.",
+  "browser_specific_settings": {
+    "gecko": { "id": "reply-chain@os-rice", "strict_min_version": "145.0" }
+  },
+  "permissions": ["compose", "messagesRead"],
+  "background": { "scripts": ["background.js"] }
+}
