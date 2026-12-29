@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Full conversation",
-  "version": "1.2",
+  "version": "1.3",
   "description": "Shows the whole chain of any message in full, newest first, like Outlook.",
   "browser_specific_settings": {
     "gecko": { "id": "full-conversation@os-rice", "strict_min_version": "145.0" }

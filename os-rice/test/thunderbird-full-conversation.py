@@ -35,30 +35,30 @@ VIEW = """
   pane.displayFolder(folders[0].URI);
   await until("indexing", () => folders.every(folder =>
     [...folder.messages].every(message => Gloda.isMessageIndexed(message))));
-  const view = await until("opening the conversation", () =>
-    pane.document.querySelector("conversation-view"));
-  const main = view.shadowRoot.getElementById("mainConversation");
   const scroller = pane.document.getElementById("messagePane");
+  // The chain on screen, not one that is still loading.
+  const chain = () => scroller.conversationView?.isConnected &&
+    scroller.conversationView.shadowRoot;
 
   // Click an older message of the unfolded thread.
   pane.goDoCommand("cmd_expandAllThreads");
   const rows = [...Array(pane.gDBView.rowCount).keys()];
   pane.threadTree.selectedIndex = rows.find(i =>
     pane.gDBView.getMsgHdrAt(i).messageId == "m5@example.com");
-  const clicked = await until("opening the clicked message", () => {
-    const place = main.querySelector('[data-message-id="m5@example.com"]');
-    return place?.querySelector("browser")?.contentWindow.msgLoaded && place;
-  });
+  const shown = await until("opening the clicked message", chain);
   await sleep(1000);
-  const clickedAt = clicked.getBoundingClientRect().top -
-    scroller.getBoundingClientRect().top;
+  const clickedAt = shown.querySelector('[data-message-id="m5@example.com"]')
+    .getBoundingClientRect().top -
+    shown.querySelector("header").getBoundingClientRect().bottom;
   const newestIsRead = [...folders[0].messages].find(message =>
     message.messageId == "m12@example.com").isRead;
   pane.threadTree.selectedIndex = -1;
-  await until("closing the conversation", () => view.hidden);
+  await until("closing the conversation", () => !chain());
 
   pane.goDoCommand("cmd_collapseAllThreads");
   pane.threadTree.selectedIndex = 0;
+  const main = (await until("opening the conversation", chain))
+    .getElementById("mainConversation");
   const open = () => [...main.querySelectorAll("browser")];
   const content = browser =>
     browser.contentDocument.getElementById("messagepane");
@@ -153,23 +153,44 @@ VIEW = """
 
   const press = (place, button) =>
     open()[place].contentDocument.getElementById(button).click();
-  const count = () => [...folders[0].messages].length;
-  const before = count();
+  const ids = headers => headers.map(header => header.messageId);
+  const left = () => [...folders[0].messages];
+  const onScreen = () => ids(open().filter(browser => browser.clientHeight)
+    .map(browser => browser.contentWindow.gMessage));
+  const before = left().length;
   press(1, "hdrTrashButton");
   press(2, "hdrArchiveButton");
   press(3, "hdrJunkButton");
-  await until("deleting and archiving", () => count() <= before - 2);
-  await sleep(700);
-  const ids = headers => headers.map(header => header.messageId);
-  const left = [...folders[0].messages];
+  await until("deleting and archiving", () => left().length <= before - 2);
+
+  // The right-click menu of a message, and Undo.
+  const place9 = open()[4];
+  place9.scrollIntoView();
+  await sleep(300);
+  const popup = new Promise(resolve => [pane, place9.contentWindow].forEach(
+    one => one.addEventListener("popupshown", resolve, { once: true })));
+  const page = content(place9).contentWindow;
+  const { left: textX, top: textY } =
+    page.document.querySelector("p").getBoundingClientRect();
+  page.synthesizeMouseEvent("contextmenu", textX + 5, textY + 5,
+    { button: 2, clickCount: 1 });
+  const { target: menu } = await popup;
+  const menuActsOn =
+    ids(menu.ownerDocument.defaultView.gDBView.getSelectedMsgHdrs());
+  menu.activateItem(menu.querySelector("#navContext-delete"));
+  await until("deleting with the menu", () => left().length <= before - 3);
+  await sleep(500);
+  const withoutOne = onScreen();
+  MailServices.txns.transactionManager.undoTransaction();
+  await until("undoing that", () => left().length == before - 2);
+  await until("bringing it back", () => onScreen().length > withoutOne.length);
   return {
     clickedAt, newestIsRead, openAtFirst, heights, wheelScrolls, messages, grown,
-    switches,
-    left: ids(left),
-    spam: ids(left.filter(header =>
+    switches, menuActsOn, withoutOne,
+    left: ids(left()),
+    spam: ids(left().filter(header =>
       header.getStringProperty("junkscore") == "100")),
-    stillShown: ids(open().filter(browser => browser.clientHeight).map(
-      browser => browser.contentWindow.gMessage)),
+    stillShown: onScreen(),
   };
 """
 
@@ -212,7 +233,7 @@ def chain():
 def main():
     dark = {"ui.systemUsesDarkTheme": 1}
     result = thunderbird_live.run("full-conversation", chain(), VIEW, dark)
-    assert abs(result["clickedAt"]) < 2, "a clicked message is on screen"
+    assert abs(result["clickedAt"]) < 2, "a clicked message is below the title"
     assert not result["newestIsRead"], "what you have not seen stays unread"
     messages = result["messages"]
     order = [f"m{i}@example.com" for i in reversed(range(COUNT))]
@@ -238,10 +259,16 @@ def main():
         assert switch["asIfLoadedAgain"], ("the colors are right", switch)
         assert switch["blackText"] == (switch["look"] == "light"), switch
         assert switch["movedByLoading"] == 0, switch
-    # Delete on m12, Archive on m11 and Spam on m10 leave the others alone.
-    assert result["stillShown"] == [i for i in order if i not in order[1:3]]
+    # Delete on m12, Archive on m11 and Spam on m10 leave the others alone, and
+    # so does Delete in the menu of m9, which is undone.
+    still = [i for i in order if i not in order[1:3]]
+    assert result["menuActsOn"] == ["m9@example.com"]
+    assert result["withoutOne"] == [i for i in still if i != "m9@example.com"]
+    assert result["stillShown"] == still, "Undo brings it back to its place"
     in_folder = [i for i in range(COUNT) if i not in SENT | {11, 12}]
-    assert result["left"] == [f"m{i}@example.com" for i in in_folder]
+    assert sorted(result["left"]) == sorted(
+        f"m{i}@example.com" for i in in_folder
+    )
     assert result["spam"] == ["m10@example.com"]
 
 

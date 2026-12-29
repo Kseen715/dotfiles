@@ -180,14 +180,14 @@ forwards continue the mail chain the way Outlook does: From/Sent/To/Subject
 lines (always in English), then the original message, not a quote.
 
 A third (`config/thunderbird/full-conversation`) shows the whole chain of any
-message, your own replies included, in full and newest first. Mail you send or
-receive joins an open chain at once. Thunderbird's own conversation view opens
-only for collapsed threads, shows one-line previews and does not update. The
-add-on folds the history each reply repeats under "•••" and loads long threads
-as you scroll. Delete, Archive and Spam above a
-message act on that message; Thunderbird's own view applies them to the whole
-conversation. The view is a Thunderbird beta: if an update changes it, the
-previews come back.
+message, your own replies included, in full and newest first. A chain loads out
+of sight and then appears in one go. Mail you send or receive joins an open
+chain at once. Thunderbird's own conversation view opens only for collapsed
+threads, shows one-line previews and does not update. The add-on folds the
+history each reply repeats under "•••" and loads long threads as you scroll.
+The buttons above a message and its right-click menu act on that message;
+Thunderbird's own view applies them to the whole conversation. The view is a
+Thunderbird beta: if an update changes it, the previews come back.
 
 Where a profile has TbSync's Exchange ActiveSync provider, the module patches
 it to retry a rejected login once, 10 seconds later, before pausing the

@@ -37,8 +37,8 @@ STEPS = """
     if (!pane.messagePane.messageBrowser.hidden) {
       return ["alone", text(pane.messagePane.messageBrowser)];
     }
-    const view = pane.document.querySelector("conversation-view");
-    return view?.hidden === false ? [...view.shadowRoot.querySelectorAll(
+    const { conversationView: view } = pane.messagePane;
+    return view?.isConnected ? [...view.shadowRoot.querySelectorAll(
       "#mainConversation > article")].filter(article => article.clientHeight)
       .map(article => text(article.querySelector("browser"))) : [];
   };
@@ -99,7 +99,7 @@ STEPS = """
   const parents = `<question@example.com> <${reply?.messageId}>`;
   receive("answer@example.com", parents, "ANSWER");
   await see("an answer while it is open", ["ANSWER", "MY REPLY", "QUESTION"]);
-  step.count = pane.document.querySelector("conversation-view")?.shadowRoot
+  step.count = pane.messagePane.conversationView?.shadowRoot
     .querySelector(".total").textContent;
 
   select("other@example.com");
@@ -127,7 +127,7 @@ STEPS = """
     ["ANSWER", "MY REPLY", "QUESTION"]);
   await sleep(500);
   const pages = pane.document.getElementById("messagePane");
-  const clicked = pane.document.querySelector("conversation-view").shadowRoot
+  const clicked = pane.messagePane.conversationView.shadowRoot
     .querySelector("article:last-child");
   const top = clicked?.getBoundingClientRect().top;
   step.clickedMailIsInView = top >= 0 && top < pages.clientHeight;
